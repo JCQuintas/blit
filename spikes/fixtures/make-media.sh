@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Generates synthetic spike media into spikes/fixtures/media (gitignored).
+# Needs ffmpeg with libx265 + libx264. Idempotent: skips files that exist.
+set -euo pipefail
+cd "$(dirname "$0")"
+M=media/Movies
+hdr="$M/Spike 4K HDR10 (2026)/Spike 4K HDR10 (2026).mkv"
+sdr="$M/Spike 1080p H264 (2026)/Spike 1080p H264 (2026).mp4"
+mkdir -p "$(dirname "$hdr")" "$(dirname "$sdr")"
+
+# 4K HDR10: testsrc2 dimmed to ~600 nit peak, tagged BT.2020 / PQ with HDR10 static metadata.
+[ -f "$hdr" ] || ffmpeg -hide_banner -loglevel error -y \
+  -f lavfi -i "testsrc2=size=3840x2160:rate=24:duration=30" \
+  -f lavfi -i "sine=frequency=440:duration=30" \
+  -vf "lutrgb=r=val*0.7:g=val*0.7:b=val*0.7,scale=out_color_matrix=bt2020nc:out_range=tv,format=yuv420p10le" \
+  -c:v libx265 -preset ultrafast -crf 20 -tag:v hvc1 \
+  -x265-params "hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400:log-level=error" \
+  -color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc -color_range tv \
+  -c:a aac -b:a 128k "$hdr"
+
+# 1080p SDR H.264, 2 s GOP, for browser direct play / HLS.
+[ -f "$sdr" ] || ffmpeg -hide_banner -loglevel error -y \
+  -f lavfi -i "testsrc2=size=1920x1080:rate=30:duration=60" \
+  -f lavfi -i "sine=frequency=440:duration=60" \
+  -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p -g 60 \
+  -c:a aac -b:a 128k -movflags +faststart "$sdr"
+
+ls -lh "$hdr" "$sdr"

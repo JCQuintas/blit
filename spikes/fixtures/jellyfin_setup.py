@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Configure the disposable spike Jellyfin server and write spikes/fixtures/server.json.
+
+Container (start it first):
+  docker run -d --name blitfin-spike-jellyfin -p 127.0.0.1:8096:8096 \
+    -v "$PWD/spikes/fixtures/jellyfin-config:/config" -v "$PWD/spikes/fixtures/jellyfin-cache:/cache" \
+    -v "$PWD/spikes/fixtures/media:/media:ro" docker.io/jellyfin/jellyfin:latest
+
+Every endpoint/field used here was checked against the server's own /api-docs/openapi.json
+(Jellyfin 12.4.0). Idempotent: skips the wizard when it is already completed.
+Throwaway credentials on a localhost-only server; never reuse this for a real one.
+"""
+import json
+import pathlib
+import time
+import urllib.parse
+import urllib.request
+
+BASE = "http://127.0.0.1:8096"
+AUTH = 'MediaBrowser Client="blitfin-spike", Device="spike", DeviceId="blitfin-spike", Version="0.0.0"'
+USER, PW = "spike", "spike"
+
+
+def call(method, path, body=None, token=None, query=None):
+    url = BASE + path + ("?" + urllib.parse.urlencode(query) if query else "")
+    headers = {"Authorization": AUTH + (f', Token="{token}"' if token else "")}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        raw = resp.read()
+    return json.loads(raw) if raw else None
+
+
+info = call("GET", "/System/Info/Public")
+if not info["StartupWizardCompleted"]:
+    call("POST", "/Startup/Configuration",
+         {"UICulture": "en-US", "MetadataCountryCode": "US", "PreferredMetadataLanguage": "en"})
+    call("GET", "/Startup/User")  # creates the initial user that the POST below renames
+    call("POST", "/Startup/User", {"Name": USER, "Password": PW})
+    # No internet metadata/image fetchers: synthetic clips, keep the scan fast and offline.
+    call("POST", "/Library/VirtualFolders",
+         {"LibraryOptions": {
+             "Enabled": True,
+             "PathInfos": [{"Path": "/media/Movies"}],
+             "EnableInternetProviders": False,
+             "TypeOptions": [{"Type": "Movie", "MetadataFetchers": [], "ImageFetchers": []}],
+         }},
+         query={"name": "Movies", "collectionType": "movies", "refreshLibrary": "true"})
+    call("POST", "/Startup/RemoteAccess", {"EnableRemoteAccess": True})
+    call("POST", "/Startup/Complete")
+
+auth = call("POST", "/Users/AuthenticateByName", {"Username": USER, "Pw": PW})
+token, user_id = auth["AccessToken"], auth["User"]["Id"]
+
+items = []
+for _ in range(60):  # library scan is async
+    res = call("GET", "/Items", token=token,
+               query={"userId": user_id, "recursive": "true", "includeItemTypes": "Movie",
+                      "fields": "MediaSources"})
+    items = res["Items"]
+    if len(items) >= 2:
+        break
+    time.sleep(2)
+
+out = {
+    "base_url": BASE,
+    "server_version": info["Version"],
+    "user_id": user_id,
+    "token": token,
+    "items": [{"id": i["Id"], "name": i["Name"],
+               "container": (i.get("MediaSources") or [{}])[0].get("Container")} for i in items],
+}
+path = pathlib.Path(__file__).with_name("server.json")
+path.write_text(json.dumps(out, indent=2) + "\n")
+print(json.dumps({**out, "token": "<redacted>"}, indent=2))
