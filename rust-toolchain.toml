@@ -1,0 +1,5 @@
+# Same channel as zed-industries/zed at the pinned GPUI rev (its rust-toolchain.toml).
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

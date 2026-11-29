@@ -1,0 +1,34 @@
+[package]
+name = "blitfin-spikes"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone on purpose: throwaway Step 0 code (PLAN.md §7), not part of the product workspace.
+[workspace]
+
+[[bin]]
+name = "video"
+path = "src/video.rs"
+
+[[bin]]
+name = "grid"
+path = "src/grid.rs"
+
+[dependencies]
+futures = "0.3"
+gpui = { git = "https://github.com/zed-industries/zed", rev = "1ee5d079e0c70319134f3579db345be210b808bb" }
+# `multithreaded` (the default) only affects wasm; font-kit gives system fonts on macOS.
+# runtime_shaders: compile Metal shaders at startup, so building needs no Xcode Metal Toolchain
+# component (`xcodebuild -downloadComponent MetalToolchain`). Release builds should precompile.
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "1ee5d079e0c70319134f3579db345be210b808bb", features = ["font-kit", "runtime_shaders"] }
+
+# Same objc2 family GPUI itself uses on macOS.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFDate"] }
+objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBase"] }
+objc2-open-gl = { version = "0.3.2", default-features = false, features = ["std", "CGLTypes", "CGLCurrent"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = [
+    "std", "CALayer", "CAOpenGLLayer", "objc2-open-gl", "objc2-core-video", "objc2-core-foundation",
+] }
