@@ -1,50 +1,52 @@
-//! Step 0 video spike (PLAN.md §7), macOS path: libmpv's render API draws into a CAOpenGLLayer
-//! that GPUI composites beneath its own content through `gpui::NativeView`; GPUI controls are
-//! painted on top.
+//! Step 0 video spike (PLAN.md §7): libmpv video on a platform surface beneath GPUI, with GPUI
+//! controls painted on top.
 //!
-//! env:  SPIKE_URL          media URL (e.g. a Jellyfin direct-play URL)
+//! - macOS: render API on a CAOpenGLLayer composited through `gpui::NativeView` (`mac_gl.rs`).
+//! - Linux, Wayland: render API on our own `wl_subsurface` below GPUI's surface (`linux_host.rs`).
+//! - Linux, X11: mpv `wid` child window. It covers GPUI, so this path shows mpv's OSD instead.
+//!
+//! env:  SPIKE_URL          media URL or file (e.g. a Jellyfin direct-play URL)
 //!       SPIKE_HTTP_HEADER  optional "Name: value" header for mpv (keeps the token out of argv/URL)
-//! args: --auto             scripted run: resize sweep, fullscreen, minimize/restore, pause, seek;
-//!                          prints one JSON line of stats per stage, then quits
-//!       --shots DIR        with --auto: screenshot the window region at each stage into DIR
+//! args: --auto             scripted run: resize sweep, fullscreen, pause, seek (plus clicks and
+//!                          minimize/restore on macOS); prints one JSON line per stage, then quits
+//!       --shots DIR        with --auto: screenshot each stage into DIR
+//!                          (macOS: the window region; Linux: the whole output, through `grim`)
 
+#[cfg(target_os = "linux")]
+mod linux_host;
 #[cfg(target_os = "macos")]
 mod mac_gl;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod mpv;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn main() {
-    eprintln!(
-        "video spike: only the macOS path is implemented (see docs/spike/ for other platforms)"
-    );
+    eprintln!("video spike: no path for this platform yet (see docs/decisions/0005)");
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn main() {
     app::run();
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod app {
-    use crate::{
-        mac_gl::GlHost,
-        mpv::{Event, FORMAT_DOUBLE, FORMAT_FLAG, Mpv},
-    };
+    #[cfg(target_os = "linux")]
+    use crate::linux_host::Host;
+    #[cfg(target_os = "macos")]
+    use crate::mac_gl::Host;
+    use crate::mpv::{Event, FORMAT_DOUBLE, FORMAT_FLAG, Mpv};
     use futures::{StreamExt as _, channel::mpsc};
     use gpui::{
-        App, AsyncWindowContext, Bounds, Context, Entity, MouseButton, MouseDownEvent, NativeView,
-        SharedString, TitlebarOptions, WeakEntity, Window, WindowBounds, WindowOptions, div, point,
-        prelude::*, px, relative, rgb, size,
+        App, AsyncWindowContext, Bounds, Context, Entity, MouseButton, MouseDownEvent,
+        SharedString, TitlebarOptions, WeakEntity, Window, WindowBackgroundAppearance,
+        WindowBounds, WindowOptions, div, point, prelude::*, px, relative, rgb, size,
     };
-    use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
-    use objc2_core_foundation::CGPoint;
     use std::{
         cell::Cell,
-        path::PathBuf,
-        ptr::{self, NonNull},
+        path::{Path, PathBuf},
         rc::Rc,
-        sync::{Arc, atomic::Ordering::Relaxed},
+        sync::Arc,
         time::Duration,
     };
 
@@ -145,8 +147,7 @@ mod app {
     }
 
     struct Player {
-        video: NativeView,
-        host: GlHost,
+        host: Host,
         mpv: Arc<Mpv>,
         position: Entity<Position>,
         seek_bar: Entity<SeekBar>,
@@ -160,7 +161,6 @@ mod app {
     impl Player {
         fn new(args: Args, window: &mut Window, cx: &mut Context<Self>) -> Self {
             let mut options = vec![
-                ("vo", "libmpv"),
                 ("hwdec", "auto-safe"),
                 ("mute", "yes"), // the spike runs unattended; stay silent
                 ("keep-open", "yes"),
@@ -178,12 +178,8 @@ mod app {
                 mpv.observe(name, FORMAT_FLAG);
             }
 
-            let host = GlHost::new(&mpv, window.scale_factor() as f64);
-            // SAFETY: `host.view` is a live NSView that is in no view hierarchy yet, and windows
-            // are created on the main thread.
-            let video = unsafe { NativeView::new(NonNull::from(&*host.view).cast(), window, cx) }
-                .expect("macOS windows composite native views");
-            video.set_background(gpui::black(), cx);
+            // Chooses the video output and creates the surface. Must come before `loadfile`.
+            let host = Host::new(&mpv, window, cx);
 
             // mpv events arrive on their own thread and are forwarded to the UI thread.
             let (events_tx, mut events) = mpsc::unbounded();
@@ -230,7 +226,6 @@ mod app {
                 SeekBar::new(position.clone(), mpv.clone(), seek_bar_renders.clone(), cx)
             });
             Self {
-                video,
                 host,
                 mpv,
                 position,
@@ -284,7 +279,7 @@ mod app {
         fn stats(&self, stage: &str, window: &Window) -> String {
             let get = |name: &str| self.mpv.get(name).unwrap_or_else(|| "n/a".into());
             let bounds = window.bounds();
-            let mut out = format!("{{\"stage\":\"{stage}\"");
+            let mut out = format!("{{\"stage\":\"{stage}\",\"host\":\"{}\"", self.host.kind());
             for name in [
                 "time-pos",
                 "pause",
@@ -303,15 +298,15 @@ mod app {
                 "video-out-params/primaries",
                 "video-out-params/gamma",
                 "current-vo",
+                "current-gpu-context",
             ] {
                 out += &format!(",\"{name}\":\"{}\"", get(name));
             }
             let (rss_mb, cpu_pct) = process_usage();
+            let (width, height) = self.host.size();
             out += &format!(
-                ",\"rss-mb\":{rss_mb:.0},\"cpu-pct\":{cpu_pct},\"layer-frames\":{},\"layer-px\":\"{}x{}\",\"window-pt\":\"{}x{}\",\"scale\":{},\"fullscreen\":{},\"player-renders\":{},\"seekbar-renders\":{}}}",
-                self.host.shared.frames.load(Relaxed),
-                self.host.shared.width.load(Relaxed),
-                self.host.shared.height.load(Relaxed),
+                ",\"rss-mb\":{rss_mb:.0},\"cpu-pct\":{cpu_pct},\"layer-frames\":{},\"layer-px\":\"{width}x{height}\",\"window-pt\":\"{}x{}\",\"scale\":{},\"fullscreen\":{},\"player-renders\":{},\"seekbar-renders\":{}}}",
+                self.host.frames(),
                 f32::from(bounds.size.width),
                 f32::from(bounds.size.height),
                 window.scale_factor(),
@@ -326,7 +321,7 @@ mod app {
     impl Render for Player {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             self.renders += 1;
-            self.host.set_scale(window.scale_factor() as f64);
+            self.host.sync(window);
             let state = if self.buffering {
                 "buffering"
             } else if self.paused {
@@ -347,10 +342,11 @@ mod app {
             div()
                 .size_full()
                 .relative()
-                .bg(gpui::black())
-                .child(div().absolute().inset_0().child(self.video.clone()))
-                // Painted after the video and taking mouse input, so GPUI (not the NSView) gets
-                // pointer events over the video: click toggles pause.
+                // Where the window is transparent, the video region must stay unpainted.
+                .when(!Host::TRANSPARENT_WINDOW, |root| root.bg(gpui::black()))
+                .child(div().absolute().inset_0().child(self.host.element()))
+                // Painted after the video and taking mouse input, so GPUI (not the video surface)
+                // gets pointer events over the video: click toggles pause.
                 .child(div().absolute().inset_0().occlude().on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, _| this.toggle_pause()),
@@ -375,7 +371,7 @@ mod app {
                         .left_0()
                         .right_0()
                         .occlude()
-                        .p(px(12.))
+                        .p(px(BAR_PADDING))
                         .flex()
                         .flex_col()
                         .gap_2()
@@ -425,7 +421,9 @@ mod app {
     /// video view then runs exactly as for a real click, without touching the user's cursor.
     ///
     /// Must be called outside any GPUI update, because the event re-enters GPUI.
-    fn click(view: &AnyObject, x: f64, y: f64) {
+    #[cfg(target_os = "macos")]
+    fn click(view: &objc2::runtime::AnyObject, x: f64, y: f64) {
+        use objc2::{class, msg_send, runtime::AnyObject};
         unsafe {
             let ns_window: *mut AnyObject = msg_send![view, window];
             if ns_window.is_null() {
@@ -439,11 +437,11 @@ mod app {
                 let event: *mut AnyObject = msg_send![
                     class!(NSEvent),
                     mouseEventWithType: kind,
-                    location: CGPoint { x, y },
+                    location: objc2_core_foundation::CGPoint { x, y },
                     modifierFlags: 0usize,
                     timestamp: now,
                     windowNumber: number,
-                    context: ptr::null::<AnyObject>(),
+                    context: std::ptr::null::<AnyObject>(),
                     eventNumber: 0isize,
                     clickCount: 1isize,
                     pressure: 1.0f32
@@ -453,13 +451,43 @@ mod app {
         }
     }
 
+    /// Fire and forget: must not block the UI thread.
+    fn screenshot(window: &Window, path: &Path) {
+        #[cfg(target_os = "macos")]
+        let command = {
+            let bounds = window.bounds();
+            let rect = format!(
+                "-R{},{},{},{}",
+                f32::from(bounds.origin.x),
+                f32::from(bounds.origin.y),
+                f32::from(bounds.size.width),
+                f32::from(bounds.size.height)
+            );
+            let mut command = std::process::Command::new("screencapture");
+            command.arg("-x").arg(rect).arg(path);
+            command
+        };
+        // A Wayland client does not know where its window is, so capture the whole output.
+        #[cfg(target_os = "linux")]
+        let command = {
+            let _ = window;
+            let mut command = std::process::Command::new("grim");
+            command.arg(path);
+            command
+        };
+        let mut command = command;
+        if let Err(error) = command.spawn() {
+            eprintln!("screenshot: {error}");
+        }
+    }
+
     async fn sleep(cx: &AsyncWindowContext, ms: u64) {
         cx.background_executor()
             .timer(Duration::from_millis(ms))
             .await;
     }
 
-    /// Records stats (and a screenshot of the window region) for one stage of the scripted run.
+    /// Records stats (and a screenshot) for one stage of the scripted run.
     fn stage(
         name: &str,
         shots: &Option<PathBuf>,
@@ -469,49 +497,45 @@ mod app {
         this.update_in(cx, |this, window, _| {
             println!("{}", this.stats(name, window));
             if let Some(dir) = shots {
-                let bounds = window.bounds();
-                let rect = format!(
-                    "-R{},{},{},{}",
-                    f32::from(bounds.origin.x),
-                    f32::from(bounds.origin.y),
-                    f32::from(bounds.size.width),
-                    f32::from(bounds.size.height)
-                );
-                let path = dir.join(format!("{name}.png"));
-                // Fire and forget: must not block the UI thread.
-                if let Err(error) = std::process::Command::new("screencapture")
-                    .arg("-x")
-                    .arg(rect)
-                    .arg(path)
-                    .spawn()
-                {
-                    eprintln!("screencapture: {error}");
-                }
+                screenshot(window, &dir.join(format!("{name}.png")));
             }
         })
         .ok();
     }
 
     async fn script(this: WeakEntity<Player>, cx: &mut AsyncWindowContext, shots: Option<PathBuf>) {
-        // Wait for frames to flow (bounded).
+        // Wait for playback to start (bounded).
         for _ in 0..150 {
             sleep(cx, 100).await;
-            let frames = this
-                .update(cx, |this, _| this.host.shared.frames.load(Relaxed))
-                .unwrap_or(0);
-            if frames > 10 {
+            let started = this
+                .update(cx, |this, _| {
+                    this.mpv
+                        .get("time-pos")
+                        .and_then(|pos| pos.parse::<f64>().ok())
+                })
+                .ok()
+                .flatten()
+                .is_some_and(|pos| pos > 0.2);
+            if started {
                 break;
             }
         }
+        // Where mpv covers GPUI (X11 `wid`), controls would have to come from mpv's own OSD.
+        this.update(cx, |this, _| {
+            if this.host.kind().starts_with("x11") {
+                let text = "{\\an2\\fs40\\bord3}mpv OSD fallback    ▶ Pause    00:04 / 00:30";
+                this.mpv.command(&["osd-overlay", "1", "ass-events", text]);
+            }
+        })
+        .ok();
         sleep(cx, 4000).await;
         stage("1-windowed", &shots, &this, cx);
         sleep(cx, 400).await;
 
         // Pointer input: a click over the video must reach GPUI (the catcher toggles pause; the
         // NSView must not swallow it), and a click on GPUI's button must reach the button.
-        let view: Option<Retained<AnyObject>> =
-            this.update(cx, |this, _| this.host.view.clone()).ok();
-        if let Some(view) = view {
+        #[cfg(target_os = "macos")]
+        if let Ok(view) = this.update(cx, |this, _| this.host.ns_view()) {
             let pause = |this: &WeakEntity<Player>, cx: &mut AsyncWindowContext| {
                 this.update(cx, |this, _| this.mpv.get("pause"))
                     .ok()
@@ -555,20 +579,26 @@ mod app {
         stage("5-windowed-again", &shots, &this, cx);
         sleep(cx, 400).await;
 
-        this.update_in(cx, |_, window, _| window.minimize_window())
-            .ok();
-        sleep(cx, 2500).await;
-        stage("6-minimized", &None, &this, cx);
-        this.update(cx, |this, _| unsafe {
-            let ns_window: *mut AnyObject = msg_send![&*this.host.view, window];
-            if !ns_window.is_null() {
-                let _: () = msg_send![ns_window, deminiaturize: ptr::null::<AnyObject>()];
+        #[cfg(target_os = "macos")]
+        {
+            use objc2::{msg_send, runtime::AnyObject};
+            this.update_in(cx, |_, window, _| window.minimize_window())
+                .ok();
+            sleep(cx, 2500).await;
+            stage("6-minimized", &None, &this, cx);
+            if let Ok(view) = this.update(cx, |this, _| this.host.ns_view()) {
+                unsafe {
+                    let ns_window: *mut AnyObject = msg_send![&*view, window];
+                    if !ns_window.is_null() {
+                        let _: () =
+                            msg_send![ns_window, deminiaturize: std::ptr::null::<AnyObject>()];
+                    }
+                }
             }
-        })
-        .ok();
-        sleep(cx, 2500).await;
-        stage("7-restored", &shots, &this, cx);
-        sleep(cx, 400).await;
+            sleep(cx, 2500).await;
+            stage("7-restored", &shots, &this, cx);
+            sleep(cx, 400).await;
+        }
 
         this.update(cx, |this, _| this.mpv.set("pause", "yes")).ok();
         sleep(cx, 800).await;
@@ -612,6 +642,11 @@ mod app {
                 origin: point(px(80.), px(80.)),
                 size: size(px(960.), px(600.)),
             };
+            let window_background = if Host::TRANSPARENT_WINDOW {
+                WindowBackgroundAppearance::Transparent
+            } else {
+                WindowBackgroundAppearance::Opaque
+            };
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -619,6 +654,7 @@ mod app {
                         title: Some("blitfin video spike".into()),
                         ..Default::default()
                     }),
+                    window_background,
                     ..Default::default()
                 },
                 |window, cx| cx.new(|cx| Player::new(args, window, cx)),

@@ -13,6 +13,7 @@ use crate::mpv::{
     mpv_render_context_render, mpv_render_context_report_swap,
     mpv_render_context_set_update_callback, mpv_render_param,
 };
+use gpui::{AnyElement, App, NativeView, Window, prelude::*};
 use objc2::{
     AllocAnyThread, ClassType, DefinedClass, class, define_class, msg_send,
     rc::{Allocated, Retained, autoreleasepool},
@@ -201,6 +202,60 @@ pub struct GlHost {
     pub shared: Arc<Shared>,
     layer: Retained<MpvLayer>,
     ctx: CGLContextObj,
+}
+
+/// What `video.rs` drives on every platform: the surface mpv renders to, placed under GPUI.
+pub struct Host {
+    gl: GlHost,
+    native_view: NativeView,
+}
+
+impl Host {
+    /// `NativeView` composites the NSView beneath GPUI content even in an opaque window.
+    pub const TRANSPARENT_WINDOW: bool = false;
+
+    pub fn new(mpv: &Arc<Mpv>, window: &mut Window, cx: &mut App) -> Self {
+        mpv.set("vo", "libmpv");
+        let gl = GlHost::new(mpv, window.scale_factor() as f64);
+        // SAFETY: `gl.view` is a live NSView that is in no view hierarchy yet, and windows are
+        // created on the main thread.
+        let native_view = unsafe { NativeView::new(NonNull::from(&*gl.view).cast(), window, cx) }
+            .expect("macOS windows composite native views");
+        native_view.set_background(gpui::black(), cx);
+        Self { gl, native_view }
+    }
+
+    pub fn kind(&self) -> &'static str {
+        "macos: render API (OpenGL) on a CAOpenGLLayer under gpui::NativeView"
+    }
+
+    pub fn element(&self) -> AnyElement {
+        self.native_view.clone().into_any_element()
+    }
+
+    pub fn sync(&self, window: &Window) {
+        self.gl.set_scale(window.scale_factor() as f64);
+    }
+
+    pub fn frames(&self) -> u64 {
+        self.gl.shared.frames.load(Relaxed)
+    }
+
+    pub fn size(&self) -> (i32, i32) {
+        (
+            self.gl.shared.width.load(Relaxed),
+            self.gl.shared.height.load(Relaxed),
+        )
+    }
+
+    pub fn shutdown(&self) {
+        self.gl.shutdown();
+    }
+
+    /// The hosted NSView, for the scripted run's synthesized clicks and window calls.
+    pub fn ns_view(&self) -> Retained<AnyObject> {
+        self.gl.view.clone()
+    }
 }
 
 fn cgl(what: &str, err: CGLError) {
