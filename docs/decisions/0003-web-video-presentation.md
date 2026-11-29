@@ -1,8 +1,8 @@
 # 0003: Web video presentation
 
-Status: accepted for the design (2026-11-29), tested. **How the required GPUI patch is carried is
-open and needs the user's decision** (plan §7 stop condition). Settles D4 for web: GPUI controls
-over the video.
+Status: accepted (2026-11-29), tested. It needs a GPUI patch (plan §7 stop condition); the user
+chose to take it upstream, see "Carrying the patch". Settles D4 for web: GPUI controls over the
+video.
 
 ## Context
 
@@ -36,14 +36,25 @@ pinned rev cannot do that on its preferred renderer:
 - **HLS**: native where `canPlayType("application/vnd.apple.mpegurl")` is non-empty (WebKit, and
   the Chrome/Chromium 157–159 builds tested), hls.js over MSE otherwise (Firefox).
 
-## Options for carrying the patch (user decision)
+## Carrying the patch
 
-1. A fork of `zed-industries/zed` with the patch on top of the pinned rev, used as the git
-   dependency for every target. One source for all GPUI crates; rebasing cost at each pin upgrade.
-2. Open an upstream PR and use option 1 until it lands. The change is small and the renderer
-   already has `update_transparency`.
-3. Ship web on WebGL2 only, with no patch. Rejected by the WebGPU-first direction, and it relies on
-   an accident.
+The user's direction (2026-11-29) is to take the change upstream.
+
+- **Upstream state on 2026-11-29.** Zed `main` still has the empty `set_background_appearance` on
+  web. wgpu fixed its side on 2026-09-30 (`40f4aac8a`, "add PreMultiplied to alpha_modes"); Zed pins
+  a wgpu rev from 2026-09-15. Once Zed's wgpu pin includes that fix, the `gpui_wgpu` hunk of our
+  patch is unnecessary and only the 12-line `gpui_web/src/window.rs` part remains.
+- **Who submits.** Zed's contribution guide does not accept contributions from autonomous agents
+  and asks that PR descriptions and replies be written by the contributor. For features without a
+  staff-confirmed issue it asks for a GitHub Discussion first. So the change has to be submitted by
+  the user in their own words; `docs/upstream/gpui-web-transparency.md` holds the facts, the patch
+  and the test evidence for that.
+- **Until it lands** the web build needs the patched sources: the spike copies the pinned crates
+  and applies the patch (`spikes/web/prepare-gpui.sh`). The product needs one git source for all
+  GPUI crates, which means a fork carrying the patch on the pinned rev. Creating that fork is the
+  user's call.
+- Shipping web on WebGL2 only would need no patch. Rejected: WebGPU is the primary renderer, and
+  the WebGL2 behavior is an accident of defaults.
 
 ## Evidence
 
@@ -68,7 +79,9 @@ numbers are in `docs/spike/step0-report.md`. Before the patch the WebGPU canvas 
 - **Testing**: Playwright must not emulate a 1x viewport on a 2x display when running headed. GPUI
   then lays out at half size, because `devicePixelRatio` and the device-pixel sizes it observes
   disagree. Headless Firefox falls back to WebGL2; headed Firefox uses WebGPU.
-- **Unverified**: fullscreen in headed Chrome (automation-driven clicks are rejected even without
-  GPUI), Safari itself (only Playwright's WebKit ran), a real IME.
+- **Fullscreen in real Chrome** was confirmed by hand by the user (video and controls both show).
+  Automation could not check it: headed Chrome rejects automation-driven fullscreen requests even
+  from a plain DOM handler.
+- **Unverified**: Safari itself (only Playwright's WebKit ran), a real IME.
 - Jellyfin's default CORS policy allows any origin, so the bundle can be hosted on another origin
   without server configuration. Same-origin hosting stays the recommendation.

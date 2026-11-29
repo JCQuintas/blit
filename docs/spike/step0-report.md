@@ -1,7 +1,11 @@
 # Step 0 spike report
 
-Date: 2026-11-29. Machine: Apple M3 Pro, macOS 27.2, one LG UltraFine display (3840×1620 pt at 2x,
-120 Hz, no HDR/EDR). Scope: PLAN.md §7.
+Date: 2026-11-29. Scope: PLAN.md §7. Machines:
+
+- macOS and web: Apple M3 Pro, macOS 27.2, one LG UltraFine display (3840×1620 pt at 2x, 120 Hz,
+  no HDR/EDR).
+- Linux: an RTX 4070 machine (NVIDIA 620 driver) and an Intel HD 530 machine (Mesa), each through
+  an Arch container with mpv 0.42.0 and a headless sway compositor. No physical display involved.
 
 ## Summary
 
@@ -9,16 +13,16 @@ Date: 2026-11-29. Machine: Apple M3 Pro, macOS 27.2, one LG UltraFine display (3
 |---|---|---|---|
 | macOS | **Works** (tested) | GPUI over video | No |
 | Web: Chromium, Firefox, WebKit | **Works with a patch** (tested) | GPUI over video | **Yes**, 28 lines, for the WebGPU path |
+| Linux Wayland | **Works** (tested on wlroots; Mutter and KWin not run) | GPUI over video | No |
+| Linux X11 | Tested: mpv's window covers GPUI | mpv OSD fallback | No |
 | Windows | Not tested (no hardware) | Proposed: GPUI over video | Probably a 1-line patch |
-| Linux Wayland | Not tested (no hardware) | Proposed: GPUI over video | Not expected |
-| Linux X11 | Not tested (no hardware) | Proposed: mpv OSD fallback | Not for the fallback |
 
 Two things in the plan's stop-and-report list came up:
 
 1. **Web needs patched GPUI** for the WebGPU path ([ADR 0003](../decisions/0003-web-video-presentation.md)).
    Upstream `gpui_web` ignores `WindowBackgroundAppearance`, and the WebGPU canvas stays opaque.
-2. **Wayland subsurface layering** looks achievable with the handles GPUI exposes, from reading the
-   source, but nothing was run ([ADR 0006](../decisions/0006-linux-video-presentation.md)).
+2. **Wayland subsurface layering is achievable** with the handles GPUI exposes, with no GPUI change
+   ([ADR 0006](../decisions/0006-linux-video-presentation.md)).
 
 ## Corrections to PLAN.md §2 ("verified" facts)
 
@@ -66,6 +70,33 @@ Not covered:
 - **A user's live-resize drag.** The sweep resizes programmatically, which is a different AppKit path.
 - Dropped frames come from mpv's counters; nothing measured presentation timing independently.
 
+## Linux (tested)
+
+Design: [ADR 0006](../decisions/0006-linux-video-presentation.md). Code: `spikes/src/linux_host.rs`
+and the same `video.rs` as macOS.
+
+![Wayland: video in our subsurface under GPUI's transparent surface](img/linux-wayland-subsurface.png)
+
+Same scripted run as macOS, without the click and minimize steps:
+
+| Session | Machine | Clip | Decoding | Dropped frames | RSS | CPU (one core) |
+|---|---|---|---|---|---|---|
+| Wayland (sway) | RTX 4070 | 4K HDR10 HEVC from the Jellyfin URL | `nvdec` | 0 | 800–840 MB | 15–32 % |
+| Wayland (sway) | Intel HD 530 | 1080p H.264 file | `vaapi` | 0 | 196–209 MB | 22–36 % |
+| X11 (Xwayland) | RTX 4070 | 1080p H.264 file, debug build | `nvdec` | 6, during the resize sweep | – | – |
+
+- **Wayland**: video shows under GPUI's controls, windowed and fullscreen, on both GPU stacks.
+- During the resize sweep a captured frame showed the video one or two steps behind the window
+  size. No garbage.
+- **X11**: mpv's `wid` child window covers the GPUI window entirely. None of GPUI's controls are
+  visible; text drawn through mpv's `osd-overlay` is.
+
+![X11: mpv's child window covers GPUI; only mpv's own OSD text shows](img/linux-x11-wid.png)
+
+Not covered: GNOME and KDE compositors, fractional scaling, HDR output, pointer input on Linux, a
+native X server, a real monitor. Weston's headless backend could not run GPUI at all (it offers no
+`wl_seat`).
+
 ## Web (tested)
 
 Design: [ADR 0003](../decisions/0003-web-video-presentation.md). Code: `spikes/web/`.
@@ -83,12 +114,13 @@ seek bar seeks, and GPUI's Fullscreen button fullscreens the whole page.
 | Firefox 159, headless | WebGL2 (fallback) | Pass | Pass | No native HLS | Pass |
 | Firefox 159, headed | WebGPU | Pass | – | – | – |
 | WebKit 27.2 (Playwright build), headless | WebGPU | Pass | Pass | Pass | Pass |
-| Google Chrome 158, headed | WebGPU | Pass except fullscreen | – | – | – |
-| Google Chrome 157, the user's own, via extension | WebGPU | Renders correctly; fullscreen rejected | – | – | – |
+| Google Chrome 158, headed | WebGPU | Pass; fullscreen not automatable | – | – | – |
+| Google Chrome 157, the user's own | WebGPU | Renders correctly; fullscreen confirmed by hand | – | – | – |
 
-- **Chrome fullscreen is unverified.** Headed Chrome rejects `requestFullscreen` from
-  automation-driven clicks ("not granted"), even from a plain DOM handler with no GPUI involved.
-  It needs one manual click to confirm. Headless Chromium, headed Firefox and WebKit accept it.
+- **Chrome fullscreen was confirmed by hand** by the user: video and controls both show. Automation
+  could not check it, because headed Chrome rejects `requestFullscreen` from automation-driven
+  clicks ("not granted"), even from a plain DOM handler with no GPUI involved. Headless Chromium,
+  headed Firefox and WebKit accept it.
 - **Safari itself was not driven**, only Playwright's WebKit build.
 - **Text input** used GPUI's own `examples/input.rs`, unmodified. Typed text lands in the field.
   Composition was tested with synthetic events only, not a real IME.
@@ -168,3 +200,30 @@ spikes/target/release/grid                    # also: --cards-only, --no-cache
 python3 -m http.server 8787 --bind 127.0.0.1 --directory spikes/web/dist &
 bash spikes/web/run-matrix.sh /tmp/blitfin-web-shots
 ```
+
+Linux, in a throwaway container so the host is left unchanged (`$WORK` is a scratch directory
+holding `src/` with this repository's `spikes/` and `rust-toolchain.toml`, and `media/`):
+
+```sh
+podman run -d --name blitfin-spike --network host --security-opt label=disable --device /dev/dri \
+  -e RUSTUP_HOME=/work/rustup -e CARGO_HOME=/work/cargo -v "$WORK:/work" \
+  docker.io/library/archlinux:latest sleep infinity      # NVIDIA: add --device nvidia.com/gpu=all
+podman exec blitfin-spike pacman -Syu --noconfirm --needed base-devel rustup git pkgconf cmake clang \
+  mpv wayland wayland-protocols libxkbcommon libxkbcommon-x11 libxcb libx11 mesa libglvnd \
+  vulkan-icd-loader vulkan-headers libva fontconfig freetype2 alsa-lib openssl ttf-dejavu \
+  sway grim xorg-xwayland                                 # Intel: add vulkan-intel intel-media-driver
+podman exec blitfin-spike rustup default 1.100.0
+podman exec -w /work/src/spikes blitfin-spike cargo build --release --bin video
+
+# sway.conf: output HEADLESS-1 resolution 1920x1080 / default_border none /
+#            for_window [title=".*"] floating enable / xwayland enable
+podman exec blitfin-spike sh -c 'cp /usr/bin/sway /usr/local/bin/sway-nocap; mkdir -p -m 700 /tmp/xdg'
+podman exec -d -e XDG_RUNTIME_DIR=/tmp/xdg -e WLR_BACKENDS=headless -e WLR_LIBINPUT_NO_DEVICES=1 \
+  -e WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 blitfin-spike sway-nocap -c /work/sway.conf
+podman exec -e XDG_RUNTIME_DIR=/tmp/xdg -e WAYLAND_DISPLAY=wayland-1 -e SPIKE_URL=/work/media/clip.mp4 \
+  blitfin-spike /work/src/spikes/target/release/video --auto --shots /work/shots
+# X11 instead: drop WAYLAND_DISPLAY and set DISPLAY to sway's Xwayland (see /tmp/.X11-unix)
+podman rm -f blitfin-spike && podman rmi docker.io/library/archlinux:latest
+```
+
+`sway` is copied because its file capabilities stop it from starting in a rootless container.
