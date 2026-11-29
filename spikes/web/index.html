@@ -1,0 +1,19 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>blitfin web spike</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+    </style>
+  </head>
+  <body>
+    <!-- hls.js (MSE) for browsers without native HLS; the wasm module uses the `Hls` global. -->
+    <script src="vendor/hls.min.js"></script>
+    <script type="module">
+      import init from "./player.js";
+      await init();
+    </script>
+  </body>
+</html>

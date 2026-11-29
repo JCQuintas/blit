@@ -37,7 +37,8 @@ mod app {
         SharedString, TitlebarOptions, WeakEntity, Window, WindowBounds, WindowOptions, div, point,
         prelude::*, px, relative, rgb, size,
     };
-    use objc2::{msg_send, runtime::AnyObject};
+    use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
+    use objc2_core_foundation::CGPoint;
     use std::{
         cell::Cell,
         path::PathBuf,
@@ -305,8 +306,9 @@ mod app {
             ] {
                 out += &format!(",\"{name}\":\"{}\"", get(name));
             }
+            let (rss_mb, cpu_pct) = process_usage();
             out += &format!(
-                ",\"layer-frames\":{},\"layer-px\":\"{}x{}\",\"window-pt\":\"{}x{}\",\"scale\":{},\"fullscreen\":{},\"player-renders\":{},\"seekbar-renders\":{}}}",
+                ",\"rss-mb\":{rss_mb:.0},\"cpu-pct\":{cpu_pct},\"layer-frames\":{},\"layer-px\":\"{}x{}\",\"window-pt\":\"{}x{}\",\"scale\":{},\"fullscreen\":{},\"player-renders\":{},\"seekbar-renders\":{}}}",
                 self.host.shared.frames.load(Relaxed),
                 self.host.shared.width.load(Relaxed),
                 self.host.shared.height.load(Relaxed),
@@ -401,6 +403,56 @@ mod app {
         }
     }
 
+    /// Resident memory (MB) and CPU % of this process as `ps` reports them. Rough, but enough here.
+    fn process_usage() -> (f64, f64) {
+        let pid = std::process::id().to_string();
+        let text = std::process::Command::new("ps")
+            .args(["-o", "rss=,%cpu=", "-p", &pid])
+            .output()
+            .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+            .unwrap_or_default();
+        let mut numbers = text
+            .split_whitespace()
+            .filter_map(|part| part.parse::<f64>().ok());
+        (
+            numbers.next().unwrap_or(0.) / 1024.,
+            numbers.next().unwrap_or(0.),
+        )
+    }
+
+    /// Sends a left click at `x`,`y` (points from the window's bottom-left corner) through AppKit's
+    /// normal dispatch, `-[NSWindow sendEvent:]`. Hit-testing between GPUI's view and the native
+    /// video view then runs exactly as for a real click, without touching the user's cursor.
+    ///
+    /// Must be called outside any GPUI update, because the event re-enters GPUI.
+    fn click(view: &AnyObject, x: f64, y: f64) {
+        unsafe {
+            let ns_window: *mut AnyObject = msg_send![view, window];
+            if ns_window.is_null() {
+                return;
+            }
+            let number: isize = msg_send![ns_window, windowNumber];
+            let process: *mut AnyObject = msg_send![class!(NSProcessInfo), processInfo];
+            let now: f64 = msg_send![process, systemUptime];
+            // NSEventTypeLeftMouseDown = 1, NSEventTypeLeftMouseUp = 2
+            for kind in [1usize, 2] {
+                let event: *mut AnyObject = msg_send![
+                    class!(NSEvent),
+                    mouseEventWithType: kind,
+                    location: CGPoint { x, y },
+                    modifierFlags: 0usize,
+                    timestamp: now,
+                    windowNumber: number,
+                    context: ptr::null::<AnyObject>(),
+                    eventNumber: 0isize,
+                    clickCount: 1isize,
+                    pressure: 1.0f32
+                ];
+                let _: () = msg_send![ns_window, sendEvent: event];
+            }
+        }
+    }
+
     async fn sleep(cx: &AsyncWindowContext, ms: u64) {
         cx.background_executor()
             .timer(Duration::from_millis(ms))
@@ -454,6 +506,28 @@ mod app {
         sleep(cx, 4000).await;
         stage("1-windowed", &shots, &this, cx);
         sleep(cx, 400).await;
+
+        // Pointer input: a click over the video must reach GPUI (the catcher toggles pause; the
+        // NSView must not swallow it), and a click on GPUI's button must reach the button.
+        let view: Option<Retained<AnyObject>> =
+            this.update(cx, |this, _| this.host.view.clone()).ok();
+        if let Some(view) = view {
+            let pause = |this: &WeakEntity<Player>, cx: &mut AsyncWindowContext| {
+                this.update(cx, |this, _| this.mpv.get("pause"))
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default()
+            };
+            click(&view, 480., 300.);
+            sleep(cx, 500).await;
+            let after_video = pause(&this, cx);
+            click(&view, 50., 28.);
+            sleep(cx, 500).await;
+            let after_button = pause(&this, cx);
+            println!(
+                "{{\"stage\":\"1b-clicks\",\"pause-after-click-on-video\":\"{after_video}\",\"pause-after-click-on-button\":\"{after_button}\"}}"
+            );
+        }
 
         // Programmatic resize sweep (not the same code path as a user's live resize drag).
         for step in 0..40u32 {

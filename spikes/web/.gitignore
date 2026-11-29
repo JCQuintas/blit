@@ -1,0 +1,5 @@
+.zed/
+dist/
+target/
+node_modules/
+vendor/
