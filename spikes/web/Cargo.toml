@@ -15,6 +15,11 @@ exclude = [".zed"]
 name = "player"
 path = "src/player.rs"
 
+# Minimal reproduction of the opaque-canvas problem, for the upstream report.
+[[bin]]
+name = "transparent"
+path = "src/transparent.rs"
+
 # GPUI's own text-input example, compiled unmodified, for the text input / IME check.
 [[bin]]
 name = "input"

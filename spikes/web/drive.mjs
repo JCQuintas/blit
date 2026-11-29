@@ -1,6 +1,6 @@
 // Browser driver for the web spike. Prints one JSON line with what it observed.
 //
-// usage: node drive.mjs <chromium|firefox|webkit> <player|input> <shotDir> [--headed] [--chrome] [name=value ...]
+// usage: node drive.mjs <chromium|firefox|webkit> <player|input|transparent> <shotDir> [--headed] [--chrome] [name=value ...]
 //   --headed: real window, no viewport emulation (real devicePixelRatio)
 //   --chrome: with chromium, drive the installed Google Chrome instead of Playwright's build
 //   player: name=value pairs become page query parameters (src=..., hls=js, backend=webgl, opaque=1)
@@ -45,7 +45,17 @@ const backend = () => page.evaluate(() => {
 });
 
 try {
-  if (page_ === "player") {
+  if (page_ === "transparent") {
+    // Minimal reproduction: does the striped page background show through the GPUI canvas?
+    await page.goto(`${base}/transparent.html?${params}`);
+    await page.waitForSelector("canvas", { state: "attached", timeout: 30000 });
+    await settle(2500);
+    out.backend = await backend();
+    out.alphaMode = await page.evaluate(
+      () => document.querySelector("canvas").getContext("webgpu")?.getConfiguration?.().alphaMode ?? null,
+    );
+    await shot("page");
+  } else if (page_ === "player") {
     await page.goto(`${base}/index.html?${params}`);
     await page.waitForFunction(() => window.__spike?.readyMs > 0, null, { timeout: 30000 });
     out.readyMs = Math.round(await page.evaluate(() => window.__spike.readyMs));

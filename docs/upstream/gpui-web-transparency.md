@@ -76,10 +76,38 @@ Screenshot after the change: `docs/spike/img/web-chromium-webgpu.png`. To reprod
 "Reproducing" in `docs/spike/step0-report.md`; `?opaque=1` on the spike page keeps the window
 opaque for comparison.
 
-Not done, and likely to be asked for:
+A minimal reproduction with no video involved is `spikes/web/src/transparent.rs` (a striped page
+background behind a window that paints one box). Before and after, on unpatched and patched GPUI:
+`docs/upstream/img/before-webgpu.png`, `before-webgl2.png`, `after-webgpu.png`.
 
-- A test inside the zed repo. `crates/gpui_web/examples/hello_web` has browser-driven test scripts
-  (`test_*.mjs`); a transparency check could follow that pattern.
-- A run of Zed's own checks (`./script/clippy`, the gpui_web example gallery) on the patched tree.
-  We built and ran only our own app against it.
-- The multithreaded `gpui_web` configuration. Only single-threaded was run.
+## Checked inside a zed tree
+
+Done on `main` at `9fa23a0cf0` with the patch applied, in a scratch copy of the source:
+
+| Check | Result |
+|---|---|
+| `cargo fmt --check -p gpui_web -p gpui_wgpu` | clean |
+| Zed's CI wasm job (`check_wasm`): `cargo -Zbuild-std=std,panic_abort check --target wasm32-unknown-unknown -p gpui_platform -p cloud_api_client` with the atomics flags | passes |
+| `cargo clippy -p gpui_wgpu --all-targets -- --deny warnings` (native) | clean |
+| `cargo test -p gpui_wgpu` (native) | 43 passed |
+| Clippy for wasm on `gpui_wgpu` and `gpui_web`, warnings denied | `gpui_wgpu` clean; `gpui_web` fails on a `redundant_clone` at `platform.rs:179`, a line the patch does not touch |
+| `hello_web` gallery built with Trunk (multithreaded, shared memory, cross-origin isolated) | builds |
+| Zed's `test_queue.mjs` (8 workers) and `test_canvas_fallback.mjs` against that gallery | pass |
+| New `test_transparent.mjs` | passes with the fix, fails without it |
+
+**A test for the PR** is in `gpui-web-transparent-test.patch`: a `transparent-test` fixture and a
+`test_transparent.mjs` driver in the style of the existing `hello_web` tests. It opens a
+transparent window and asserts the WebGPU canvas is configured `premultiplied` (or, on WebGL2,
+that the context has alpha). It applies cleanly to `9fa23a0cf0`.
+
+Still not checked:
+
+- `test_http_client.mjs`. Its header asks for a dependency pin first; not run.
+- Zed's full `./script/clippy` over the whole workspace. Only the two touched crates were linted.
+- The gallery was built with the pinned stable toolchain plus `RUSTC_BOOTSTRAP=1`, the way Zed's CI
+  builds wasm, not with the `nightly` channel the example's own toolchain file names.
+- The new test ran in Google Chrome only (Zed's harness is Chrome-only) and got WebGPU, so its
+  WebGL2 branch was not exercised there.
+
+The `redundant_clone` failure is identical on unpatched `main` (checked). Zed's CI only runs
+`cargo check` for wasm, which is probably why it is there. It is a separate matter from this change.
