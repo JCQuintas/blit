@@ -5,7 +5,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use domain::{ItemId, ItemKind, Library, LibraryKind, UserData};
-use jellyfin::{ClientIdentity, Error, ItemQuery, Jellyfin, Session, SortBy};
+use jellyfin::{
+    ClientIdentity, Error, ItemQuery, Jellyfin, ServerClock, ServerTime, Session, SortBy,
+};
 use serde_json::{Value, json};
 use std::time::Duration;
 use wiremock::{
@@ -354,4 +356,39 @@ async fn additions_from_a_newer_server_do_not_break_a_listing() {
     assert_eq!(page.items.len(), 2);
     assert_eq!(page.items[0].kind, ItemKind::Movie);
     assert_eq!(page.items[1].kind, ItemKind::Other);
+}
+
+#[tokio::test]
+async fn a_clock_sample_carries_both_server_times_and_brackets_the_request() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/GetUtcTime"))
+        .respond_with(recorded("utc_time"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let sample = Jellyfin::new(&server.uri(), identity())
+        .unwrap()
+        .clock_sample()
+        .await
+        .unwrap();
+
+    let recorded = fixture("utc_time");
+    let time = |field: &str| {
+        recorded[field]
+            .as_str()
+            .unwrap()
+            .parse::<ServerTime>()
+            .unwrap()
+    };
+    assert_eq!(sample.server_received, time("RequestReceptionTime"));
+    assert_eq!(sample.server_sent, time("ResponseTransmissionTime"));
+    assert!(sample.sent <= sample.received);
+
+    // The recorded time lands inside the exchange once the sample is in a clock.
+    let mut clock = ServerClock::new();
+    clock.record(sample);
+    let local = clock.to_local(sample.server_received).unwrap();
+    assert!(sample.sent <= local && local <= sample.received);
 }

@@ -10,7 +10,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use domain::{ItemKind, LibraryKind};
-use jellyfin::{ClientIdentity, Error, ItemQuery, Jellyfin, SortBy};
+use jellyfin::{ClientIdentity, Error, ItemQuery, Jellyfin, ServerClock, SortBy};
 
 #[tokio::test]
 async fn sign_in_and_browse() {
@@ -75,4 +75,18 @@ async fn sign_in_and_browse() {
         .unwrap();
     assert_eq!(found.items.len(), 1);
     assert_eq!(found.items[0].name, "Spike 4K HDR10 (2026)");
+
+    // The time endpoint answers, and its times are in order.
+    let mut clock = ServerClock::new();
+    for _ in 0..3 {
+        let sample = client.clock_sample().await.unwrap();
+        assert!(sample.server_received <= sample.server_sent);
+        clock.record(sample);
+    }
+    let round_trip = clock.round_trip().unwrap();
+    assert!(
+        round_trip < std::time::Duration::from_secs(2),
+        "{round_trip:?}"
+    );
+    eprintln!("clock: round trip {round_trip:?}");
 }

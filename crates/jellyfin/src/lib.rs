@@ -6,11 +6,13 @@
 //! a particular runtime.
 
 mod client;
+mod clock;
 mod error;
 mod identity;
 mod items;
 
 pub use client::{Jellyfin, ServerInfo, Session};
+pub use clock::{ClockSample, ServerClock, ServerTime};
 pub use error::{Error, Result};
 pub use identity::ClientIdentity;
 pub use items::{ItemQuery, SortBy};
