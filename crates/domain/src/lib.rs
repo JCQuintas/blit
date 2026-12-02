@@ -1,5 +1,8 @@
 //! App-level models shared by every crate. No I/O, no UI, nothing Jellyfin-specific.
 
+mod media;
+
+pub use media::{ItemKind, Library, LibraryKind, MediaItem, Page, UserData};
 use std::sync::atomic::{AtomicU64, Ordering};
 use uuid::Uuid;
 

@@ -1,0 +1,25 @@
+[package]
+name = "jellyfin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+domain.workspace = true
+jellyfin-api = { path = "../jellyfin-api" }
+reqwest = { version = "0.13", default-features = false }
+url.workspace = true
+uuid.workspace = true
+
+# TLS only exists natively; in the browser `fetch` does it.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt"] }
+wiremock = "0.6"

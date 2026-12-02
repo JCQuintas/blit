@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/domain", "crates/jellyfin-api", "crates/player"]
+members = ["crates/domain", "crates/jellyfin", "crates/jellyfin-api", "crates/player"]
 # The Step 0 spikes and the code generator are standalone workspaces with their own lockfiles.
 exclude = ["spikes", "tools"]
 

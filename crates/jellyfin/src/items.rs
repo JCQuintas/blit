@@ -1,0 +1,198 @@
+//! Browsing: item queries and the mapping from wire models to `domain` models.
+
+use crate::{Error, Jellyfin, Result};
+use domain::{ItemId, ItemKind, Library, LibraryKind, MediaItem, Page, UserData};
+use jellyfin_api::types;
+use std::time::Duration;
+use uuid::Uuid;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SortBy {
+    Name,
+    DateAdded,
+    PremiereDate,
+    CommunityRating,
+    Random,
+}
+
+/// What to list. The default lists the direct children of nothing, so set at least `parent` or
+/// `recursive`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ItemQuery {
+    /// A library or folder to look in.
+    pub parent: Option<ItemId>,
+    /// Only these kinds; empty means every kind.
+    pub kinds: Vec<ItemKind>,
+    /// Look in subfolders too, e.g. all episodes of a series.
+    pub recursive: bool,
+    pub search: Option<String>,
+    pub sort: Option<SortBy>,
+    pub descending: bool,
+    pub start: usize,
+    pub limit: Option<usize>,
+}
+
+impl Jellyfin {
+    /// One page of the items matching `query`, for the signed-in user.
+    pub async fn items(&self, query: &ItemQuery) -> Result<Page<MediaItem>> {
+        let mut request = self
+            .api
+            .get_items()
+            .user_id(self.user_id()?)
+            .recursive(query.recursive)
+            .start_index(clamp(query.start))
+            .enable_total_record_count(true)
+            // Not sent by default.
+            .fields(vec![types::ItemFields::Overview]);
+        if let Some(parent) = &query.parent {
+            request = request.parent_id(parse_id(parent)?);
+        }
+        let kinds: Vec<types::BaseItemKind> = query
+            .kinds
+            .iter()
+            .filter_map(|kind| to_api_kind(*kind))
+            .collect();
+        if !kinds.is_empty() {
+            request = request.include_item_types(kinds);
+        }
+        if let Some(search) = &query.search {
+            request = request.search_term(search.clone());
+        }
+        if let Some(sort) = query.sort {
+            let order = if query.descending {
+                types::SortOrder::Descending
+            } else {
+                types::SortOrder::Ascending
+            };
+            request = request
+                .sort_by(vec![to_api_sort(sort)])
+                .sort_order(vec![order]);
+        }
+        if let Some(limit) = query.limit {
+            request = request.limit(clamp(limit));
+        }
+
+        let answer = request.send().await?.into_inner();
+        let items: Vec<MediaItem> = answer.items.into_iter().filter_map(media_item).collect();
+        Ok(Page {
+            start: answer
+                .start_index
+                .and_then(|start| usize::try_from(start).ok())
+                .unwrap_or(query.start),
+            total: answer
+                .total_record_count
+                .and_then(|total| usize::try_from(total).ok())
+                .unwrap_or(items.len()),
+            items,
+        })
+    }
+}
+
+fn clamp(value: usize) -> i32 {
+    i32::try_from(value).unwrap_or(i32::MAX)
+}
+
+/// Item ids are GUIDs on the wire; the rest of the app treats them as opaque text.
+pub(crate) fn parse_id(id: &ItemId) -> Result<Uuid> {
+    Uuid::parse_str(&id.0).map_err(|_| Error::invalid(format!("item id {:?}", id.0)))
+}
+
+fn item_id(id: Uuid) -> ItemId {
+    ItemId(id.simple().to_string())
+}
+
+/// Jellyfin counts time in ticks of 100 nanoseconds.
+fn ticks(ticks: i64) -> Duration {
+    Duration::from_nanos(u64::try_from(ticks).unwrap_or(0).saturating_mul(100))
+}
+
+fn to_api_sort(sort: SortBy) -> types::ItemSortBy {
+    match sort {
+        SortBy::Name => types::ItemSortBy::SortName,
+        SortBy::DateAdded => types::ItemSortBy::DateCreated,
+        SortBy::PremiereDate => types::ItemSortBy::PremiereDate,
+        SortBy::CommunityRating => types::ItemSortBy::CommunityRating,
+        SortBy::Random => types::ItemSortBy::Random,
+    }
+}
+
+fn to_api_kind(kind: ItemKind) -> Option<types::BaseItemKind> {
+    Some(match kind {
+        ItemKind::Movie => types::BaseItemKind::Movie,
+        ItemKind::Series => types::BaseItemKind::Series,
+        ItemKind::Season => types::BaseItemKind::Season,
+        ItemKind::Episode => types::BaseItemKind::Episode,
+        ItemKind::Audio => types::BaseItemKind::Audio,
+        ItemKind::MusicAlbum => types::BaseItemKind::MusicAlbum,
+        ItemKind::MusicArtist => types::BaseItemKind::MusicArtist,
+        ItemKind::Playlist => types::BaseItemKind::Playlist,
+        ItemKind::Collection => types::BaseItemKind::BoxSet,
+        ItemKind::Folder => types::BaseItemKind::Folder,
+        ItemKind::Other => return None,
+    })
+}
+
+fn from_api_kind(kind: Option<types::BaseItemKind>) -> ItemKind {
+    match kind {
+        Some(types::BaseItemKind::Movie) => ItemKind::Movie,
+        Some(types::BaseItemKind::Series) => ItemKind::Series,
+        Some(types::BaseItemKind::Season) => ItemKind::Season,
+        Some(types::BaseItemKind::Episode) => ItemKind::Episode,
+        Some(types::BaseItemKind::Audio) => ItemKind::Audio,
+        Some(types::BaseItemKind::MusicAlbum) => ItemKind::MusicAlbum,
+        Some(types::BaseItemKind::MusicArtist) => ItemKind::MusicArtist,
+        Some(types::BaseItemKind::Playlist) => ItemKind::Playlist,
+        Some(types::BaseItemKind::BoxSet) => ItemKind::Collection,
+        Some(types::BaseItemKind::Folder | types::BaseItemKind::CollectionFolder) => {
+            ItemKind::Folder
+        }
+        _ => ItemKind::Other,
+    }
+}
+
+/// `None` for an entry without an id, which nothing could be done with.
+pub(crate) fn media_item(dto: types::BaseItemDto) -> Option<MediaItem> {
+    let user = dto.user_data;
+    Some(MediaItem {
+        id: item_id(dto.id?),
+        name: dto.name.unwrap_or_default(),
+        kind: from_api_kind(dto.type_),
+        production_year: dto.production_year,
+        runtime: dto.run_time_ticks.map(ticks),
+        overview: dto.overview,
+        series_name: dto.series_name,
+        index_number: dto.index_number,
+        parent_index_number: dto.parent_index_number,
+        user_data: UserData {
+            played: user.as_ref().and_then(|user| user.played).unwrap_or(false),
+            favorite: user
+                .as_ref()
+                .and_then(|user| user.is_favorite)
+                .unwrap_or(false),
+            resume_position: user
+                .as_ref()
+                .and_then(|user| user.playback_position_ticks)
+                .map(ticks)
+                .unwrap_or_default(),
+        },
+        primary_image_tag: dto
+            .image_tags
+            .and_then(|mut tags| tags.remove("Primary"))
+            .flatten(),
+    })
+}
+
+pub(crate) fn library(dto: types::BaseItemDto) -> Option<Library> {
+    Some(Library {
+        id: item_id(dto.id?),
+        name: dto.name.unwrap_or_default(),
+        kind: match dto.collection_type {
+            Some(types::CollectionType::Movies) => LibraryKind::Movies,
+            Some(types::CollectionType::Tvshows) => LibraryKind::Shows,
+            Some(types::CollectionType::Music) => LibraryKind::Music,
+            Some(types::CollectionType::Playlists) => LibraryKind::Playlists,
+            Some(types::CollectionType::Boxsets) => LibraryKind::Collections,
+            _ => LibraryKind::Other,
+        },
+    })
+}

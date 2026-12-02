@@ -1,0 +1,357 @@
+//! The client against answers recorded from a real Jellyfin 12.4 server (`tests/fixtures`,
+//! refreshed with `record.py`). A mock server replays them and checks what was asked.
+
+// Everything in this file is test code; clippy.toml only exempts `#[test]` functions themselves.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use domain::{ItemId, ItemKind, Library, LibraryKind, UserData};
+use jellyfin::{ClientIdentity, Error, ItemQuery, Jellyfin, Session, SortBy};
+use serde_json::{Value, json};
+use std::time::Duration;
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{body_json, method, path, query_param},
+};
+
+const ANONYMOUS: &str =
+    r#"MediaBrowser Client="Blitfin", Device="Test+Device", DeviceId="device-1", Version="0.1.0""#;
+const SIGNED_IN: &str = r#"MediaBrowser Client="Blitfin", Device="Test+Device", DeviceId="device-1", Version="0.1.0", Token="test-token""#;
+
+fn fixture(name: &str) -> Value {
+    let path = format!("{}/tests/fixtures/{name}.json", env!("CARGO_MANIFEST_DIR"));
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn recorded(name: &str) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(fixture(name))
+}
+
+fn identity() -> ClientIdentity {
+    ClientIdentity {
+        client: "Blitfin".into(),
+        device: "Test Device".into(),
+        device_id: "device-1".into(),
+        version: "0.1.0".into(),
+    }
+}
+
+/// GUIDs go into queries hyphenated; the server sends them without hyphens.
+fn hyphenated(id: &str) -> String {
+    format!(
+        "{}-{}-{}-{}-{}",
+        &id[..8],
+        &id[8..12],
+        &id[12..16],
+        &id[16..20],
+        &id[20..]
+    )
+}
+
+fn user_id() -> String {
+    fixture("authenticate_by_name")["User"]["Id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+async fn authorization_headers(server: &MockServer) -> Vec<String> {
+    let requests = server.received_requests().await.unwrap();
+    requests
+        .iter()
+        .map(|request| {
+            request.headers["authorization"]
+                .to_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect()
+}
+
+async fn signed_in(server: &MockServer) -> Jellyfin {
+    Mock::given(method("POST"))
+        .and(path("/Users/AuthenticateByName"))
+        .and(body_json(json!({ "Username": "spike", "Pw": "spike" })))
+        .respond_with(recorded("authenticate_by_name"))
+        .expect(1)
+        .mount(server)
+        .await;
+    let mut client = Jellyfin::new(&server.uri(), identity()).unwrap();
+    client.sign_in("spike", "spike").await.unwrap();
+    client
+}
+
+#[tokio::test]
+async fn server_info_needs_no_token() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/System/Info/Public"))
+        .respond_with(recorded("system_info_public"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let info = Jellyfin::new(&server.uri(), identity())
+        .unwrap()
+        .server_info()
+        .await
+        .unwrap();
+
+    let recorded = fixture("system_info_public");
+    assert_eq!(info.id, recorded["Id"]);
+    assert_eq!(info.name, recorded["ServerName"]);
+    assert_eq!(info.version, "12.4.0");
+    assert!(info.setup_complete);
+    assert_eq!(authorization_headers(&server).await, [ANONYMOUS]);
+}
+
+#[tokio::test]
+async fn sign_in_keeps_the_session_and_later_calls_carry_its_token() {
+    let server = MockServer::start().await;
+    let client = signed_in(&server).await;
+
+    let session = client.session().unwrap();
+    assert_eq!(session.user_name, "spike");
+    assert_eq!(session.user_id, user_id());
+    assert_eq!(session.access_token, "test-token");
+    assert_eq!(
+        session.server_id,
+        fixture("authenticate_by_name")["ServerId"]
+    );
+
+    Mock::given(method("GET"))
+        .and(path("/UserViews"))
+        .and(query_param("userId", hyphenated(&user_id())))
+        .respond_with(recorded("user_views"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let libraries = client.libraries().await.unwrap();
+
+    let view = &fixture("user_views")["Items"][0];
+    assert_eq!(
+        libraries,
+        [Library {
+            id: ItemId(view["Id"].as_str().unwrap().into()),
+            name: "Movies".into(),
+            kind: LibraryKind::Movies
+        }]
+    );
+    assert_eq!(authorization_headers(&server).await, [ANONYMOUS, SIGNED_IN]);
+}
+
+#[tokio::test]
+async fn items_sends_the_query_and_maps_the_answer() {
+    let server = MockServer::start().await;
+    let client = signed_in(&server).await;
+    let library = fixture("user_views")["Items"][0]["Id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    Mock::given(method("GET"))
+        .and(path("/Items"))
+        .and(query_param("userId", hyphenated(&user_id())))
+        .and(query_param("parentId", hyphenated(&library)))
+        .and(query_param("recursive", "true"))
+        .and(query_param("includeItemTypes", "Movie"))
+        .and(query_param("sortBy", "SortName"))
+        .and(query_param("sortOrder", "Ascending"))
+        .and(query_param("startIndex", "0"))
+        .and(query_param("limit", "50"))
+        .and(query_param("fields", "Overview"))
+        .respond_with(recorded("items_movies"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let page = client
+        .items(&ItemQuery {
+            parent: Some(ItemId(library)),
+            kinds: vec![ItemKind::Movie],
+            recursive: true,
+            sort: Some(SortBy::Name),
+            limit: Some(50),
+            ..ItemQuery::default()
+        })
+        .await
+        .unwrap();
+
+    let recorded = fixture("items_movies");
+    assert_eq!((page.start, page.total, page.items.len()), (0, 2, 2));
+    let names: Vec<&str> = page.items.iter().map(|item| item.name.as_str()).collect();
+    // The server's name sort is numeric-aware: 4 comes before 1080.
+    assert_eq!(names, ["Spike 4K HDR10 (2026)", "Spike 1080p H264 (2026)"]);
+    let first = &page.items[0];
+    assert_eq!(first.id.0, recorded["Items"][0]["Id"]);
+    assert_eq!(first.kind, ItemKind::Movie);
+    assert_eq!(first.production_year, Some(2026));
+    // Ticks are 100 ns; the clips are a little over 30 s and 60 s.
+    let ticks = |index: usize| recorded["Items"][index]["RunTimeTicks"].as_u64().unwrap();
+    assert_eq!(first.runtime, Some(Duration::from_nanos(ticks(0) * 100)));
+    assert_eq!(first.runtime.unwrap().as_secs(), 30);
+    assert_eq!(page.items[1].runtime.unwrap().as_secs(), 60);
+    assert_eq!(first.user_data, UserData::default());
+    assert_eq!(first.series_name, None);
+}
+
+#[tokio::test]
+async fn statuses_become_errors_the_ui_can_act_on() {
+    for (status, expected) in [
+        (401, Error::Unauthorized),
+        (403, Error::Forbidden),
+        (404, Error::NotFound),
+        (500, Error::Status(500)),
+        (503, Error::Status(503)),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(status))
+            .mount(&server)
+            .await;
+        let error = Jellyfin::new(&server.uri(), identity())
+            .unwrap()
+            .server_info()
+            .await
+            .unwrap_err();
+        assert_eq!(error, expected);
+    }
+}
+
+#[tokio::test]
+async fn an_unreadable_answer_is_a_decode_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw("<html>a proxy login page</html>", "application/json"),
+        )
+        .mount(&server)
+        .await;
+    let error = Jellyfin::new(&server.uri(), identity())
+        .unwrap()
+        .server_info()
+        .await
+        .unwrap_err();
+    assert!(matches!(error, Error::Decode(_)), "{error:?}");
+}
+
+#[tokio::test]
+async fn an_unreachable_server_is_a_network_error() {
+    // Port 9 (discard) is not listening.
+    let error = Jellyfin::new("http://127.0.0.1:9", identity())
+        .unwrap()
+        .server_info()
+        .await
+        .unwrap_err();
+    assert!(matches!(error, Error::Network(_)), "{error:?}");
+}
+
+#[tokio::test]
+async fn calls_that_need_a_user_fail_before_anything_is_sent() {
+    let server = MockServer::start().await;
+    let client = Jellyfin::new(&server.uri(), identity()).unwrap();
+    assert_eq!(client.libraries().await.unwrap_err(), Error::NotSignedIn);
+    assert_eq!(
+        client.items(&ItemQuery::default()).await.unwrap_err(),
+        Error::NotSignedIn
+    );
+    assert_eq!(
+        client.check_session().await.unwrap_err(),
+        Error::NotSignedIn
+    );
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_path_prefix_survives_and_a_trailing_slash_does_not_double() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/jellyfin/System/Info/Public"))
+        .respond_with(recorded("system_info_public"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = Jellyfin::new(&format!("{}/jellyfin/", server.uri()), identity()).unwrap();
+    assert_eq!(client.base_url(), format!("{}/jellyfin", server.uri()));
+    client.server_info().await.unwrap();
+}
+
+#[test]
+fn addresses_that_are_not_http_are_refused() {
+    for address in [
+        "ftp://media.example",
+        "media.example:8096",
+        "not an address",
+    ] {
+        let error = Jellyfin::new(address, identity()).err().unwrap();
+        assert!(matches!(error, Error::Invalid(_)), "{address}: {error:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_saved_session_is_resumed_and_checked() {
+    let saved = Session {
+        user_id: user_id(),
+        user_name: "spike".into(),
+        server_id: "server".into(),
+        access_token: "test-token".into(),
+    };
+    assert!(
+        !format!("{saved:?}").contains("test-token"),
+        "the token must not end up in logs"
+    );
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/Users/Me"))
+        .respond_with(recorded("users_me"))
+        .mount(&server)
+        .await;
+    let mut client = Jellyfin::new(&server.uri(), identity()).unwrap();
+    client.resume(saved.clone()).unwrap();
+    client.check_session().await.unwrap();
+    assert_eq!(authorization_headers(&server).await, [SIGNED_IN]);
+
+    // The same token after the server has revoked it.
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/Users/Me"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+    let mut client = Jellyfin::new(&server.uri(), identity()).unwrap();
+    client.resume(saved).unwrap();
+    assert_eq!(
+        client.check_session().await.unwrap_err(),
+        Error::Unauthorized
+    );
+}
+
+/// The client is generated from the 12.4 spec but has to keep working against later servers.
+#[tokio::test]
+async fn additions_from_a_newer_server_do_not_break_a_listing() {
+    let server = MockServer::start().await;
+    let client = signed_in(&server).await;
+    let mut answer = fixture("items_movies");
+    answer["AddedInALaterVersion"] = json!(true);
+    answer["Items"][0]["AddedInALaterVersion"] = json!({ "Nested": 1 });
+    answer["Items"][0]["UserData"]["AddedInALaterVersion"] = json!("x");
+    answer["Items"][1]["Type"] = json!("KindAddedInALaterVersion");
+    answer["Items"][1]["MediaType"] = json!("AlsoNew");
+    Mock::given(method("GET"))
+        .and(path("/Items"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+        .mount(&server)
+        .await;
+
+    let page = client
+        .items(&ItemQuery {
+            recursive: true,
+            ..ItemQuery::default()
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(page.items.len(), 2);
+    assert_eq!(page.items[0].kind, ItemKind::Movie);
+    assert_eq!(page.items[1].kind, ItemKind::Other);
+}

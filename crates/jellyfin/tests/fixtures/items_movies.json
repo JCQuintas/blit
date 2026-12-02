@@ -1,0 +1,56 @@
+{
+ "Items": [
+  {
+   "Name": "Spike 4K HDR10 (2026)",
+   "ServerId": "bd9c0d97a0454183a10837b4de223618",
+   "Id": "e595bc6eecc1fe60d1cd59b0fd7b6707",
+   "Container": "mkv",
+   "ChannelId": null,
+   "RunTimeTicks": 300230000,
+   "ProductionYear": 2026,
+   "IsFolder": false,
+   "Type": "Movie",
+   "UserData": {
+    "PlaybackPositionTicks": 0,
+    "PlayCount": 0,
+    "IsFavorite": false,
+    "Played": false,
+    "Key": "e595bc6e-ecc1-fe60-d1cd-59b0fd7b6707",
+    "ItemId": "e595bc6eecc1fe60d1cd59b0fd7b6707"
+   },
+   "VideoType": "VideoFile",
+   "ImageTags": {},
+   "BackdropImageTags": [],
+   "ImageBlurHashes": {},
+   "LocationType": "FileSystem",
+   "MediaType": "Video"
+  },
+  {
+   "Name": "Spike 1080p H264 (2026)",
+   "ServerId": "bd9c0d97a0454183a10837b4de223618",
+   "Id": "032b236d66b12a4e62af13fd263d9418",
+   "Container": "mov,mp4,m4a,3gp,3g2,mj2",
+   "ChannelId": null,
+   "RunTimeTicks": 600000000,
+   "ProductionYear": 2026,
+   "IsFolder": false,
+   "Type": "Movie",
+   "UserData": {
+    "PlaybackPositionTicks": 0,
+    "PlayCount": 0,
+    "IsFavorite": false,
+    "Played": false,
+    "Key": "032b236d-66b1-2a4e-62af-13fd263d9418",
+    "ItemId": "032b236d66b12a4e62af13fd263d9418"
+   },
+   "VideoType": "VideoFile",
+   "ImageTags": {},
+   "BackdropImageTags": [],
+   "ImageBlurHashes": {},
+   "LocationType": "FileSystem",
+   "MediaType": "Video"
+  }
+ ],
+ "TotalRecordCount": 2,
+ "StartIndex": 0
+}
