@@ -1,0 +1,18 @@
+[package]
+name = "jellyfin-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# The dependency list is the one tools/codegen prints. TLS is chosen by the crates that use this
+# one, through reqwest's features.
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["serde"] }
+progenitor-client = "0.17.0"
+reqwest = { version = "0.13", default-features = false, features = ["json", "query"] }
+serde = { version = "1.0", features = ["derive"] }
+uuid = { workspace = true, features = ["serde"] }

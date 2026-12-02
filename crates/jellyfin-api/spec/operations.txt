@@ -1,0 +1,13 @@
+# Operations of the Jellyfin API that the `jellyfin` crate uses, by operationId.
+# tools/codegen generates a client for these and nothing else. To use another endpoint, add its
+# operationId here and regenerate:
+#
+#   cargo run --manifest-path tools/codegen/Cargo.toml
+#
+GetPublicSystemInfo
+AuthenticateUserByName
+GetCurrentUser
+GetUserViews
+GetItems
+GetPostedPlaybackInfo
+GetUtcTime
