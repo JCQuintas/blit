@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   # The product workspace at the repository root. The Step 0 spikes are not built here: they need
-  # libmpv, a GPU and a display.
+  # a GPU and a display.
   workspace:
     strategy:
       fail-fast: false
@@ -25,9 +25,22 @@ jobs:
       - uses: actions/checkout@v4
       # Installs the toolchain, components and targets named in rust-toolchain.toml.
       - run: rustup toolchain install
+      # player-mpv links libmpv and its tests play clips with it (no sound, no picture).
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libmpv-dev
+      - if: runner.os == 'macOS'
+        run: brew install mpv
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      - if: runner.os != 'Windows'
+        run: cargo clippy --all-targets -- -D warnings
+      - if: runner.os != 'Windows'
+        run: cargo test
+      # No libmpv on the Windows runner yet (Windows comes later, docs/decisions/0005), so the
+      # crate that links it is left out there.
+      - if: runner.os == 'Windows'
+        run: cargo clippy --workspace --exclude player-mpv --all-targets -- -D warnings
+      - if: runner.os == 'Windows'
+        run: cargo test --workspace --exclude player-mpv
 
   # Shared crates must stay wasm-safe (PLAN.md D5).
   wasm:

@@ -1,0 +1,470 @@
+//! libmpv behind the [`Player`] trait. No mpv type leaves this crate (plan D2).
+//!
+//! This is the core: loading, transport, tracks and events. It plays with no picture until a
+//! video surface is attached, and attaching one is not built yet.
+
+// Native only. On wasm the crate is empty, so workspace-wide commands still work there.
+#![cfg(not(target_arch = "wasm32"))]
+
+mod ffi;
+
+use domain::MediaKind;
+use ffi::{Core, Event, Value, Watch};
+use player::{
+    EndReason, Instant, LoadRequest, Player, PlayerError, PlayerEvent, PlayerSnapshot, Result,
+    SeekTarget, SubMeta, Track, TrackId, TrackKind, VideoParams, VideoSurface,
+};
+use std::{
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::JoinHandle,
+    time::Duration,
+};
+use url::Url;
+
+/// While playing, the position is reported at most this often. [`Player::snapshot`] is not
+/// affected: it always has the latest position mpv announced.
+const POSITION_INTERVAL: Duration = Duration::from_millis(250);
+
+// Ids of the observed properties.
+const TIME_POS: u64 = 1;
+const PAUSE: u64 = 2;
+const PAUSED_FOR_CACHE: u64 = 3;
+const SPEED: u64 = 4;
+const TRACK_LIST: u64 = 5;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    // Nothing guarded here is left half-updated by a panic.
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What the event thread and the player share.
+struct Shared {
+    snapshot: Mutex<PlayerSnapshot>,
+    /// Events raised by calls on the player, for the event thread to deliver.
+    pending: Mutex<Vec<PlayerEvent>>,
+    shutting_down: AtomicBool,
+}
+
+pub struct MpvPlayer {
+    core: Arc<Core>,
+    shared: Arc<Shared>,
+    events: Option<JoinHandle<()>>,
+    /// `loadfile` gained an argument before its options in mpv 0.38 (client API 2.3).
+    loadfile_takes_index: bool,
+}
+
+impl MpvPlayer {
+    /// A player with sound. `events` receives everything the player has to say.
+    ///
+    /// `events` runs on the player's own thread, one call at a time. It should hand the event
+    /// over (to a channel, say) and return.
+    pub fn new(events: impl FnMut(PlayerEvent) + Send + 'static) -> Result<Self> {
+        Self::with_options(Box::new(events), &[])
+    }
+
+    /// A player with neither sound nor picture: for tests, and for finding out what a file is.
+    pub fn without_output(events: impl FnMut(PlayerEvent) + Send + 'static) -> Result<Self> {
+        Self::with_options(Box::new(events), &[("ao", "null")])
+    }
+
+    fn with_options(
+        mut events: Box<dyn FnMut(PlayerEvent) + Send>,
+        extra: &[(&str, &str)],
+    ) -> Result<Self> {
+        // On top of libmpv's embedding defaults (`mpv --show-profile=libmpv`): no config files,
+        // no terminal, no key bindings, no on-screen controller, idle when there is no file.
+        let mut options = vec![
+            // No picture until a surface is attached.
+            ("vo", "null"),
+            // Never hand an address to an external downloader.
+            ("ytdl", "no"),
+            // Open the appended item ahead of time, so the change to it has no gap.
+            ("prefetch-playlist", "yes"),
+        ];
+        options.extend_from_slice(extra);
+        let core = Arc::new(Core::new(&options).map_err(PlayerError)?);
+
+        core.observe(TIME_POS, "time-pos", Watch::Double)
+            .map_err(PlayerError)?;
+        core.observe(PAUSE, "pause", Watch::Flag)
+            .map_err(PlayerError)?;
+        core.observe(PAUSED_FOR_CACHE, "paused-for-cache", Watch::Flag)
+            .map_err(PlayerError)?;
+        core.observe(SPEED, "speed", Watch::Double)
+            .map_err(PlayerError)?;
+        core.observe(TRACK_LIST, "track-list", Watch::Change)
+            .map_err(PlayerError)?;
+
+        let shared = Arc::new(Shared {
+            snapshot: Mutex::new(PlayerSnapshot {
+                position: Duration::ZERO,
+                at: Instant::now(),
+                paused: false,
+                rate: 1.0,
+            }),
+            pending: Mutex::new(Vec::new()),
+            shutting_down: AtomicBool::new(false),
+        });
+        let thread = std::thread::Builder::new()
+            .name("mpv events".to_owned())
+            .spawn({
+                let (core, shared) = (core.clone(), shared.clone());
+                move || EventLoop::new(&core, &shared).run(&mut *events)
+            });
+        let events = thread.map_err(|error| PlayerError(format!("mpv: event thread: {error}")))?;
+
+        Ok(Self {
+            core,
+            shared,
+            events: Some(events),
+            loadfile_takes_index: ffi::client_api_version() >= (2, 3),
+        })
+    }
+
+    fn loadfile(&self, request: &LoadRequest, how: &str) -> Result<()> {
+        let options = file_options(request)?;
+        let mut args = vec!["loadfile", request.url.as_str(), how];
+        if !options.is_empty() {
+            if self.loadfile_takes_index {
+                args.push("-1");
+            }
+            args.push(&options);
+        }
+        self.core.command(&args).map_err(PlayerError)
+    }
+
+    /// For calls that cannot return an error: the failure arrives as an event instead.
+    fn report(&self, result: std::result::Result<(), String>) {
+        if let Err(message) = result {
+            lock(&self.shared.pending).push(PlayerEvent::Error(PlayerError(message)));
+            self.core.wakeup();
+        }
+    }
+
+    fn set(&self, property: &str, value: &str) {
+        self.report(self.core.set(property, value));
+    }
+}
+
+/// What applies to one file only, as the option list `loadfile` takes. Every value is written
+/// length-prefixed (`%n%...`), which is how mpv takes values containing commas or quotes.
+fn file_options(request: &LoadRequest) -> Result<String> {
+    let mut options: Vec<(&str, String)> = Vec::new();
+    if request.kind == MediaKind::Audio {
+        options.push(("vid", "no".to_owned()));
+    }
+    if !request.start.is_zero() {
+        options.push(("start", format!("{:.3}", request.start.as_secs_f64())));
+    }
+    if let Some(TrackId(id)) = request.audio_track {
+        options.push(("aid", id.to_string()));
+    }
+    if let Some(TrackId(id)) = request.subtitle_track {
+        options.push(("sid", id.to_string()));
+    }
+    if !request.headers.is_empty() {
+        // All of them in one option: naming an option twice in this list keeps only the last.
+        options.push(("http-header-fields", header_list(&request.headers)?));
+    }
+    let written: Vec<String> = options
+        .iter()
+        .map(|(name, value)| format!("{name}=%{}%{value}", value.len()))
+        .collect();
+    Ok(written.join(","))
+}
+
+/// Headers as the value of mpv's `http-header-fields`: a list whose items are separated by
+/// commas, with a comma inside an item written `\,`. No other character is special
+/// (`get_nextsep` in mpv's options/m_option.c), so a field ending in a backslash would swallow
+/// the separator after it and cannot be written.
+fn header_list(headers: &[(String, String)]) -> Result<String> {
+    let mut fields = Vec::new();
+    for (name, value) in headers {
+        let field = format!("{name}: {value}");
+        if field.ends_with('\\') || field.chars().any(char::is_control) {
+            return Err(PlayerError(format!(
+                "mpv: the {name} header cannot be sent as it is"
+            )));
+        }
+        fields.push(field.replace(',', "\\,"));
+    }
+    Ok(fields.join(","))
+}
+
+fn yes_no(value: bool) -> &'static str {
+    if value { "yes" } else { "no" }
+}
+
+impl Player for MpvPlayer {
+    fn load(&mut self, request: LoadRequest) -> Result<()> {
+        self.loadfile(&request, "replace")
+    }
+
+    fn append(&mut self, request: LoadRequest) -> Result<()> {
+        self.clear_appended();
+        // mpv opens an appended file ahead of time, before that file's own options apply, so
+        // that first request goes without the file's headers. A server that insists on them
+        // refuses it, and mpv then opens the file again when its turn comes, with the headers:
+        // it plays, only not gaplessly. Seen with mpv 0.42; `tests/playback.rs` pins it down.
+        self.loadfile(&request, "append")
+    }
+
+    fn clear_appended(&mut self) {
+        // Clears the playlist except for the file that is playing.
+        self.report(self.core.command(&["playlist-clear"]));
+    }
+
+    fn set_paused(&mut self, paused: bool) {
+        self.set("pause", yes_no(paused));
+    }
+
+    fn seek(&mut self, target: SeekTarget) {
+        let seconds = format!("{:.6}", target.0.as_secs_f64());
+        self.report(self.core.command(&["seek", &seconds, "absolute+exact"]));
+    }
+
+    fn set_rate(&mut self, rate: f64) {
+        self.set("speed", &rate.to_string());
+    }
+
+    fn set_volume(&mut self, volume: f32) {
+        self.set("volume", &(volume.clamp(0.0, 1.0) * 100.0).to_string());
+    }
+
+    fn set_muted(&mut self, muted: bool) {
+        self.set("mute", yes_no(muted));
+    }
+
+    fn select_track(&mut self, kind: TrackKind, id: Option<TrackId>) {
+        let property = match kind {
+            TrackKind::Video => "vid",
+            TrackKind::Audio => "aid",
+            TrackKind::Subtitle => "sid",
+        };
+        self.set(
+            property,
+            &id.map_or_else(|| "no".to_owned(), |TrackId(id)| id.to_string()),
+        );
+    }
+
+    fn add_external_subtitle(&mut self, url: Url, meta: SubMeta) {
+        // "auto": added without being switched to.
+        let (title, language) = (
+            meta.title.unwrap_or_default(),
+            meta.language.unwrap_or_default(),
+        );
+        self.report(
+            self.core
+                .command(&["sub-add", url.as_str(), "auto", &title, &language]),
+        );
+    }
+
+    fn attach_surface(&mut self, _: VideoSurface) -> Result<()> {
+        Err(PlayerError("mpv: video output is not built yet".to_owned()))
+    }
+
+    fn detach_surface(&mut self) {}
+
+    fn stop(&mut self) {
+        self.report(self.core.command(&["stop"]));
+    }
+
+    fn snapshot(&self) -> PlayerSnapshot {
+        *lock(&self.shared.snapshot)
+    }
+}
+
+impl Drop for MpvPlayer {
+    fn drop(&mut self) {
+        self.shared.shutting_down.store(true, Ordering::Release);
+        self.core.wakeup();
+        if let Some(events) = self.events.take() {
+            // The thread only ends by returning; if it panicked there is nothing left to do.
+            let _ = events.join();
+        }
+        // `core` goes last, with its only other owner gone: that shuts mpv down.
+    }
+}
+
+/// Turns what mpv announces into [`PlayerEvent`]s. Runs on its own thread.
+struct EventLoop<'a> {
+    core: &'a Core,
+    shared: &'a Shared,
+    /// Between a file's `Loaded` and its `EndOfFile`.
+    loaded: bool,
+    paused: bool,
+    buffering: bool,
+    seeking: bool,
+    tracks: Vec<Track>,
+    position_reported: Option<Instant>,
+}
+
+impl<'a> EventLoop<'a> {
+    fn new(core: &'a Core, shared: &'a Shared) -> Self {
+        Self {
+            core,
+            shared,
+            loaded: false,
+            paused: false,
+            buffering: false,
+            seeking: false,
+            tracks: Vec::new(),
+            position_reported: None,
+        }
+    }
+
+    fn run(mut self, emit: &mut dyn FnMut(PlayerEvent)) {
+        while !self.shared.shutting_down.load(Ordering::Acquire) {
+            // Waits until mpv has something or `wakeup` is called.
+            let event = self.core.wait_event(-1.0);
+            for pending in std::mem::take(&mut *lock(&self.shared.pending)) {
+                emit(pending);
+            }
+            if matches!(event, Event::Shutdown) {
+                break;
+            }
+            self.handle(event, emit);
+        }
+    }
+
+    fn handle(&mut self, event: Event, emit: &mut dyn FnMut(PlayerEvent)) {
+        match event {
+            Event::FileLoaded => {
+                self.loaded = true;
+                self.seeking = false;
+                self.position_reported = None;
+                self.tracks = self.read_tracks();
+                let duration = self.core.get_f64("duration").and_then(seconds);
+                emit(PlayerEvent::Loaded {
+                    duration,
+                    tracks: self.tracks.clone(),
+                });
+            }
+            Event::EndFile(reason) => {
+                self.loaded = false;
+                let reason = match reason {
+                    ffi::EndReason::Eof => EndReason::Eof,
+                    ffi::EndReason::Stopped => EndReason::Stopped,
+                    ffi::EndReason::Error(message) => {
+                        emit(PlayerEvent::Error(PlayerError(format!("mpv: {message}"))));
+                        EndReason::Error
+                    }
+                    ffi::EndReason::Redirect => return,
+                };
+                emit(PlayerEvent::EndOfFile { reason });
+            }
+            Event::Seek => self.seeking = true,
+            Event::PlaybackRestart if self.seeking => {
+                self.seeking = false;
+                emit(PlayerEvent::Seeked);
+                if let Some(pos) = self.core.get_f64("time-pos").and_then(seconds) {
+                    self.position(pos, true, emit);
+                }
+            }
+            Event::VideoReconfig => {
+                let size = |name| {
+                    self.core
+                        .get_string(name)
+                        .and_then(|value| value.parse().ok())
+                };
+                if let (Some(width), Some(height)) = (size("dwidth"), size("dheight")) {
+                    emit(PlayerEvent::VideoParams(VideoParams { width, height }));
+                }
+            }
+            Event::Property {
+                id: TIME_POS,
+                value: Value::Double(pos),
+            } => {
+                if let Some(pos) = seconds(pos) {
+                    self.position(pos, false, emit);
+                }
+            }
+            Event::Property {
+                id: PAUSE,
+                value: Value::Flag(paused),
+            } if paused != self.paused => {
+                self.paused = paused;
+                lock(&self.shared.snapshot).paused = paused;
+                emit(PlayerEvent::Paused(paused));
+            }
+            Event::Property {
+                id: PAUSED_FOR_CACHE,
+                value: Value::Flag(buffering),
+            } if buffering != self.buffering => {
+                self.buffering = buffering;
+                emit(PlayerEvent::Buffering(buffering));
+            }
+            Event::Property {
+                id: SPEED,
+                value: Value::Double(rate),
+            } => {
+                lock(&self.shared.snapshot).rate = rate;
+            }
+            // The list also changes while a file is opening and closing; `Loaded` covers that.
+            Event::Property { id: TRACK_LIST, .. } if self.loaded => {
+                let tracks = self.read_tracks();
+                if tracks != self.tracks {
+                    self.tracks.clone_from(&tracks);
+                    emit(PlayerEvent::TracksChanged(tracks));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Keeps the snapshot exact and reports the position, at intervals unless `now`.
+    fn position(&mut self, pos: Duration, now: bool, emit: &mut dyn FnMut(PlayerEvent)) {
+        let at = Instant::now();
+        {
+            let mut snapshot = lock(&self.shared.snapshot);
+            snapshot.position = pos;
+            snapshot.at = at;
+        }
+        let due = self
+            .position_reported
+            .is_none_or(|last| at.duration_since(last) >= POSITION_INTERVAL);
+        if now || due {
+            self.position_reported = Some(at);
+            emit(PlayerEvent::PositionChanged { pos, at });
+        }
+    }
+
+    /// The whole list in one read, which mpv gives as JSON. Reading it field by field can mix
+    /// two states while mpv is switching tracks.
+    fn read_tracks(&self) -> Vec<Track> {
+        let list: Option<serde_json::Value> = self
+            .core
+            .get_string("track-list")
+            .and_then(|json| serde_json::from_str(&json).ok());
+        let Some(serde_json::Value::Array(list)) = list else {
+            return Vec::new();
+        };
+        list.iter()
+            .filter_map(|track| {
+                let text = |name: &str| track[name].as_str().map(str::to_owned);
+                let kind = match track["type"].as_str()? {
+                    "video" => TrackKind::Video,
+                    "audio" => TrackKind::Audio,
+                    "sub" => TrackKind::Subtitle,
+                    _ => return None,
+                };
+                Some(Track {
+                    id: TrackId(track["id"].as_i64()?),
+                    kind,
+                    title: text("title"),
+                    language: text("lang"),
+                    codec: text("codec"),
+                    selected: track["selected"].as_bool() == Some(true),
+                })
+            })
+            .collect()
+    }
+}
+
+/// mpv's seconds as a duration. `None` for what cannot be one (negative, not a number).
+fn seconds(value: f64) -> Option<Duration> {
+    Duration::try_from_secs_f64(value).ok()
+}
