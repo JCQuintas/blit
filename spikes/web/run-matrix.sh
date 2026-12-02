@@ -8,9 +8,9 @@ shots="$1"
 shift
 direct="$(python3 ../fixtures/stream_url.py sdr)"
 for engine in chromium firefox webkit; do
+  node drive.mjs "$engine" transparent "$shots" "$@"
   node drive.mjs "$engine" player "$shots" "src=$direct" "$@"
   node drive.mjs "$engine" player "$shots" "src=$direct" backend=webgl "$@"
   node drive.mjs "$engine" player "$shots" "src=$(python3 ../fixtures/hls_url.py sdr)" hls=js "$@"
   node drive.mjs "$engine" player "$shots" "src=$(python3 ../fixtures/hls_url.py sdr)" hls=native "$@"
-  node drive.mjs "$engine" input "$shots" "$@"
 done

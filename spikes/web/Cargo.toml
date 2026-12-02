@@ -5,36 +5,27 @@ edition = "2024"
 publish = false
 
 # Standalone throwaway crate (PLAN.md §7 web items). Builds for wasm32-unknown-unknown only.
-# `.zed` is excluded so its crates keep inheriting from zed's own workspace manifest instead of
-# being pulled into this one as path-dependency members.
 [workspace]
-exclude = [".zed"]
 
 # Transparent GPUI canvas over a <video> element.
 [[bin]]
 name = "player"
 path = "src/player.rs"
 
-# Minimal reproduction of the opaque-canvas problem, for the upstream report.
+# Minimal check that a transparent GPUI window lets the page show through.
 [[bin]]
 name = "transparent"
 path = "src/transparent.rs"
 
-# GPUI's own text-input example, compiled unmodified, for the text input / IME check.
-[[bin]]
-name = "input"
-path = ".zed/crates/gpui/examples/input.rs"
-
 [dependencies]
 futures = "0.3"
-# Path deps into `.zed`: the pinned zed rev with gpui-web-transparent.patch applied
-# (see prepare-gpui.sh). All GPUI crates must come from the same source tree.
-gpui = { path = ".zed/crates/gpui" }
+# Same pin as the native spikes. This rev is the first with transparent windows on the web
+# (zed-industries/zed#67631); earlier revs needed a local patch.
+gpui = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b7dd64dba7b898dcce325ec5ef79b0d11" }
 # default-features = false turns off gpui_web's `multithreaded`: builds on stable, and the page
 # needs no cross-origin isolation (COOP/COEP).
-gpui_platform = { path = ".zed/crates/gpui_platform", default-features = false }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b7dd64dba7b898dcce325ec5ef79b0d11", default-features = false }
 js-sys = "0.3"
-unicode-segmentation = "1" # used by the upstream input example
 wasm-bindgen = "=0.2.129" # must match the installed wasm-bindgen-cli
 web-sys = { version = "0.3", features = [
     "CssStyleDeclaration",

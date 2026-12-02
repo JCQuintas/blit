@@ -1,6 +1,6 @@
 // Browser driver for the web spike. Prints one JSON line with what it observed.
 //
-// usage: node drive.mjs <chromium|firefox|webkit> <player|input|transparent> <shotDir> [--headed] [--chrome] [name=value ...]
+// usage: node drive.mjs <chromium|firefox|webkit> <player|transparent> <shotDir> [--headed] [--chrome] [name=value ...]
 //   --headed: real window, no viewport emulation (real devicePixelRatio)
 //   --chrome: with chromium, drive the installed Google Chrome instead of Playwright's build
 //   player: name=value pairs become page query parameters (src=..., hls=js, backend=webgl, opaque=1)
@@ -109,40 +109,7 @@ try {
     await shot("3-fullscreen");
     await page.evaluate(() => document.fullscreenElement && document.exitFullscreen());
   } else {
-    await page.goto(`${base}/input.html`);
-    await page.waitForSelector("canvas", { state: "attached", timeout: 30000 });
-    await settle(2500);
-    out.backend = await backend();
-    await shot("1-initial");
-    const { width, height } = await viewport();
-    const at = (params.get("at") ?? `${width / 2},${height / 2}`).split(",").map(Number);
-    await page.mouse.click(at[0], at[1]);
-    await settle(300);
-    out.focused = await page.evaluate(() => document.activeElement?.tagName);
-    await page.keyboard.type("hello Blitfin", { delay: 20 });
-    await settle(400);
-    out.mirrorAfterTyping = await page.evaluate(() => document.querySelector("textarea")?.value);
-    await shot("2-typed");
-
-    // Synthetic IME composition on GPUI's hidden textarea (a real IME cannot be automated here).
-    out.ime = await page.evaluate(async () => {
-      const area = document.querySelector("textarea");
-      if (!area) return "no textarea";
-      const fire = (type, data) => area.dispatchEvent(new CompositionEvent(type, { data, bubbles: true }));
-      const input = (data, composing) => {
-        area.setRangeText(data, area.selectionStart, area.selectionEnd, "end");
-        area.dispatchEvent(new InputEvent("input", { data, inputType: "insertCompositionText", isComposing: composing, bubbles: true }));
-      };
-      fire("compositionstart", "");
-      fire("compositionupdate", "に");
-      input("に", true);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      fire("compositionend", "に");
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      return area.value;
-    });
-    await settle(300);
-    await shot("3-ime");
+    throw new Error(`unknown page "${page_}"`);
   }
 } catch (error) {
   out.error = String(error).slice(0, 400);

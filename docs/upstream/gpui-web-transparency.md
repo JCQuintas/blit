@@ -1,5 +1,12 @@
 # Upstreaming notes: transparent windows on GPUI's web platform
 
+> **Resolved upstream.** Reported as zed-industries/zed#67602 on 2026-11-29 and fixed in
+> zed-industries/zed#67631 on 2026-11-30 (`e442ac5b`): `set_background_appearance` implemented on
+> web, wgpu bumped past gfx-rs/wgpu#10507. Nothing below needs submitting any more. The fix patch
+> this file refers to was removed from `spikes/web/` when the pin moved. Upstream added no test,
+> so `gpui-web-transparent-test.patch` could still be offered; it was written against
+> `9fa23a0cf0` and has not been re-checked against the fixed tree.
+
 These are working notes for whoever submits the change to `zed-industries/zed`. They are facts and
 pointers, **not text to paste**: Zed's contribution guide asks that PR descriptions and replies come
 from the contributor, and it does not accept contributions from autonomous agents. Read the diff,

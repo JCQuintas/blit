@@ -1,6 +1,8 @@
 # Step 0 spike report
 
-Date: 2026-11-29. Scope: PLAN.md §7. Machines:
+Date: 2026-11-29, updated 2026-12-02. Scope: PLAN.md §7. All results were produced at GPUI rev
+`1ee5d079`. The pin has since moved to `e442ac5b`; macOS and web were re-run there with the same
+results, Linux was not ([ADR 0001](../decisions/0001-gpui-pin-and-toolchain.md)). Machines:
 
 - macOS and web: Apple M3 Pro, macOS 27.2, one LG UltraFine display (3840×1620 pt at 2x, 120 Hz,
   no HDR/EDR).
@@ -12,15 +14,17 @@ Date: 2026-11-29. Scope: PLAN.md §7. Machines:
 | Target | Status | Overlay strategy | GPUI patch needed |
 |---|---|---|---|
 | macOS | **Works** (tested) | GPUI over video | No |
-| Web: Chromium, Firefox, WebKit | **Works with a patch** (tested) | GPUI over video | **Yes**, 28 lines, for the WebGPU path |
+| Web: Chromium, Firefox, WebKit | **Works** (tested) | GPUI over video | No, since `e442ac5b` (fixed upstream) |
 | Linux Wayland | **Works** (tested on wlroots; Mutter and KWin not run) | GPUI over video | No |
 | Linux X11 | Tested: mpv's window covers GPUI | mpv OSD fallback | No |
 | Windows | Not tested (no hardware) | Proposed: GPUI over video | Probably a 1-line patch |
 
 Two things in the plan's stop-and-report list came up:
 
-1. **Web needs patched GPUI** for the WebGPU path ([ADR 0003](../decisions/0003-web-video-presentation.md)).
-   Upstream `gpui_web` ignores `WindowBackgroundAppearance`, and the WebGPU canvas stays opaque.
+1. **Web needed patched GPUI** for the WebGPU path at the first pin: `gpui_web` ignored
+   `WindowBackgroundAppearance` and the WebGPU canvas stayed opaque. Reported upstream as
+   zed-industries/zed#67602 and fixed there the next day (zed#67631). The current pin includes the
+   fix, so no patch is carried ([ADR 0003](../decisions/0003-web-video-presentation.md)).
 2. **Wayland subsurface layering is achievable** with the handles GPUI exposes, with no GPUI change
    ([ADR 0006](../decisions/0006-linux-video-presentation.md)).
 
@@ -122,7 +126,8 @@ seek bar seeks, and GPUI's Fullscreen button fullscreens the whole page.
   clicks ("not granted"), even from a plain DOM handler with no GPUI involved. Headless Chromium,
   headed Firefox and WebKit accept it.
 - **Safari itself was not driven**, only Playwright's WebKit build.
-- **Text input** used GPUI's own `examples/input.rs`, unmodified. Typed text lands in the field.
+- **Text input** used GPUI's own `examples/input.rs`, unmodified, at the first pin only. Typed text
+  lands in the field.
   Composition was tested with synthetic events only, not a real IME.
 - **Non-Latin text renders as tofu** with the bundled fonts (see the ADR).
 
@@ -132,8 +137,8 @@ Size and startup (release, `opt-level = "s"`, LTO, no `wasm-opt`):
 
 | | Value |
 |---|---|
-| `player_bg.wasm` | 9.57 MB raw, **2.98 MB gzipped** |
-| `input_bg.wasm` (upstream example) | 11.07 MB raw, 3.65 MB gzipped |
+| `player_bg.wasm` | 9.62 MB raw, **2.99 MB gzipped** |
+| `input_bg.wasm` (upstream example, first pin) | 11.07 MB raw, 3.65 MB gzipped |
 | Time to first GPUI render, Chromium | 70–180 ms |
 | Time to first GPUI render, Firefox | 370–530 ms |
 | Time to first GPUI render, WebKit | 130 ms–1.2 s |

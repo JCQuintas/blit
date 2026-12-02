@@ -40,5 +40,6 @@ documentation and the source, not observed.
 
 ## Consequences
 
-- Until tested, Windows carries the same "may need a GPUI patch" risk as web.
+- Until tested, Windows is the one target that may still need a GPUI patch. Web needed one until
+  it was fixed upstream (ADR 0003), which is a reasonable model for option 1 here.
 - If option 1 fails, option 2 moves Windows onto the same render-API design as macOS and Wayland.

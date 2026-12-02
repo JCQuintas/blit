@@ -1,22 +1,26 @@
 # 0003: Web video presentation
 
-Status: accepted (2026-11-29), tested. It needs a GPUI patch (plan §7 stop condition); the user
-chose to take it upstream, see "Carrying the patch". Settles D4 for web: GPUI controls over the
-video.
+Status: accepted (2026-11-29), tested. **No GPUI patch is needed since the pin moved to `e442ac5b`
+on 2026-12-02**; the plan §7 stop condition for web is closed. Settles D4 for web: GPUI controls
+over the video.
 
 ## Context
 
-On web the plan puts a `<video>` element under a transparent GPUI canvas. Upstream `gpui_web` at the
-pinned rev cannot do that on its preferred renderer:
+On web the plan puts a `<video>` element under a transparent GPUI canvas. That needs GPUI to honor
+`WindowBackgroundAppearance::Transparent` on its web platform.
 
-- `WebWindow::set_background_appearance` is an empty function, and the surface is created with
-  `transparent: false`.
-- Even when asked, the renderer would stay opaque: wgpu's browser WebGPU backend lists only
-  `Opaque` in its surface capabilities, so GPUI's choice of a transparent alpha mode falls back to
-  `Opaque`. wgpu's `configure` does honor `PreMultiplied` on WebGPU when it is passed.
-- The WebGL2 path is different. wgpu creates that context with the default `alpha: true`, GPUI
-  clears to transparent, and the page shows through with unpatched GPUI. That is an accident of
-  defaults, not a supported behavior.
+At the first pin (`1ee5d079`) it did not, on its preferred renderer:
+
+- `WebWindow::set_background_appearance` was an empty function.
+- The pinned wgpu reported only `Opaque` for the browser WebGPU backend, so the canvas stayed
+  `alphaMode: "opaque"` even when asked.
+- The WebGL2 path showed the page through anyway, because wgpu creates that context with the
+  default `alpha: true`. An accident of defaults, not a supported behavior.
+
+The spike worked around it with a 28-line local patch. The user reported it upstream
+(zed-industries/zed#67602, 2026-11-29) and Zed fixed it the next day in zed-industries/zed#67631:
+`set_background_appearance` now reaches the renderer, and wgpu is bumped to a rev that reports
+`PreMultiplied` (gfx-rs/wgpu#10507, also in wgpu 30.0.2).
 
 ## Decision
 
@@ -25,42 +29,23 @@ pinned rev cannot do that on its preferred renderer:
   `WindowBackgroundAppearance::Transparent`, and the root view paints no background.
 - **WebGPU is the primary renderer** (user direction, 2026-11-29). WebGL2 stays as GPUI's automatic
   fallback and is not a target we tune for.
-- **Carry `spikes/web/gpui-web-transparent.patch`** (28 changed lines in `gpui_web/src/window.rs`
-  and `gpui_wgpu/src/wgpu_renderer.rs`): implement `set_background_appearance` on web, and request
-  `PreMultiplied` on the WebGPU backend when the window is transparent.
+- **Use upstream GPUI unpatched**, at a rev that includes zed#67631 (ADR 0001).
 - **Single-threaded `gpui_web`** (`gpui_platform` with `default-features = false`). It builds on
-  stable Rust and the page needs no cross-origin isolation. The multithreaded default needs nightly,
-  `build-std` and COOP/COEP headers, which would constrain hosting behind a reverse proxy.
+  stable Rust and the page needs no cross-origin isolation. The multithreaded default needs nightly
+  features, `build-std` and COOP/COEP headers, which would constrain hosting behind a reverse proxy.
 - **Fullscreen goes through `document.documentElement.requestFullscreen()`.** GPUI's
   `Window::toggle_fullscreen` fullscreens only the canvas, which hides the video.
 - **HLS**: native where `canPlayType("application/vnd.apple.mpegurl")` is non-empty (WebKit, and
   the Chrome/Chromium 157–159 builds tested), hls.js over MSE otherwise (Firefox).
 
-## Carrying the patch
-
-The user's direction (2026-11-29) is to take the change upstream.
-
-- **Upstream state on 2026-11-29.** Zed `main` still has the empty `set_background_appearance` on
-  web. wgpu fixed its side on 2026-09-30 (`40f4aac8a`, "add PreMultiplied to alpha_modes"); Zed pins
-  a wgpu rev from 2026-09-15. Once Zed's wgpu pin includes that fix, the `gpui_wgpu` hunk of our
-  patch is unnecessary and only the 12-line `gpui_web/src/window.rs` part remains.
-- **Who submits.** Zed's contribution guide does not accept contributions from autonomous agents
-  and asks that PR descriptions and replies be written by the contributor. For features without a
-  staff-confirmed issue it asks for a GitHub Discussion first. So the change has to be submitted by
-  the user in their own words; `docs/upstream/gpui-web-transparency.md` holds the facts, the patch
-  and the test evidence for that.
-- **Until it lands** the web build needs the patched sources: the spike copies the pinned crates
-  and applies the patch (`spikes/web/prepare-gpui.sh`). The product needs one git source for all
-  GPUI crates, which means a fork carrying the patch on the pinned rev. Creating that fork is the
-  user's call.
-- Shipping web on WebGL2 only would need no patch. Rejected: WebGPU is the primary renderer, and
-  the WebGL2 behavior is an accident of defaults.
-
 ## Evidence
 
 `spikes/web/`, Playwright on Chromium 159, Firefox 159, WebKit 27.2, plus Google Chrome. Results and
-numbers are in `docs/spike/step0-report.md`. Before the patch the WebGPU canvas reported
-`alphaMode: "opaque"` and the video area was black; after it, `"premultiplied"` and the video shows.
+numbers are in `docs/spike/step0-report.md`.
+
+- At `1ee5d079` unpatched: WebGPU canvas `alphaMode: "opaque"`, page hidden, in all three engines.
+- At `e442ac5b` unpatched: `"premultiplied"` in Chromium, Firefox (headed) and WebKit, and the full
+  player matrix passes: playback, GPUI pause and seek, page fullscreen, hls.js and native HLS.
 
 ## Consequences
 
@@ -70,7 +55,7 @@ numbers are in `docs/spike/step0-report.md`. Before the patch the WebGPU canvas 
   window. With only Latin fonts bundled, other scripts render as tofu. Jellyfin libraries have
   non-Latin titles, so the product needs `CanvasFontFallback::EmojiAndCjk` or shipped/lazy-loaded
   fonts. Fonts also count against the bundle budget.
-- **Bundle size baseline**: 2.98 MB gzipped for a minimal player with one font. `wasm-opt` and
+- **Bundle size baseline**: 2.99 MB gzipped for a minimal player with one font. `wasm-opt` and
   Brotli were not tried.
 - **DOM details to respect**: GPUI sets the cursor style on `<body>`, not on the canvas, and
   `Window::resize` rewrites the canvas's inline width and height.
@@ -83,5 +68,7 @@ numbers are in `docs/spike/step0-report.md`. Before the patch the WebGPU canvas 
   Automation could not check it: headed Chrome rejects automation-driven fullscreen requests even
   from a plain DOM handler.
 - **Unverified**: Safari itself (only Playwright's WebKit ran), a real IME.
+- The text-input check used GPUI's own `examples/input.rs` and ran only at the first pin; the setup
+  for it left the repository with the local patch (see commit `7608c8e`).
 - Jellyfin's default CORS policy allows any origin, so the bundle can be hosted on another origin
   without server configuration. Same-origin hosting stays the recommendation.

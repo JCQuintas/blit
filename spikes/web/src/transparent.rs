@@ -43,7 +43,7 @@ pub fn start() {
         gpui_platform::WebBackendPreference::Auto
     };
     gpui_platform::application_with_web_backend(backend).run(|cx: &mut App| {
-        let font = include_bytes!("../.zed/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf");
+        let font = include_bytes!("../assets/IBMPlexSans-Regular.ttf");
         cx.text_system()
             .add_fonts(vec![Cow::Borrowed(font.as_slice())])
             .expect("registering the font");

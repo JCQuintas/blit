@@ -17,8 +17,8 @@ and the working assumptions for the ones still open.
 - **UI components: build our own** (Q5; the user leans this way). One fact weighs on it:
   `gpui-component` (v0.11.0) does not build against GPUI from the zed repository. It depends on
   republished crates (`gpui-pre`, `gpui-pre-platform`, `gpui-pre-web` at `=0.3.14`). Adopting it
-  would replace our pinned GPUI (ADR 0001) with that snapshot, and our web patch (ADR 0003) and the
-  `NativeView` API (ADR 0002) would then depend on what that snapshot contains. The first build
+  would replace our pinned GPUI (ADR 0001) with that snapshot, and web transparency (ADR 0003) and
+  the `NativeView` API (ADR 0002) would then depend on what that snapshot contains. The first build
   needs a small set: button, text input, slider, list and grid, dialog, menu. It remains a
   reference for ideas, and the question can be reopened if the widget list grows.
 - **Web hosting: static files first** (Q6, undecided by the user). Jellyfin's default CORS policy
