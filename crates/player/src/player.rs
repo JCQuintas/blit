@@ -1,0 +1,165 @@
+//! The backend-neutral player interface (PLAN.md §4.3). libmpv, the browser's `<video>` element
+//! and the test fake all sit behind it.
+
+use domain::MediaKind;
+use std::{fmt, time::Duration};
+use url::Url;
+use web_time::Instant;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlayerError(pub String);
+
+impl fmt::Display for PlayerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for PlayerError {}
+
+pub type Result<T> = std::result::Result<T, PlayerError>;
+
+/// Everything a player needs to start one item.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LoadRequest {
+    pub url: Url,
+    /// Audio-only items need no video output at all.
+    pub kind: MediaKind,
+    pub start: Duration,
+    /// Extra HTTP headers, e.g. authorization. Keeps tokens out of URLs.
+    pub headers: Vec<(String, String)>,
+    pub audio_track: Option<TrackId>,
+    pub subtitle_track: Option<TrackId>,
+}
+
+impl LoadRequest {
+    pub fn new(url: Url, kind: MediaKind) -> Self {
+        Self {
+            url,
+            kind,
+            start: Duration::ZERO,
+            headers: Vec::new(),
+            audio_track: None,
+            subtitle_track: None,
+        }
+    }
+}
+
+/// An absolute, frame-precise position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SeekTarget(pub Duration);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TrackKind {
+    Video,
+    Audio,
+    Subtitle,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TrackId(pub i64);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Track {
+    pub id: TrackId,
+    pub kind: TrackKind,
+    pub title: Option<String>,
+    pub language: Option<String>,
+    pub codec: Option<String>,
+    pub selected: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SubMeta {
+    pub title: Option<String>,
+    pub language: Option<String>,
+}
+
+/// What the window gives a player so it can show video: one variant per platform kind, as
+/// settled by the Step 0 spike (docs/decisions 0002, 0003, 0006). Pointers travel as integers;
+/// the player that accepts a variant documents what they must point to and for how long.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum VideoSurface {
+    /// macOS: the player owns an `NSView` that the UI embeds. Nothing is passed in.
+    AppKit,
+    /// Wayland: the window's `wl_display` and `wl_surface`. The player adds a subsurface below.
+    Wayland { display: usize, surface: usize },
+    /// X11: the window id. The player embeds a child window.
+    Xcb { window: u32 },
+    /// Web: the player owns a `<video>` element under the canvas. Nothing is passed in.
+    Dom,
+}
+
+/// Where playback is, and when that was sampled. The timestamp is what makes clock
+/// synchronisation possible.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlayerSnapshot {
+    pub position: Duration,
+    pub at: Instant,
+    pub paused: bool,
+    pub rate: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndReason {
+    /// The item played to its end.
+    Eof,
+    /// Playback was stopped or replaced by another item.
+    Stopped,
+    /// Playback failed; an [`PlayerEvent::Error`] says why.
+    Error,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VideoParams {
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PlayerEvent {
+    Loaded {
+        duration: Option<Duration>,
+        tracks: Vec<Track>,
+    },
+    PositionChanged {
+        pos: Duration,
+        at: Instant,
+    },
+    Paused(bool),
+    /// Playback is stalled waiting for data. Must be reliable: SyncPlay reports it to the group.
+    Buffering(bool),
+    Seeked,
+    EndOfFile {
+        reason: EndReason,
+    },
+    TracksChanged(Vec<Track>),
+    Error(PlayerError),
+    VideoParams(VideoParams),
+}
+
+/// A media player. Implementations deliver their [`PlayerEvent`]s out of band (a channel given at
+/// construction); whoever drives the session forwards them to
+/// [`PlaybackSession::handle_player_event`](crate::PlaybackSession::handle_player_event).
+///
+/// Nothing here assumes video: a player must work with no surface attached.
+pub trait Player: Send {
+    /// Starts an item, replacing the current one and any appended one.
+    fn load(&mut self, request: LoadRequest) -> Result<()>;
+    /// Queues the item to play gaplessly after the current one. A player holds at most one such
+    /// item: appending again replaces it.
+    fn append(&mut self, request: LoadRequest) -> Result<()>;
+    fn set_paused(&mut self, paused: bool);
+    fn seek(&mut self, target: SeekTarget);
+    /// Playback speed. Required for SyncPlay drift correction.
+    fn set_rate(&mut self, rate: f64);
+    fn set_volume(&mut self, volume: f32);
+    fn set_muted(&mut self, muted: bool);
+    fn select_track(&mut self, kind: TrackKind, id: Option<TrackId>);
+    fn add_external_subtitle(&mut self, url: Url, meta: SubMeta);
+    fn attach_surface(&mut self, surface: VideoSurface) -> Result<()>;
+    fn detach_surface(&mut self);
+    fn stop(&mut self);
+    fn snapshot(&self) -> PlayerSnapshot;
+}

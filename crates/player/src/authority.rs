@@ -1,0 +1,144 @@
+//! The command bus vocabulary and the playback authority seam (PLAN.md §5.2).
+//!
+//! Every playback mutation is a [`PlaybackCommand`]. An authority decides what happens to it:
+//! apply it now, take it over (forward it, schedule it), or reject it. Local playback applies
+//! everything; SyncPlay will forward local intents to the server and apply only what the server
+//! schedules, without the UI or any player changing.
+
+use crate::{
+    player::{PlayerEvent, TrackId, TrackKind},
+    queue::RepeatMode,
+    session::PlaybackState,
+};
+use domain::{QueueId, QueueItem};
+use std::time::Duration;
+use web_time::Instant;
+
+/// Where a command came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandSource {
+    LocalUi,
+    MediaKeys,
+    RemoteSession,
+    SyncPlay,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PlaybackCommand {
+    Play,
+    Pause,
+    TogglePause,
+    Seek(Duration),
+    Next,
+    Previous,
+    Stop,
+    SetRate(f64),
+    SetVolume(f32),
+    SetMuted(bool),
+    SelectTrack(TrackKind, Option<TrackId>),
+    /// Replace the queue and start playing at index `start`.
+    SetQueue {
+        items: Vec<QueueItem>,
+        start: usize,
+    },
+    /// Play an item that is already in the queue.
+    PlayItem(QueueId),
+    /// Add an item right after the current one (`next`) or at the end.
+    Enqueue {
+        item: QueueItem,
+        next: bool,
+    },
+    Remove(QueueId),
+    Move {
+        id: QueueId,
+        to: usize,
+    },
+    SetRepeat(RepeatMode),
+    /// Shuffle the queue with this seed; the current item keeps playing.
+    Shuffle {
+        seed: u64,
+    },
+    Unshuffle,
+}
+
+/// What an authority decided about a command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Disposition {
+    /// Apply the command now, as given.
+    Apply,
+    /// The authority took the command over (forwarded or scheduled it). Nothing is applied now.
+    Consumed,
+    Rejected(&'static str),
+}
+
+/// What an authority can see and do while it handles a command or a player event.
+pub struct AuthorityCtx<'a> {
+    now: Instant,
+    state: &'a PlaybackState,
+    scheduled: Vec<(Instant, PlaybackCommand)>,
+    immediate: Vec<PlaybackCommand>,
+}
+
+impl<'a> AuthorityCtx<'a> {
+    pub(crate) fn new(now: Instant, state: &'a PlaybackState) -> Self {
+        Self {
+            now,
+            state,
+            scheduled: Vec::new(),
+            immediate: Vec::new(),
+        }
+    }
+
+    pub(crate) fn into_parts(self) -> (Vec<(Instant, PlaybackCommand)>, Vec<PlaybackCommand>) {
+        (self.scheduled, self.immediate)
+    }
+
+    pub fn now(&self) -> Instant {
+        self.now
+    }
+
+    pub fn state(&self) -> &PlaybackState {
+        self.state
+    }
+
+    /// Applies `command` when the clock reaches `at`, without consulting the authority again.
+    /// A time in the past means the next [`poll`](crate::PlaybackSession::poll).
+    pub fn schedule_at(&mut self, at: Instant, command: PlaybackCommand) {
+        self.scheduled.push((at, command));
+    }
+
+    /// Applies `command` as soon as the authority returns, without consulting it again.
+    pub fn apply(&mut self, command: PlaybackCommand) {
+        self.immediate.push(command);
+    }
+}
+
+pub trait PlaybackAuthority: Send {
+    /// Decides what happens to a command.
+    fn handle(
+        &mut self,
+        command: &PlaybackCommand,
+        source: CommandSource,
+        ctx: &mut AuthorityCtx<'_>,
+    ) -> Disposition;
+
+    /// Sees every player event before the session acts on it, e.g. to report buffering to a group.
+    fn on_player_event(&mut self, event: &PlayerEvent, ctx: &mut AuthorityCtx<'_>);
+}
+
+/// Plain local playback: every command applies immediately.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LocalAuthority;
+
+impl PlaybackAuthority for LocalAuthority {
+    fn handle(
+        &mut self,
+        _: &PlaybackCommand,
+        _: CommandSource,
+        _: &mut AuthorityCtx<'_>,
+    ) -> Disposition {
+        Disposition::Apply
+    }
+
+    fn on_player_event(&mut self, _: &PlayerEvent, _: &mut AuthorityCtx<'_>) {}
+}

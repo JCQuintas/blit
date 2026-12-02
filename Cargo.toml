@@ -1,0 +1,24 @@
+[workspace]
+resolver = "3"
+members = ["crates/domain", "crates/player"]
+# The Step 0 spikes are standalone workspaces with their own lockfiles.
+exclude = ["spikes"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+domain = { path = "crates/domain" }
+url = "2"
+uuid = "1"
+# `Instant` that also works in the browser; std's panics on wasm32-unknown-unknown.
+web-time = "1"
+
+# PLAN.md §12: no unwrap()/expect() outside tests and truly impossible states.
+# clippy.toml lifts both in tests; anywhere else needs an `#[expect(..., reason = "...")]`.
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
