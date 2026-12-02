@@ -1,7 +1,7 @@
 //! The backend-neutral player interface (PLAN.md §4.3). libmpv, the browser's `<video>` element
 //! and the test fake all sit behind it.
 
-use domain::MediaKind;
+use domain::{MediaKind, PlayerCapabilities};
 use std::{fmt, time::Duration};
 use url::Url;
 use web_time::Instant;
@@ -166,4 +166,7 @@ pub trait Player: Send {
     fn detach_surface(&mut self);
     fn stop(&mut self);
     fn snapshot(&self) -> PlayerSnapshot;
+    /// What this player can take. Whoever negotiates playback with a server asks here, so
+    /// nothing outside a player assumes what it can play.
+    fn capabilities(&self) -> PlayerCapabilities;
 }

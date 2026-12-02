@@ -25,9 +25,14 @@ jobs:
       - uses: actions/checkout@v4
       # Installs the toolchain, components and targets named in rust-toolchain.toml.
       - run: rustup toolchain install
-      # player-mpv links libmpv and its tests play clips with it (no sound, no picture).
+      # player-mpv links libmpv and its tests play clips with it (no sound, no picture). The
+      # rest is what GPUI needs to build. This list built, linted and tested the workspace in
+      # an ubuntu:24.04 container.
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libmpv-dev
+        run: >
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libmpv-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev
+          libfontconfig-dev libfreetype-dev
       - if: runner.os == 'macOS'
         run: brew install mpv
       - run: cargo fmt --check

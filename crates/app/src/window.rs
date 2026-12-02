@@ -1,69 +1,43 @@
-use domain::{MediaKind, QueueItem};
+use crate::{
+    args::{Args, What},
+    server::{self, Network},
+};
+use domain::{ItemId, MediaKind, PlayerCapabilities, QueueId, QueueItem};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
     App, Bounds, Context, MouseButton, TitlebarOptions, Window, WindowBounds, WindowOptions, div,
     point, prelude::*, px, rgb, size,
 };
+use jellyfin::{Jellyfin, PlayMethod};
 use player::{
     CommandSource, Instant, LoadRequest, LocalAuthority, PlaybackCommand, PlaybackSession,
-    PlayerEvent, SessionEvent, Status,
+    Player as _, PlayerEvent, SessionEvent, Status,
 };
 use player_mpv::MpvPlayer;
-use std::{path::PathBuf, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
 use url::Url;
 
-pub struct Args {
-    source: Url,
-    check: Option<Duration>,
-    shot: Option<PathBuf>,
-}
-
-impl Args {
-    pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
-        let (mut source, mut check, mut shot) = (None, None, None);
-        while let Some(arg) = args.next() {
-            match arg.as_str() {
-                "--check" => {
-                    let seconds = args.next().and_then(|value| value.parse::<f64>().ok());
-                    let seconds = seconds.filter(|seconds| seconds.is_finite() && *seconds > 0.);
-                    check = Some(Duration::from_secs_f64(
-                        seconds.ok_or("--check needs a number of seconds")?,
-                    ));
-                }
-                "--shot" => {
-                    shot = Some(PathBuf::from(
-                        args.next().ok_or("--shot needs a file name")?,
-                    ))
-                }
-                _ if source.is_none() => source = Some(Self::source(&arg)?),
-                _ => return Err(format!("unexpected argument {arg:?}")),
-            }
-        }
-        Ok(Self {
-            source: source.ok_or("nothing to play")?,
-            check,
-            shot,
-        })
-    }
-
-    /// An address as it is, anything else as a file.
-    fn source(arg: &str) -> Result<Url, String> {
-        if let Ok(url) = Url::parse(arg)
-            && matches!(url.scheme(), "http" | "https" | "file")
-        {
-            return Ok(url);
-        }
-        let path = std::fs::canonicalize(arg).map_err(|error| format!("{arg}: {error}"))?;
-        Url::from_file_path(&path).map_err(|()| format!("{arg}: not a usable path"))
-    }
+/// Where what is played comes from.
+enum Origin {
+    /// A file or an address, as it is.
+    Direct(Url),
+    /// A Jellyfin server, which is asked how to play each item. `client` is there once signed in.
+    Server {
+        network: Network,
+        client: Option<Arc<Jellyfin>>,
+        max_bitrate: Option<u32>,
+    },
 }
 
 struct PlayerWindow {
     /// `None` when starting failed (`problem` says why) and once playback is shut down.
     session: Option<PlaybackSession>,
-    source: Url,
-    /// A scripted run makes no sound.
-    silent: bool,
+    origin: Option<Origin>,
+    /// What the player says it can take; the server is told this.
+    capabilities: PlayerCapabilities,
+    title: String,
+    /// How the server delivers what is playing, once it has said.
+    method: Option<PlayMethod>,
     problem: Option<String>,
     /// The view mpv draws into, and GPUI's handle for it. Declared after `session` so the
     /// player, which stops the drawing, goes first.
@@ -72,24 +46,25 @@ struct PlayerWindow {
 }
 
 impl PlayerWindow {
-    fn new(args: &Args, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(args: Args, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
             session: None,
-            source: args.source.clone(),
-            silent: args.check.is_some(),
+            origin: None,
+            capabilities: PlayerCapabilities::default(),
+            title: String::new(),
+            method: None,
             problem: None,
             #[cfg(target_os = "macos")]
             video: None,
         };
-        if let Err(problem) = this.start(window, cx) {
+        // A scripted run makes no sound.
+        if let Err(problem) = this.start(args.what, args.check.is_some(), window, cx) {
             this.problem = Some(problem);
         }
         if let Some(after) = args.check {
-            let shot = args.shot.clone();
             cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(after).await;
-                let passed =
-                    this.update_in(cx, |this, window, _| this.check(window, shot.as_deref()));
+                let passed = this.update(cx, |this, _| this.check(args.shot.as_deref()));
                 // Playback is shut down in `check`; nothing is left to tear down.
                 std::process::exit(if passed.unwrap_or(false) { 0 } else { 1 });
             })
@@ -98,7 +73,13 @@ impl PlayerWindow {
         this
     }
 
-    fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+    fn start(
+        &mut self,
+        what: What,
+        silent: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         // The player speaks on its own thread; this carries what it says to the UI thread.
         let (sender, mut events) = mpsc::unbounded();
         #[cfg_attr(
@@ -109,10 +90,10 @@ impl PlayerWindow {
             let _ = sender.unbounded_send(event);
         })
         .map_err(|error| error.to_string())?;
+        self.capabilities = player.capabilities();
 
         #[cfg(target_os = "macos")]
         {
-            use player::{Player as _, VideoSurface};
             let view = player
                 .create_video_view()
                 .map_err(|error| error.to_string())?;
@@ -122,7 +103,7 @@ impl PlayerWindow {
                 .map_err(|error| error.to_string())?;
             native.set_background(gpui::black(), cx);
             player
-                .attach_surface(VideoSurface::AppKit)
+                .attach_surface(player::VideoSurface::AppKit)
                 .map_err(|error| error.to_string())?;
             self.video = Some((view, native));
         }
@@ -130,25 +111,14 @@ impl PlayerWindow {
         let _ = window;
 
         let mut session = PlaybackSession::new(Box::new(player), Box::new(LocalAuthority));
-        if self.silent {
+        if silent {
             session.dispatch(
                 PlaybackCommand::SetMuted(true),
                 CommandSource::LocalUi,
                 Instant::now(),
             );
         }
-        let item = QueueItem::new("command-line", MediaKind::Video, self.source.as_str());
-        session.dispatch(
-            PlaybackCommand::SetQueue {
-                items: vec![item],
-                start: 0,
-            },
-            CommandSource::LocalUi,
-            Instant::now(),
-        );
         self.session = Some(session);
-        self.settle(cx);
-
         cx.spawn(async move |this, cx| {
             while let Some(event) = events.next().await {
                 if this
@@ -160,7 +130,61 @@ impl PlayerWindow {
             }
         })
         .detach();
+
+        match what {
+            What::Direct(url) => {
+                let name = url
+                    .path_segments()
+                    .and_then(|mut parts| parts.next_back())
+                    .unwrap_or_default();
+                self.title = name.to_owned();
+                self.origin = Some(Origin::Direct(url));
+                self.play(
+                    QueueItem::new("command-line", MediaKind::Video, self.title.clone()),
+                    cx,
+                );
+            }
+            What::Server(args) => {
+                let network = Network::new()?;
+                let max_bitrate = args.max_bitrate;
+                self.title = format!("connecting to {}", args.address);
+                let connecting = network.run(server::connect(args));
+                self.origin = Some(Origin::Server {
+                    network,
+                    client: None,
+                    max_bitrate,
+                });
+                cx.spawn(async move |this, cx| {
+                    let connected = connecting.await;
+                    this.update(cx, |this, cx| match connected {
+                        Ok((signed_in, item)) => {
+                            if let Some(Origin::Server { client, .. }) = &mut this.origin {
+                                *client = Some(signed_in);
+                            }
+                            this.title.clone_from(&item.name);
+                            this.play(QueueItem::new(item.id, MediaKind::Video, item.name), cx);
+                        }
+                        Err(problem) => {
+                            this.problem = Some(problem);
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+        }
         Ok(())
+    }
+
+    fn play(&mut self, item: QueueItem, cx: &mut Context<Self>) {
+        self.press(
+            PlaybackCommand::SetQueue {
+                items: vec![item],
+                start: 0,
+            },
+            cx,
+        );
     }
 
     fn on_player_event(&mut self, event: PlayerEvent, cx: &mut Context<Self>) {
@@ -179,22 +203,19 @@ impl PlayerWindow {
 
     /// Answers what the session asks for until it asks for nothing more.
     fn settle(&mut self, cx: &mut Context<Self>) {
-        let Some(session) = &mut self.session else {
-            return;
-        };
         loop {
+            let Some(session) = &mut self.session else {
+                return;
+            };
             let events = session.take_events();
             if events.is_empty() {
                 break;
             }
             for event in events {
                 match event {
-                    SessionEvent::SourceNeeded { queue_id, .. } => {
-                        session.provide_source(
-                            queue_id,
-                            LoadRequest::new(self.source.clone(), MediaKind::Video),
-                        );
-                    }
+                    SessionEvent::SourceNeeded {
+                        queue_id, item_id, ..
+                    } => self.find_source(queue_id, item_id, cx),
                     SessionEvent::PlayerError(error) => self.problem = Some(error.to_string()),
                     SessionEvent::CommandRejected { .. }
                     | SessionEvent::StateChanged
@@ -204,6 +225,50 @@ impl PlayerWindow {
             }
         }
         cx.notify();
+    }
+
+    /// Gets the session what it needs to play an item: at once for a plain address, after
+    /// asking the server otherwise.
+    fn find_source(&mut self, queue_id: QueueId, item: ItemId, cx: &mut Context<Self>) {
+        match &self.origin {
+            Some(Origin::Direct(url)) => {
+                let request = LoadRequest::new(url.clone(), MediaKind::Video);
+                if let Some(session) = &mut self.session {
+                    session.provide_source(queue_id, request);
+                }
+            }
+            Some(Origin::Server {
+                network,
+                client: Some(client),
+                max_bitrate,
+            }) => {
+                let negotiating = network.run(server::negotiate(
+                    client.clone(),
+                    item,
+                    self.capabilities.clone(),
+                    *max_bitrate,
+                ));
+                cx.spawn(async move |this, cx| {
+                    let negotiated = negotiating.await;
+                    this.update(cx, |this, cx| {
+                        match negotiated {
+                            Ok((request, method)) => {
+                                this.method = Some(method);
+                                if let Some(session) = &mut this.session {
+                                    session.provide_source(queue_id, request);
+                                }
+                            }
+                            Err(problem) => this.problem = Some(problem),
+                        }
+                        this.settle(cx);
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+            // Nothing is queued before the server is connected.
+            Some(Origin::Server { client: None, .. }) | None => {}
+        }
     }
 
     fn status_line(&self) -> String {
@@ -221,15 +286,21 @@ impl PlayerWindow {
             Status::Loaded if state.paused => "paused",
             Status::Loaded => "playing",
         };
+        let how = match self.method {
+            Some(PlayMethod::DirectPlay) => "  ·  as it is",
+            Some(PlayMethod::Transcode) => "  ·  converted by the server",
+            None => "",
+        };
         let clock = |time: Duration| format!("{}:{:02}", time.as_secs() / 60, time.as_secs() % 60);
-        match state.duration {
-            Some(duration) => format!("{what}  {} / {}", clock(state.position), clock(duration)),
-            None => format!("{what}  {}", clock(state.position)),
-        }
+        let time = match state.duration {
+            Some(duration) => format!("{} / {}", clock(state.position), clock(duration)),
+            None => clock(state.position),
+        };
+        format!("{}  ·  {what}  {time}{how}", self.title)
     }
 
     /// The scripted run's verdict: prints what happened, takes the picture, shuts playback down.
-    fn check(&mut self, window: &Window, shot: Option<&std::path::Path>) -> bool {
+    fn check(&mut self, shot: Option<&Path>) -> bool {
         let (status, position) = match &self.session {
             Some(session) => (
                 format!("{:?}", session.state().status),
@@ -245,12 +316,14 @@ impl PlayerWindow {
         #[cfg(not(target_os = "macos"))]
         let frames = 0u64;
         println!(
-            "check: status={status} position={:.2}s frames={frames} problem={:?}",
+            "check: status={status} position={:.2}s frames={frames} method={:?} title={:?} problem={:?}",
             position.as_secs_f64(),
+            self.method,
+            self.title,
             self.problem
         );
         if let Some(shot) = shot {
-            match self.screenshot(window, shot) {
+            match self.screenshot(shot) {
                 Ok(()) => println!("check: window saved to {}", shot.display()),
                 Err(problem) => println!("check: no picture of the window: {problem}"),
             }
@@ -262,7 +335,7 @@ impl PlayerWindow {
 
     /// Only this window, also when another one covers it.
     #[cfg(target_os = "macos")]
-    fn screenshot(&self, _: &Window, to: &std::path::Path) -> Result<(), String> {
+    fn screenshot(&self, to: &Path) -> Result<(), String> {
         use objc2::{msg_send, runtime::AnyObject};
         let (view, _) = self.video.as_ref().ok_or("no video view")?;
         // SAFETY: `ns_view` is a live `NSView`; `window` returns its `NSWindow` or nil, and
@@ -288,7 +361,7 @@ impl PlayerWindow {
     }
 
     #[cfg(not(target_os = "macos"))]
-    fn screenshot(&self, _: &Window, _: &std::path::Path) -> Result<(), String> {
+    fn screenshot(&self, _: &Path) -> Result<(), String> {
         Err("not built for this platform yet".to_owned())
     }
 }
@@ -353,7 +426,7 @@ pub fn run(args: Args) {
         })
         .detach();
         if let Err(error) = cx.open_window(options, |window, cx| {
-            cx.new(|cx| PlayerWindow::new(&args, window, cx))
+            cx.new(|cx| PlayerWindow::new(args, window, cx))
         }) {
             eprintln!("could not open a window: {error}");
             cx.quit();

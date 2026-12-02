@@ -11,7 +11,10 @@ mod ffi;
 #[cfg(target_os = "macos")]
 mod macos;
 
-use domain::MediaKind;
+use domain::{
+    AudioCapabilities, AudioCodec, AudioFormat, Container, MediaKind, PlayerCapabilities,
+    SubtitleDelivery, SubtitleFormat, VideoCapabilities, VideoCodec, VideoFormat,
+};
 use ffi::{Core, Event, Value, Watch};
 #[cfg(target_os = "macos")]
 pub use macos::VideoView;
@@ -314,6 +317,55 @@ impl Player for MpvPlayer {
 
     fn snapshot(&self) -> PlayerSnapshot {
         *lock(&self.shared.snapshot)
+    }
+
+    fn capabilities(&self) -> PlayerCapabilities {
+        use SubtitleDelivery::{Embedded, External};
+        use SubtitleFormat::{Ass, Pgs, Srt, Ssa, VobSub, Vtt};
+        PlayerCapabilities {
+            video: VideoCapabilities {
+                // mpv plays what its ffmpeg reads, which is nearly everything: any file as it is.
+                direct: vec![VideoFormat::default()],
+                // Conversions come as HLS with MP4 segments. Every codec listed can be passed
+                // through untouched; the first of each list is what a server encodes to when it
+                // has to, so the cheap and universal ones lead.
+                converted: Some(VideoFormat {
+                    containers: vec![Container::Mp4],
+                    video_codecs: vec![
+                        VideoCodec::H264,
+                        VideoCodec::Hevc,
+                        VideoCodec::Av1,
+                        VideoCodec::Vp9,
+                    ],
+                    audio_codecs: vec![
+                        AudioCodec::Aac,
+                        AudioCodec::Ac3,
+                        AudioCodec::Eac3,
+                        AudioCodec::Opus,
+                        AudioCodec::Flac,
+                        AudioCodec::Mp3,
+                    ],
+                }),
+            },
+            audio: AudioCapabilities {
+                direct: vec![AudioFormat::default()],
+                // ponytail: no converted audio yet. Say what to convert music to when music is
+                // built; until then a music file over the bitrate limit is refused.
+                converted: None,
+            },
+            subtitles: vec![
+                (Srt, Embedded),
+                (Vtt, Embedded),
+                (Ass, Embedded),
+                (Ssa, Embedded),
+                (Pgs, Embedded),
+                (VobSub, Embedded),
+                (Srt, External),
+                (Vtt, External),
+                (Ass, External),
+                (Ssa, External),
+            ],
+        }
     }
 }
 

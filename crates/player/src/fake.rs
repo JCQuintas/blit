@@ -10,7 +10,7 @@ use crate::{
     },
     session::{PlaybackSession, SessionEvent},
 };
-use domain::ItemId;
+use domain::{ItemId, PlayerCapabilities};
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -195,6 +195,11 @@ impl Player for FakePlayer {
             paused: shared.paused,
             rate: shared.rate,
         }
+    }
+
+    /// Nothing: a test that negotiates playback brings its own.
+    fn capabilities(&self) -> PlayerCapabilities {
+        PlayerCapabilities::default()
     }
 }
 

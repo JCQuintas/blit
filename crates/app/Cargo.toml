@@ -24,7 +24,10 @@ gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b
     "font-kit", "runtime_shaders", "wayland", "x11",
 ] }
 player = { path = "../player" }
+jellyfin = { path = "../jellyfin" }
 player-mpv = { path = "../player-mpv" }
+# The runtime the HTTP client needs; nothing but `server.rs` touches it.
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }
 url.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

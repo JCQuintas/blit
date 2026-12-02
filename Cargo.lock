@@ -191,9 +191,11 @@ dependencies = [
  "futures",
  "gpui",
  "gpui_platform",
+ "jellyfin",
  "objc2 0.6.5",
  "player",
  "player-mpv",
+ "tokio",
  "url",
 ]
 
