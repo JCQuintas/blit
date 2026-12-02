@@ -1,4 +1,4 @@
-//! Minimal reproduction for the upstream report (docs/upstream/): a transparent GPUI window on
+//! Minimal check (first written as the reproduction for zed#67602): a transparent GPUI window on
 //! the web. The host page (transparent.html) has a striped CSS background. With a transparent
 //! window and a root element that paints no background, the stripes should show through the
 //! canvas everywhere except under the one box GPUI paints.
