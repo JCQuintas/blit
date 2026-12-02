@@ -10,6 +10,7 @@ mod authority;
 pub mod fake;
 mod player;
 mod queue;
+pub mod reporting;
 mod session;
 
 pub use authority::{

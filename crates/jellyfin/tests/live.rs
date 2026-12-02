@@ -14,7 +14,8 @@ use domain::{
     VideoCodec, VideoFormat,
 };
 use jellyfin::{
-    ClientIdentity, Error, ItemQuery, Jellyfin, PlayMethod, PlaybackSource, ServerClock, SortBy,
+    ClientIdentity, Error, ItemQuery, Jellyfin, NowPlaying, PlayMethod, PlaybackSource,
+    ServerClock, SortBy,
 };
 
 #[tokio::test]
@@ -228,4 +229,86 @@ async fn playback_negotiation() {
         .await
         .unwrap_err();
     assert_eq!(error, Error::NoCompatibleStream);
+}
+
+/// What the server itself says this device is playing: `GET /Sessions` in the spec.
+async fn server_view(server: &str, client: &Jellyfin, device_id: &str) -> serde_json::Value {
+    let token = &client.session().unwrap().access_token;
+    let sessions: serde_json::Value = reqwest::Client::new()
+        .get(format!("{server}/Sessions"))
+        .query(&[("deviceId", device_id)])
+        .header("Authorization", format!("MediaBrowser Token=\"{token}\""))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(sessions.as_array().unwrap().len(), 1, "{sessions}");
+    sessions[0].clone()
+}
+
+#[tokio::test]
+async fn reports_show_in_what_the_server_says_is_playing() {
+    let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
+        eprintln!("skipped: BLITFIN_TEST_SERVER is not set");
+        return;
+    };
+    let device_id = "blitfin-live-reporting";
+    let identity = ClientIdentity {
+        client: "Blitfin".into(),
+        device: "live test".into(),
+        device_id: device_id.into(),
+        version: "0.1.0".into(),
+    };
+    let mut client = Jellyfin::new(&server, identity).unwrap();
+    client.sign_in("spike", "spike").await.unwrap();
+    let found = client
+        .items(&ItemQuery {
+            recursive: true,
+            search: Some("1080p".into()),
+            ..ItemQuery::default()
+        })
+        .await
+        .unwrap();
+    let item = found.items[0].id.clone();
+    let plays_anything = PlayerCapabilities {
+        video: VideoCapabilities {
+            direct: vec![VideoFormat::default()],
+            converted: None,
+        },
+        ..PlayerCapabilities::default()
+    };
+    let source = client
+        .playback_source(&item, MediaKind::Video, &plays_anything, None)
+        .await
+        .unwrap();
+    let at = |seconds: u64, paused: bool| NowPlaying {
+        item: item.clone(),
+        media_source_id: source.media_source_id.clone(),
+        play_session_id: source.play_session_id.clone(),
+        method: source.method,
+        position: std::time::Duration::from_secs(seconds),
+        paused,
+    };
+
+    client.report_started(&at(3, false)).await.unwrap();
+    let view = server_view(&server, &client, device_id).await;
+    assert_eq!(view["NowPlayingItem"]["Id"], item.0, "{view}");
+    assert_eq!(view["PlayState"]["PositionTicks"], 30_000_000, "{view}");
+    assert_eq!(view["PlayState"]["IsPaused"], false);
+    assert_eq!(view["PlayState"]["PlayMethod"], "DirectPlay");
+
+    client.report_progress(&at(5, true)).await.unwrap();
+    let view = server_view(&server, &client, device_id).await;
+    assert_eq!(view["PlayState"]["PositionTicks"], 50_000_000, "{view}");
+    assert_eq!(view["PlayState"]["IsPaused"], true);
+
+    client.report_stopped(&at(6, false)).await.unwrap();
+    let view = server_view(&server, &client, device_id).await;
+    assert!(
+        view.get("NowPlayingItem")
+            .is_none_or(serde_json::Value::is_null),
+        "{view}"
+    );
 }

@@ -12,6 +12,7 @@ mod identity;
 mod items;
 mod playback;
 mod profile;
+mod reporting;
 
 pub use client::{Jellyfin, ServerInfo, Session};
 pub use clock::{ClockSample, ServerClock, ServerTime};
@@ -19,3 +20,4 @@ pub use error::{Error, Result};
 pub use identity::ClientIdentity;
 pub use items::{ItemQuery, SortBy};
 pub use playback::{PlayMethod, PlaybackSource};
+pub use reporting::NowPlaying;

@@ -9,8 +9,8 @@ use domain::{
     VideoCapabilities, VideoFormat,
 };
 use jellyfin::{
-    ClientIdentity, Error, ItemQuery, Jellyfin, PlayMethod, ServerClock, ServerTime, Session,
-    SortBy,
+    ClientIdentity, Error, ItemQuery, Jellyfin, NowPlaying, PlayMethod, ServerClock, ServerTime,
+    Session, SortBy,
 };
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -563,4 +563,92 @@ async fn a_source_that_can_be_neither_streamed_nor_converted_is_not_playable() {
         .await
         .unwrap_err();
     assert_eq!(error, Error::NoCompatibleStream);
+}
+
+fn now_playing(position: Duration, paused: bool) -> NowPlaying {
+    NowPlaying {
+        item: ItemId(clip()),
+        media_source_id: clip(),
+        play_session_id: Some("session-1".into()),
+        method: PlayMethod::Transcode,
+        position,
+        paused,
+    }
+}
+
+#[tokio::test]
+async fn reports_tell_the_server_what_plays_where() {
+    let server = MockServer::start().await;
+    let client = signed_in(&server).await;
+    let common = json!({ "ItemId": hyphenated(&clip()), "MediaSourceId": clip(), "PlaySessionId": "session-1" });
+    let with = |extra: Value| {
+        let mut body = common.clone();
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        body
+    };
+    for (route, body) in [
+        // Positions are in ticks of 100 ns.
+        (
+            "/Sessions/Playing",
+            with(json!({ "PositionTicks": 0, "IsPaused": false, "PlayMethod": "Transcode" })),
+        ),
+        (
+            "/Sessions/Playing/Progress",
+            with(
+                json!({ "PositionTicks": 12_500_000, "IsPaused": true, "PlayMethod": "Transcode" }),
+            ),
+        ),
+        (
+            "/Sessions/Playing/Stopped",
+            with(json!({ "PositionTicks": 600_000_000 })),
+        ),
+    ] {
+        Mock::given(method("POST"))
+            .and(path(route))
+            .and(body_partial_json(body))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+
+    client
+        .report_started(&now_playing(Duration::ZERO, false))
+        .await
+        .unwrap();
+    client
+        .report_progress(&now_playing(Duration::from_millis(1250), true))
+        .await
+        .unwrap();
+    client
+        .report_stopped(&now_playing(Duration::from_secs(60), false))
+        .await
+        .unwrap();
+    // Every report carries the token.
+    assert_eq!(
+        authorization_headers(&server).await[1..],
+        [SIGNED_IN, SIGNED_IN, SIGNED_IN]
+    );
+}
+
+#[tokio::test]
+async fn reports_need_a_signed_in_user() {
+    let server = MockServer::start().await;
+    let client = Jellyfin::new(&server.uri(), identity()).unwrap();
+    let playing = now_playing(Duration::ZERO, false);
+    assert_eq!(
+        client.report_started(&playing).await.unwrap_err(),
+        Error::NotSignedIn
+    );
+    assert_eq!(
+        client.report_progress(&playing).await.unwrap_err(),
+        Error::NotSignedIn
+    );
+    assert_eq!(
+        client.report_stopped(&playing).await.unwrap_err(),
+        Error::NotSignedIn
+    );
+    assert!(server.received_requests().await.unwrap().is_empty());
 }

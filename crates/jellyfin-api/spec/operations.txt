@@ -11,3 +11,6 @@ GetUserViews
 GetItems
 GetPostedPlaybackInfo
 GetUtcTime
+ReportPlaybackStart
+ReportPlaybackProgress
+ReportPlaybackStopped
