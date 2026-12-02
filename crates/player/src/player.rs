@@ -150,6 +150,9 @@ pub trait Player: Send {
     /// Queues the item to play gaplessly after the current one. A player holds at most one such
     /// item: appending again replaces it.
     fn append(&mut self, request: LoadRequest) -> Result<()>;
+    /// Takes back the item given with [`Player::append`], if there is one. The current item
+    /// plays on and then simply ends.
+    fn clear_appended(&mut self);
     fn set_paused(&mut self, paused: bool);
     fn seek(&mut self, target: SeekTarget);
     /// Playback speed. Required for SyncPlay drift correction.

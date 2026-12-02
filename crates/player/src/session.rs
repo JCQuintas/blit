@@ -390,8 +390,9 @@ impl PlaybackSession {
             Some(_) => self.start_current(),
             None => {
                 if held.is_some() {
-                    // ponytail: the player may briefly start an item that left the queue.
-                    // Add a way to withdraw an appended item when player-mpv needs it.
+                    // Not reachable while every queue change goes through `refresh_prefetch`,
+                    // which takes a stale item back. Kept so the player cannot run on if one
+                    // ever does not.
                     self.player.stop();
                 }
                 self.go_idle();
@@ -409,11 +410,16 @@ impl PlaybackSession {
         if self.state.status != Status::Loaded {
             return;
         }
-        match self
+        let upcoming = self
             .queue
             .peek_next(Advance::Auto)
-            .map(|item| (item.queue_id, item.item_id.clone()))
-        {
+            .map(|item| (item.queue_id, item.item_id.clone()));
+        // The player must not go on by itself to an item that is no longer next.
+        if self.appended.is_some() && self.appended != upcoming.as_ref().map(|(id, _)| *id) {
+            self.player.clear_appended();
+            self.appended = None;
+        }
+        match upcoming {
             Some((queue_id, item_id)) => {
                 if self.appended != Some(queue_id) && self.prefetching != Some(queue_id) {
                     self.prefetching = Some(queue_id);

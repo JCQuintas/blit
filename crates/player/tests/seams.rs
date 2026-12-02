@@ -440,3 +440,33 @@ fn removing_the_current_item_moves_on_and_removing_the_last_stops() {
     assert_eq!(f.player.loaded(), None);
     assert!(f.session.queue().is_empty());
 }
+
+#[test]
+fn an_item_handed_over_ahead_of_time_is_taken_back_when_it_stops_being_next() {
+    let mut f = Fixture::playing(3, Box::new(LocalAuthority));
+    assert!(f.player.calls().contains(&f.append_of(1)));
+
+    // The second track leaves the queue. The player must not go on to it by itself, and gets
+    // the track that is next now.
+    let (mark, second) = (f.mark(), f.ids[1]);
+    f.press(PlaybackCommand::Remove(second));
+    assert_eq!(f.calls_since(mark), [Call::ClearAppended, f.append_of(2)]);
+
+    let mark = f.mark();
+    f.finish_current();
+    assert_eq!(f.current(), Some(f.ids[2]));
+    assert_eq!(f.player.loaded(), Some(f.urls[2].clone()));
+    assert!(!f.calls_since(mark).iter().any(is_load), "still gapless");
+
+    // The same when nothing follows any more: the player is left holding nothing, so the end
+    // of the item is simply the end.
+    let mut f = Fixture::playing(2, Box::new(LocalAuthority));
+    let (mark, second) = (f.mark(), f.ids[1]);
+    f.press(PlaybackCommand::Remove(second));
+    assert_eq!(f.calls_since(mark), [Call::ClearAppended]);
+    let mark = f.mark();
+    f.finish_current();
+    assert_eq!(f.session.state().status, Status::Idle);
+    assert_eq!(f.player.loaded(), None);
+    assert!(f.calls_since(mark).is_empty());
+}

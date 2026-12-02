@@ -24,6 +24,7 @@ use web_time::Instant;
 pub enum Call {
     Load(LoadRequest),
     Append(LoadRequest),
+    ClearAppended,
     SetPaused(bool),
     Seek(Duration),
     SetRate(f64),
@@ -125,6 +126,10 @@ impl Player for FakePlayer {
         let mut shared = self.record(Call::Append(request.clone()));
         shared.appended = Some(request);
         Ok(())
+    }
+
+    fn clear_appended(&mut self) {
+        self.record(Call::ClearAppended).appended = None;
     }
 
     fn set_paused(&mut self, paused: bool) {
