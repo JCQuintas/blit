@@ -52,25 +52,25 @@ movies = call("GET", "/Items", query={
 save("items_movies", movies)
 save("utc_time", call("GET", "/GetUtcTime"))
 
-# Playback negotiation for the 1080p H.264 clip: once with a profile that can play it as is, once
-# with a profile that can play nothing directly, which makes the server offer an HLS transcode.
+# Playback negotiation for the 1080p H.264 clip, with profiles shaped like the ones the client
+# builds: once for a player that plays any file, once for one that plays no file as it is, which
+# makes the server offer an HLS conversion.
 clip = next(item for item in movies["Items"] if "1080p" in item["Name"])
-transcoding = [{
-    "Container": "mp4", "Type": "Video", "VideoCodec": "h264", "AudioCodec": "aac",
-    "Protocol": "hls", "Context": "Streaming", "MinSegments": 1, "BreakOnNonKeyFrames": True,
+converted = [{
+    "Type": "Video", "Protocol": "hls", "Context": "Streaming",
+    "Container": "ts", "VideoCodec": "h264", "AudioCodec": "aac",
 }]
 profiles = {
-    "playback_info_direct": [{"Container": "mp4,mkv", "Type": "Video", "VideoCodec": "h264,hevc", "AudioCodec": "aac"}],
+    "playback_info_direct": [{"Type": "Video"}],
     "playback_info_transcode": [],
 }
 for name, direct_play in profiles.items():
     save(name, call("POST", f"/Items/{clip['Id']}/PlaybackInfo", {
         "UserId": user_id,
-        "MaxStreamingBitrate": 8_000_000,
+        "MaxStreamingBitrate": 1_000_000_000,
         "DeviceProfile": {
-            "MaxStreamingBitrate": 8_000_000,
+            "MaxStreamingBitrate": 1_000_000_000,
             "DirectPlayProfiles": direct_play,
-            "TranscodingProfiles": transcoding,
-            "ContainerProfiles": [], "CodecProfiles": [], "SubtitleProfiles": [],
+            "TranscodingProfiles": converted,
         },
     }))

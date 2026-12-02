@@ -40,7 +40,7 @@ impl fmt::Debug for Session {
 /// A connection to one Jellyfin server, with or without a signed-in user.
 pub struct Jellyfin {
     base_url: String,
-    identity: ClientIdentity,
+    pub(crate) identity: ClientIdentity,
     session: Option<Session>,
     pub(crate) api: jellyfin_api::Client,
 }
@@ -141,6 +141,15 @@ impl Jellyfin {
             .await?
             .into_inner();
         Ok(views.items.into_iter().filter_map(items::library).collect())
+    }
+
+    /// The `Authorization` header value for the current state: with the token once signed in.
+    pub(crate) fn authorization(&self) -> String {
+        self.identity.authorization(
+            self.session
+                .as_ref()
+                .map(|session| session.access_token.as_str()),
+        )
     }
 
     pub(crate) fn user_id(&self) -> Result<Uuid> {

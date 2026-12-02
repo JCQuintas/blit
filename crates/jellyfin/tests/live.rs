@@ -9,8 +9,13 @@
 // Everything in this file is test code; clippy.toml only exempts `#[test]` functions themselves.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use domain::{ItemKind, LibraryKind};
-use jellyfin::{ClientIdentity, Error, ItemQuery, Jellyfin, ServerClock, SortBy};
+use domain::{
+    AudioCodec, Container, ItemKind, LibraryKind, MediaKind, PlayerCapabilities, VideoCapabilities,
+    VideoCodec, VideoFormat,
+};
+use jellyfin::{
+    ClientIdentity, Error, ItemQuery, Jellyfin, PlayMethod, PlaybackSource, ServerClock, SortBy,
+};
 
 #[tokio::test]
 async fn sign_in_and_browse() {
@@ -89,4 +94,138 @@ async fn sign_in_and_browse() {
         "{round_trip:?}"
     );
     eprintln!("clock: round trip {round_trip:?}");
+}
+
+/// What the server sends for a negotiated source: the status and the first bytes. No header is
+/// sent, as from a browser's `<video>`.
+async fn fetch_start(source: &PlaybackSource) -> (u16, Vec<u8>) {
+    let mut response = reqwest::get(&source.url).await.unwrap();
+    let status = response.status().as_u16();
+    let start = response
+        .chunk()
+        .await
+        .unwrap()
+        .map(|chunk| chunk.to_vec())
+        .unwrap_or_default();
+    (status, start)
+}
+
+#[tokio::test]
+async fn playback_negotiation() {
+    let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
+        eprintln!("skipped: BLITFIN_TEST_SERVER is not set");
+        return;
+    };
+    let identity = ClientIdentity {
+        client: "Blitfin".into(),
+        device: "live test".into(),
+        device_id: "blitfin-live-test".into(),
+        version: "0.1.0".into(),
+    };
+    let mut client = Jellyfin::new(&server, identity).unwrap();
+    client.sign_in("spike", "spike").await.unwrap();
+    let movies = client
+        .items(&ItemQuery {
+            recursive: true,
+            kinds: vec![ItemKind::Movie],
+            ..ItemQuery::default()
+        })
+        .await
+        .unwrap()
+        .items;
+    let item = |name: &str| {
+        movies
+            .iter()
+            .find(|movie| movie.name.contains(name))
+            .unwrap()
+            .id
+            .clone()
+    };
+    let (h264, hevc) = (item("1080p H264"), item("4K HDR10"));
+
+    let hls = VideoFormat {
+        containers: vec![Container::Ts],
+        video_codecs: vec![VideoCodec::H264],
+        audio_codecs: vec![AudioCodec::Aac],
+    };
+    // Like mpv: anything goes as it is.
+    let anything = PlayerCapabilities {
+        video: VideoCapabilities {
+            direct: vec![VideoFormat::default()],
+            converted: Some(hls.clone()),
+        },
+        ..PlayerCapabilities::default()
+    };
+    // Like a browser without HEVC.
+    let h264_only = PlayerCapabilities {
+        video: VideoCapabilities {
+            direct: vec![VideoFormat {
+                containers: vec![Container::Mp4],
+                video_codecs: vec![VideoCodec::H264],
+                audio_codecs: vec![AudioCodec::Aac],
+            }],
+            converted: Some(hls),
+        },
+        ..PlayerCapabilities::default()
+    };
+
+    for (what, id) in [("h264", &h264), ("hevc", &hevc)] {
+        let source = client
+            .playback_source(id, MediaKind::Video, &anything, None)
+            .await
+            .unwrap();
+        eprintln!("anything/{what}: {source:?}");
+        assert_eq!(
+            (source.method, source.hls),
+            (PlayMethod::DirectPlay, false),
+            "{what}"
+        );
+        assert!(source.url.contains("static=true") && !source.url.contains("test-token"));
+        assert!(source.play_session_id.is_some());
+        let (status, start) = fetch_start(&source).await;
+        assert_eq!(status, 200, "{what}");
+        // The file itself: an MP4 `ftyp` box for one clip, the Matroska magic for the other.
+        let is_file = &start[4..8] == b"ftyp" || start.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]);
+        assert!(is_file, "{what}: {:02x?}", &start[..8]);
+    }
+
+    let source = client
+        .playback_source(&h264, MediaKind::Video, &h264_only, None)
+        .await
+        .unwrap();
+    assert_eq!(source.method, PlayMethod::DirectPlay);
+
+    let source = client
+        .playback_source(&hevc, MediaKind::Video, &h264_only, None)
+        .await
+        .unwrap();
+    eprintln!("h264 only/hevc: {source:?}");
+    assert_eq!((source.method, source.hls), (PlayMethod::Transcode, true));
+    let (status, start) = fetch_start(&source).await;
+    assert_eq!(status, 200);
+    assert!(
+        start.starts_with(b"#EXTM3U"),
+        "{:?}",
+        String::from_utf8_lossy(&start)
+    );
+
+    // A quality limit below the file's bitrate forces a conversion even for a player that could
+    // play the file.
+    let source = client
+        .playback_source(&h264, MediaKind::Video, &anything, Some(1_000_000))
+        .await
+        .unwrap();
+    eprintln!("anything/h264 at 1 Mbit/s: {source:?}");
+    assert_eq!((source.method, source.hls), (PlayMethod::Transcode, true));
+
+    let error = client
+        .playback_source(
+            &h264,
+            MediaKind::Video,
+            &PlayerCapabilities::default(),
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error, Error::NoCompatibleStream);
 }

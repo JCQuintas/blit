@@ -14,6 +14,8 @@ pub enum Error {
     Network(String),
     /// The server answered with something this client could not read.
     Decode(String),
+    /// The server has no way to deliver the item that this player could play.
+    NoCompatibleStream,
     /// A call that needs a signed-in user was made without one.
     NotSignedIn,
     /// An input was unusable, or the answer lacked something it must have.
@@ -31,6 +33,9 @@ impl fmt::Display for Error {
             Self::Status(status) => write!(f, "the server answered with HTTP {status}"),
             Self::Network(detail) => write!(f, "could not reach the server: {detail}"),
             Self::Decode(detail) => write!(f, "could not read the server's answer: {detail}"),
+            Self::NoCompatibleStream => {
+                f.write_str("the server cannot deliver this in a playable form")
+            }
             Self::NotSignedIn => f.write_str("not signed in"),
             Self::Invalid(detail) => write!(f, "invalid: {detail}"),
         }

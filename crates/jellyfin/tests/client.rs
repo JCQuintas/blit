@@ -4,15 +4,19 @@
 // Everything in this file is test code; clippy.toml only exempts `#[test]` functions themselves.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use domain::{ItemId, ItemKind, Library, LibraryKind, UserData};
+use domain::{
+    ItemId, ItemKind, Library, LibraryKind, MediaKind, PlayerCapabilities, UserData,
+    VideoCapabilities, VideoFormat,
+};
 use jellyfin::{
-    ClientIdentity, Error, ItemQuery, Jellyfin, ServerClock, ServerTime, Session, SortBy,
+    ClientIdentity, Error, ItemQuery, Jellyfin, PlayMethod, ServerClock, ServerTime, Session,
+    SortBy,
 };
 use serde_json::{Value, json};
 use std::time::Duration;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
-    matchers::{body_json, method, path, query_param},
+    matchers::{body_json, body_partial_json, method, path, query_param},
 };
 
 const ANONYMOUS: &str =
@@ -391,4 +395,172 @@ async fn a_clock_sample_carries_both_server_times_and_brackets_the_request() {
     clock.record(sample);
     let local = clock.to_local(sample.server_received).unwrap();
     assert!(sample.sent <= local && local <= sample.received);
+}
+
+/// A player that plays any video file as it is.
+fn plays_any_video() -> PlayerCapabilities {
+    PlayerCapabilities {
+        video: VideoCapabilities {
+            direct: vec![VideoFormat::default()],
+            converted: None,
+        },
+        ..PlayerCapabilities::default()
+    }
+}
+
+/// The clip the playback fixtures were recorded for.
+fn clip() -> String {
+    fixture("playback_info_direct")["MediaSources"][0]["Id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+async fn playback_info(server: &MockServer, answer: Value) {
+    Mock::given(method("POST"))
+        .and(path(format!("/Items/{}/PlaybackInfo", hyphenated(&clip()))))
+        .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn a_playable_file_is_streamed_as_it_is_without_the_token_in_its_address() {
+    let server = MockServer::start().await;
+    let client = signed_in(&server).await;
+    Mock::given(method("POST"))
+        .and(path(format!("/Items/{}/PlaybackInfo", hyphenated(&clip()))))
+        .and(body_partial_json(json!({
+            "UserId": hyphenated(&user_id()),
+            "MaxStreamingBitrate": 8_000_000,
+            "DeviceProfile": { "MaxStreamingBitrate": 8_000_000, "DirectPlayProfiles": [{ "Type": "Video" }] },
+        })))
+        .respond_with(recorded("playback_info_direct"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let source = client
+        .playback_source(
+            &ItemId(clip()),
+            MediaKind::Video,
+            &plays_any_video(),
+            Some(8_000_000),
+        )
+        .await
+        .unwrap();
+
+    let recorded = fixture("playback_info_direct");
+    let media_source = &recorded["MediaSources"][0];
+    assert_eq!(source.method, PlayMethod::DirectPlay);
+    assert!(!source.hls);
+    assert_eq!(source.media_source_id, clip());
+    assert_eq!(
+        source.play_session_id.as_deref(),
+        recorded["PlaySessionId"].as_str()
+    );
+    assert_eq!(
+        source.url,
+        format!(
+            "{}/Videos/{}/stream?static=true&mediaSourceId={}&deviceId=device-1&playSessionId={}&tag={}",
+            server.uri(),
+            hyphenated(&clip()),
+            clip(),
+            recorded["PlaySessionId"].as_str().unwrap(),
+            media_source["ETag"].as_str().unwrap(),
+        )
+    );
+    // For players that can send headers; the address itself stays free of the token.
+    assert_eq!(
+        source.headers,
+        [("Authorization".to_owned(), SIGNED_IN.to_owned())]
+    );
+    assert!(
+        !format!("{source:?}").contains("test-token"),
+        "the token must not end up in logs"
+    );
+}
+
+#[tokio::test]
+async fn music_is_streamed_from_the_audio_endpoint() {
+    let server = MockServer::start().await;
+    let client = signed_in(&server).await;
+    playback_info(&server, fixture("playback_info_direct")).await;
+    let source = client
+        .playback_source(&ItemId(clip()), MediaKind::Audio, &plays_any_video(), None)
+        .await
+        .unwrap();
+    assert!(
+        source.url.starts_with(&format!("{}/Audio/", server.uri())),
+        "{}",
+        source.url
+    );
+}
+
+#[tokio::test]
+async fn a_conversion_is_played_from_the_address_the_server_gives() {
+    let server = MockServer::start().await;
+    let client = signed_in(&server).await;
+    playback_info(&server, fixture("playback_info_transcode")).await;
+
+    let source = client
+        .playback_source(&ItemId(clip()), MediaKind::Video, &plays_any_video(), None)
+        .await
+        .unwrap();
+
+    let recorded = fixture("playback_info_transcode");
+    let address = recorded["MediaSources"][0]["TranscodingUrl"]
+        .as_str()
+        .unwrap();
+    assert!(
+        address.starts_with("/videos/") && address.contains("master.m3u8"),
+        "{address}"
+    );
+    assert_eq!(source.method, PlayMethod::Transcode);
+    assert!(source.hls);
+    assert_eq!(source.url, format!("{}{address}", server.uri()));
+    // The server put the token into this address; it must still stay out of logs.
+    assert!(source.url.contains("test-token"));
+    assert!(
+        !format!("{source:?}").contains("test-token"),
+        "the token must not end up in logs"
+    );
+}
+
+#[tokio::test]
+async fn a_refusal_from_the_server_says_why() {
+    for (code, expected) in [
+        ("NoCompatibleStream", Error::NoCompatibleStream),
+        ("NotAllowed", Error::Forbidden),
+        ("RateLimitExceeded", Error::Status(429)),
+        ("ReasonAddedInALaterVersion", Error::NoCompatibleStream),
+    ] {
+        let server = MockServer::start().await;
+        let client = signed_in(&server).await;
+        playback_info(
+            &server,
+            json!({ "MediaSources": [], "PlaySessionId": null, "ErrorCode": code }),
+        )
+        .await;
+        let error = client
+            .playback_source(&ItemId(clip()), MediaKind::Video, &plays_any_video(), None)
+            .await
+            .unwrap_err();
+        assert_eq!(error, expected, "{code}");
+    }
+}
+
+#[tokio::test]
+async fn a_source_that_can_be_neither_streamed_nor_converted_is_not_playable() {
+    let server = MockServer::start().await;
+    let client = signed_in(&server).await;
+    let mut answer = fixture("playback_info_transcode");
+    answer["MediaSources"][0]["TranscodingUrl"] = Value::Null;
+    answer["MediaSources"][0]["SupportsTranscoding"] = json!(false);
+    playback_info(&server, answer).await;
+    let error = client
+        .playback_source(&ItemId(clip()), MediaKind::Video, &plays_any_video(), None)
+        .await
+        .unwrap_err();
+    assert_eq!(error, Error::NoCompatibleStream);
 }
