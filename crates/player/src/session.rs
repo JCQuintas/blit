@@ -180,7 +180,11 @@ impl PlaybackSession {
                 self.changed();
             }
             PlayerEvent::Error(error) => self.events.push(SessionEvent::PlayerError(error)),
-            // While loading, an end of file belongs to the item being replaced.
+            // The item being loaded could not be opened.
+            PlayerEvent::EndOfFile {
+                reason: EndReason::Error,
+            } if self.state.status == Status::Loading => self.go_idle(),
+            // Any other end of file while loading belongs to the item being replaced.
             PlayerEvent::EndOfFile { .. } if self.state.status != Status::Loaded => {}
             PlayerEvent::EndOfFile {
                 reason: EndReason::Eof,

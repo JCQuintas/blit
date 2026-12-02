@@ -9,9 +9,9 @@
 
 use domain::{MediaKind, QueueId, QueueItem};
 use player::{
-    AuthorityCtx, CommandSource, Disposition, Instant, LoadRequest, LocalAuthority,
-    PlaybackAuthority, PlaybackCommand, PlaybackSession, PlayerEvent, RepeatMode, SessionEvent,
-    SourcePurpose, Status,
+    AuthorityCtx, CommandSource, Disposition, EndReason, Instant, LoadRequest, LocalAuthority,
+    PlaybackAuthority, PlaybackCommand, PlaybackSession, PlayerError, PlayerEvent, RepeatMode,
+    SessionEvent, SourcePurpose, Status,
     fake::{Call, FakeHandle, FakePlayer, fake_url, settle},
 };
 use std::{
@@ -469,4 +469,46 @@ fn an_item_handed_over_ahead_of_time_is_taken_back_when_it_stops_being_next() {
     assert_eq!(f.session.state().status, Status::Idle);
     assert_eq!(f.player.loaded(), None);
     assert!(f.calls_since(mark).is_empty());
+}
+
+#[test]
+fn an_item_that_cannot_be_loaded_ends_in_idle_with_the_error_reported() {
+    let (mut f, items) = Fixture::new(1, Box::new(LocalAuthority));
+    f.session.dispatch(
+        PlaybackCommand::SetQueue { items, start: 0 },
+        CommandSource::LocalUi,
+        f.now,
+    );
+    let asked = f.session.take_events();
+    let queue_id = asked
+        .iter()
+        .find_map(|event| match event {
+            SessionEvent::SourceNeeded { queue_id, .. } => Some(*queue_id),
+            _ => None,
+        })
+        .unwrap();
+    f.session.provide_source(
+        queue_id,
+        LoadRequest::new(f.urls[0].clone(), MediaKind::Audio),
+    );
+    assert_eq!(f.session.state().status, Status::Loading);
+
+    // A real player that cannot open the file says so and ends it, with no `Loaded` before.
+    f.player.take_events();
+    let error = PlayerError("unrecognized file format".to_owned());
+    f.session
+        .handle_player_event(PlayerEvent::Error(error.clone()), f.now);
+    f.session.handle_player_event(
+        PlayerEvent::EndOfFile {
+            reason: EndReason::Error,
+        },
+        f.now,
+    );
+
+    assert_eq!(f.session.state().status, Status::Idle);
+    assert!(
+        f.session
+            .take_events()
+            .contains(&SessionEvent::PlayerError(error))
+    );
 }
