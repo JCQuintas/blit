@@ -12,4 +12,15 @@ Jellyfin client on GPUI (desktop + web).
   `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and
   `cargo clippy --target wasm32-unknown-unknown -- -D warnings` for the shared crates.
 - `spikes/` and `spikes/web/`: Step 0 throwaway code, each its own workspace with its own lockfile.
+- `tools/codegen`: regenerates `crates/jellyfin-api` from the checked-in OpenAPI spec
+  (`cargo run --manifest-path tools/codegen/Cargo.toml`). Its own workspace too.
 - Run cargo from inside the repository: `rustup` picks the toolchain from the working directory.
+
+## Run
+
+- libmpv has to be installed (`brew install mpv`; `libmpv-dev` on Debian and Ubuntu).
+- `cargo run -p app -- <file or address>` opens a window and plays it. Video output exists for
+  macOS so far. `--check 5 --shot out.png` plays for five seconds without sound, prints what
+  happened, saves a picture of the window, and exits with 0 only if the picture moved.
+- `BLITFIN_TEST_SERVER=http://127.0.0.1:8096 cargo test -p jellyfin --test live` runs the Jellyfin
+  client against the disposable server from `spikes/fixtures`.

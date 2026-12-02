@@ -66,7 +66,8 @@ a local server. In its final form the suite ran 20 times in a row without a fail
 
 ## Not done, not verified
 
-- Video output: `attach_surface` returns an error.
+- Video output was not part of this step. macOS followed in ADR 0013; elsewhere
+  `attach_surface` returns an error.
 - The tests ran on macOS with mpv 0.42 (client API 2.6) and, in a container, on Ubuntu 24.04 with
   its own libmpv (client API 2.2, which takes the older `loadfile` form): 22 of 22 on both.
   Windows has not linked this crate.

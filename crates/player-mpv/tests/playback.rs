@@ -590,7 +590,7 @@ fn a_subtitle_file_of_its_own_becomes_a_track_without_being_switched_to() {
 }
 
 #[test]
-fn a_surface_cannot_be_attached_yet() {
+fn a_surface_cannot_be_attached_before_there_is_a_view() {
     let mut rig = rig();
     assert!(
         rig.player

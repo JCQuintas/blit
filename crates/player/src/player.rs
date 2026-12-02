@@ -81,7 +81,8 @@ pub struct SubMeta {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum VideoSurface {
-    /// macOS: the player owns an `NSView` that the UI embeds. Nothing is passed in.
+    /// macOS: the picture goes to an `NSView` that the player made beforehand and the UI embeds.
+    /// Nothing is passed in.
     AppKit,
     /// Wayland: the window's `wl_display` and `wl_surface`. The player adds a subsurface below.
     Wayland { display: usize, surface: usize },

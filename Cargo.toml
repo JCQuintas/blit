@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/app",
     "crates/domain",
     "crates/jellyfin",
     "crates/jellyfin-api",

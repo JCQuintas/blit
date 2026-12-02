@@ -318,3 +318,178 @@ impl Drop for Core {
         unsafe { mpv_terminate_destroy(self.0.as_ptr()) };
     }
 }
+
+/// mpv's render API (`mpv/render.h`, `render_gl.h`): mpv draws into an OpenGL framebuffer that
+/// the host owns, instead of opening a window of its own.
+#[cfg(target_os = "macos")]
+pub(crate) mod render {
+    use super::{Core, check, mpv_handle};
+    use std::{
+        ffi::{c_char, c_int, c_void},
+        ptr::{self, NonNull},
+    };
+
+    #[repr(C)]
+    struct mpv_render_context {
+        _private: [u8; 0],
+    }
+
+    #[repr(C)]
+    struct mpv_render_param {
+        kind: c_int,
+        data: *mut c_void,
+    }
+
+    #[repr(C)]
+    struct mpv_opengl_init_params {
+        get_proc_address: Option<GetProcAddress>,
+        get_proc_address_ctx: *mut c_void,
+    }
+
+    #[repr(C)]
+    struct mpv_opengl_fbo {
+        fbo: c_int,
+        w: c_int,
+        h: c_int,
+        internal_format: c_int,
+    }
+
+    const PARAM_END: c_int = 0;
+    const PARAM_API_TYPE: c_int = 1;
+    const PARAM_OPENGL_INIT_PARAMS: c_int = 2;
+    const PARAM_OPENGL_FBO: c_int = 3;
+    const PARAM_FLIP_Y: c_int = 4;
+
+    /// Looks up an OpenGL function by name.
+    pub(crate) type GetProcAddress =
+        unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void;
+    /// Called by mpv, on any of its threads, when there is a new frame to draw.
+    pub(crate) type UpdateCallback = unsafe extern "C" fn(*mut c_void);
+
+    #[link(name = "mpv")]
+    unsafe extern "C" {
+        fn mpv_render_context_create(
+            res: *mut *mut mpv_render_context,
+            mpv: *mut mpv_handle,
+            params: *mut mpv_render_param,
+        ) -> c_int;
+        fn mpv_render_context_set_update_callback(
+            ctx: *mut mpv_render_context,
+            callback: Option<UpdateCallback>,
+            callback_ctx: *mut c_void,
+        );
+        fn mpv_render_context_render(
+            ctx: *mut mpv_render_context,
+            params: *mut mpv_render_param,
+        ) -> c_int;
+        fn mpv_render_context_report_swap(ctx: *mut mpv_render_context);
+        fn mpv_render_context_free(ctx: *mut mpv_render_context);
+    }
+
+    /// A render context for one core. It does not free itself: [`RenderContext::free`] has to be
+    /// called, with the OpenGL context current, before the core goes away.
+    pub(crate) struct RenderContext(NonNull<mpv_render_context>);
+
+    // SAFETY: the render API may be used from any thread, as long as calls that touch OpenGL
+    // happen with the context current, which the `unsafe` methods below demand of their caller.
+    unsafe impl Send for RenderContext {}
+
+    impl RenderContext {
+        /// # Safety
+        /// The OpenGL context mpv is to draw with must be current on this thread, and
+        /// `get_proc_address` must resolve its functions.
+        pub(crate) unsafe fn new_opengl(
+            core: &Core,
+            get_proc_address: GetProcAddress,
+        ) -> Result<Self, String> {
+            let mut init = mpv_opengl_init_params {
+                get_proc_address: Some(get_proc_address),
+                get_proc_address_ctx: ptr::null_mut(),
+            };
+            let mut params = [
+                mpv_render_param {
+                    kind: PARAM_API_TYPE,
+                    data: c"opengl".as_ptr().cast_mut().cast(),
+                },
+                mpv_render_param {
+                    kind: PARAM_OPENGL_INIT_PARAMS,
+                    data: (&raw mut init).cast(),
+                },
+                mpv_render_param {
+                    kind: PARAM_END,
+                    data: ptr::null_mut(),
+                },
+            ];
+            let mut context = ptr::null_mut();
+            // SAFETY: valid core handle; `params` is terminated and its pointers outlive the
+            // call; the caller vouches for the OpenGL context.
+            let code = unsafe {
+                mpv_render_context_create(&raw mut context, core.0.as_ptr(), params.as_mut_ptr())
+            };
+            check("render context", code)?;
+            NonNull::new(context)
+                .map(Self)
+                .ok_or_else(|| "mpv: no render context".to_owned())
+        }
+
+        /// `callback` must only wake something up: it may not call back into mpv.
+        ///
+        /// # Safety
+        /// `context` must stay valid for as long as the callback is set.
+        pub(crate) unsafe fn set_update_callback(
+            &self,
+            callback: Option<UpdateCallback>,
+            context: *mut c_void,
+        ) {
+            // SAFETY: valid render context; the caller vouches for `context`.
+            unsafe { mpv_render_context_set_update_callback(self.0.as_ptr(), callback, context) };
+        }
+
+        /// Draws the current frame into `framebuffer`, upside down as OpenGL has it. Blocks
+        /// until the frame is due.
+        ///
+        /// # Safety
+        /// The OpenGL context given at creation must be current, and `framebuffer` must be a
+        /// framebuffer of at least `width` by `height` pixels in it.
+        pub(crate) unsafe fn render(&self, framebuffer: c_int, width: c_int, height: c_int) {
+            let mut target = mpv_opengl_fbo {
+                fbo: framebuffer,
+                w: width,
+                h: height,
+                internal_format: 0,
+            };
+            let mut flip_y: c_int = 1;
+            let mut params = [
+                mpv_render_param {
+                    kind: PARAM_OPENGL_FBO,
+                    data: (&raw mut target).cast(),
+                },
+                mpv_render_param {
+                    kind: PARAM_FLIP_Y,
+                    data: (&raw mut flip_y).cast(),
+                },
+                mpv_render_param {
+                    kind: PARAM_END,
+                    data: ptr::null_mut(),
+                },
+            ];
+            // SAFETY: valid render context; `params` is terminated and its pointers outlive the
+            // call; the caller vouches for the OpenGL state. A failed draw leaves the old
+            // picture, which is all that could be done about it here.
+            unsafe { mpv_render_context_render(self.0.as_ptr(), params.as_mut_ptr()) };
+        }
+
+        /// Tells mpv the frame just drawn is on screen, for its timing.
+        pub(crate) fn report_swap(&self) {
+            // SAFETY: valid render context; touches no OpenGL state.
+            unsafe { mpv_render_context_report_swap(self.0.as_ptr()) };
+        }
+
+        /// # Safety
+        /// The OpenGL context given at creation must be current.
+        pub(crate) unsafe fn free(self) {
+            // SAFETY: valid render context, consumed here; the caller vouches for OpenGL.
+            unsafe { mpv_render_context_free(self.0.as_ptr()) };
+        }
+    }
+}

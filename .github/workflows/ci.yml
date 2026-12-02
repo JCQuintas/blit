@@ -36,11 +36,11 @@ jobs:
       - if: runner.os != 'Windows'
         run: cargo test
       # No libmpv on the Windows runner yet (Windows comes later, docs/decisions/0005), so the
-      # crate that links it is left out there.
+      # crates that link it are left out there.
       - if: runner.os == 'Windows'
-        run: cargo clippy --workspace --exclude player-mpv --all-targets -- -D warnings
+        run: cargo clippy --workspace --exclude player-mpv --exclude app --all-targets -- -D warnings
       - if: runner.os == 'Windows'
-        run: cargo test --workspace --exclude player-mpv
+        run: cargo test --workspace --exclude player-mpv --exclude app
 
   # Shared crates must stay wasm-safe (PLAN.md D5).
   wasm:

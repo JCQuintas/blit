@@ -1,15 +1,20 @@
 //! libmpv behind the [`Player`] trait. No mpv type leaves this crate (plan D2).
 //!
-//! This is the core: loading, transport, tracks and events. It plays with no picture until a
-//! video surface is attached, and attaching one is not built yet.
+//! Loading, transport, tracks and events work everywhere. A picture needs a video output, which
+//! exists for macOS so far ([`MpvPlayer::create_video_view`]); without one the player plays
+//! sound only.
 
 // Native only. On wasm the crate is empty, so workspace-wide commands still work there.
 #![cfg(not(target_arch = "wasm32"))]
 
 mod ffi;
+#[cfg(target_os = "macos")]
+mod macos;
 
 use domain::MediaKind;
 use ffi::{Core, Event, Value, Watch};
+#[cfg(target_os = "macos")]
+pub use macos::VideoView;
 use player::{
     EndReason, Instant, LoadRequest, Player, PlayerError, PlayerEvent, PlayerSnapshot, Result,
     SeekTarget, SubMeta, Track, TrackId, TrackKind, VideoParams, VideoSurface,
@@ -54,6 +59,9 @@ pub struct MpvPlayer {
     events: Option<JoinHandle<()>>,
     /// `loadfile` gained an argument before its options in mpv 0.38 (client API 2.3).
     loadfile_takes_index: bool,
+    /// The drawing side of the video view, once there is one.
+    #[cfg(target_os = "macos")]
+    output: Option<macos::Output>,
 }
 
 impl MpvPlayer {
@@ -83,6 +91,8 @@ impl MpvPlayer {
             ("ytdl", "no"),
             // Open the appended item ahead of time, so the change to it has no gap.
             ("prefetch-playlist", "yes"),
+            // Decode on the GPU where mpv knows that to be reliable.
+            ("hwdec", "auto-safe"),
         ];
         options.extend_from_slice(extra);
         let core = Arc::new(Core::new(&options).map_err(PlayerError)?);
@@ -121,7 +131,24 @@ impl MpvPlayer {
             shared,
             events: Some(events),
             loadfile_takes_index: ffi::client_api_version() >= (2, 3),
+            #[cfg(target_os = "macos")]
+            output: None,
         })
+    }
+
+    /// Creates the view the picture is drawn into and turns video output on. Call it once, on
+    /// the main thread, and embed the view in a window; then
+    /// `attach_surface(VideoSurface::AppKit)` succeeds.
+    #[cfg(target_os = "macos")]
+    pub fn create_video_view(&mut self) -> Result<VideoView> {
+        if self.output.is_some() {
+            return Err(PlayerError("mpv: the video view exists already".to_owned()));
+        }
+        self.core.set("vo", "libmpv").map_err(PlayerError)?;
+        let (view, output) =
+            macos::create(&self.core).map_err(|message| PlayerError(format!("mpv: {message}")))?;
+        self.output = Some(output);
+        Ok(view)
     }
 
     fn loadfile(&self, request: &LoadRequest, how: &str) -> Result<()> {
@@ -262,11 +289,24 @@ impl Player for MpvPlayer {
         );
     }
 
-    fn attach_surface(&mut self, _: VideoSurface) -> Result<()> {
-        Err(PlayerError("mpv: video output is not built yet".to_owned()))
+    fn attach_surface(&mut self, surface: VideoSurface) -> Result<()> {
+        match surface {
+            // The view is made by `create_video_view`, because that has to hand it to the UI.
+            #[cfg(target_os = "macos")]
+            VideoSurface::AppKit if self.output.is_some() => Ok(()),
+            _ => Err(PlayerError(format!(
+                "mpv: no video output for {surface:?} here"
+            ))),
+        }
     }
 
-    fn detach_surface(&mut self) {}
+    fn detach_surface(&mut self) {
+        #[cfg(target_os = "macos")]
+        if let Some(mut output) = self.output.take() {
+            output.shut_down();
+            self.set("vo", "null");
+        }
+    }
 
     fn stop(&mut self) {
         self.report(self.core.command(&["stop"]));
@@ -279,6 +319,8 @@ impl Player for MpvPlayer {
 
 impl Drop for MpvPlayer {
     fn drop(&mut self) {
+        // The drawing has to stop before mpv does.
+        self.detach_surface();
         self.shared.shutting_down.store(true, Ordering::Release);
         self.core.wakeup();
         if let Some(events) = self.events.take() {
