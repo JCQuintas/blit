@@ -1,16 +1,18 @@
 # 0007: Product decisions (plan §11 questions)
 
-Status: mixed, see each item (2026-11-29). Records the user's answers to the plan's open questions
-and the working assumptions for the ones still open.
+Status: mixed, see each item (2026-11-29, updated 2026-12-02). Records the user's answers to the
+plan's open questions and the working assumptions for the ones still open.
 
 ## Decided
 
 - **Name: Blitfin** (Q4). Bundle identifiers are not chosen yet.
-- **Licensing: GPL is acceptable** (Q1), so the app uses stock libmpv builds, which are GPL, and
-  needs no custom LGPL libmpv per platform. The exact identifier is not chosen. GPUI is
-  Apache-2.0, which combines with GPL version 3 but not with GPL version 2 alone, so
-  `GPL-3.0-or-later` is the natural choice. No LICENSE file is added until the user confirms it.
+- **Licence: `GPL-3.0-or-later`** (Q1, confirmed 2026-12-02). The app uses stock libmpv builds,
+  which are GPL, and needs no custom LGPL libmpv per platform. GPUI is Apache-2.0, which combines
+  with GPL version 3 but not with GPL version 2 alone. `LICENSE` holds the text.
+- **Minimum Jellyfin server: 12.4** (Q2, confirmed 2026-12-02). Its OpenAPI spec is the one to
+  check in. That spec documents no HLS routes; playback URLs come from `PlaybackInfo`.
 - **Primary development OS: macOS** (Q3), with Linux machines available for testing.
+- **Windows is tested later.** Step 2 proceeds with ADR 0005 still a proposal.
 
 ## Working assumptions, open to change
 
@@ -25,9 +27,6 @@ and the working assumptions for the ones still open.
   allows any origin, so a static bundle works behind the user's reverse proxy or on another origin
   with no server change. A server plugin that serves the bundle can come later without design
   changes.
-- **Minimum server version: 12.4.0** (Q2, not answered). It is the version the spike ran against
-  and the spec that would be checked in. Supporting 10.x needs a second look at the API: 12.4's
-  spec documents no HLS routes.
 
 ## Repository structure
 
