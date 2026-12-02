@@ -4,6 +4,7 @@ members = [
     "crates/domain",
     "crates/jellyfin",
     "crates/jellyfin-api",
+    "crates/platform",
     "crates/player",
     "crates/player-mpv",
 ]
