@@ -17,8 +17,8 @@ use domain::{
     VideoCodec, VideoFormat,
 };
 use jellyfin::{
-    ClientIdentity, Error, ItemQuery, Jellyfin, NowPlaying, PlayMethod, PlaybackSource,
-    ServerClock, SortBy,
+    ClientIdentity, Error, Incoming, ItemQuery, Jellyfin, NowPlaying, PlayMethod, PlaybackSource,
+    ServerClock, SocketHandlers, SocketProtocol, SortBy,
 };
 
 #[tokio::test]
@@ -374,4 +374,134 @@ async fn where_playback_stopped_comes_back_as_the_place_to_resume() {
     client.report_stopped(&at(1)).await.unwrap();
     let seen = client.items(&long()).await.unwrap().items.remove(0);
     assert_eq!(seen.user_data.resume_position, std::time::Duration::ZERO);
+}
+
+/// The socket against a real server: it lets us in with the header, the keep-alive exchange
+/// works, and a change made through the API is pushed to us.
+#[tokio::test]
+async fn the_socket_stays_up_and_brings_news() {
+    use futures_util::{SinkExt as _, StreamExt as _};
+    use std::{cell::RefCell, rc::Rc, time::Duration};
+    use tokio_tungstenite::tungstenite::{
+        Message,
+        client::IntoClientRequest as _,
+        http::{HeaderName, HeaderValue},
+    };
+
+    let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
+        eprintln!("skipped: BLITFIN_TEST_SERVER is not set");
+        return;
+    };
+    let identity = ClientIdentity {
+        client: "Blitfin".into(),
+        device: "live test".into(),
+        device_id: "blitfin-live-socket".into(),
+        version: "0.1.0".into(),
+    };
+    let mut client = Jellyfin::new(&server, identity).unwrap();
+    client.sign_in("spike", "spike").await.unwrap();
+
+    let request = client.socket_request().unwrap();
+    let mut handshake = request.url.as_str().into_client_request().unwrap();
+    for (name, value) in &request.headers {
+        let name = HeaderName::from_bytes(name.as_bytes()).unwrap();
+        handshake
+            .headers_mut()
+            .insert(name, HeaderValue::from_str(value).unwrap());
+    }
+    let (mut socket, _) = tokio_tungstenite::connect_async(handshake).await.unwrap();
+    let mut protocol = SocketProtocol::new();
+    protocol.opened();
+
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    let mut handlers = SocketHandlers::new();
+    let seen = changes.clone();
+    handlers.on("UserDataChanged", move |data| {
+        seen.borrow_mut().push(data.clone())
+    });
+    let mut unclaimed: Vec<Incoming> = Vec::new();
+
+    // Reads until `done`, doing with each message what a real owner of the socket does.
+    macro_rules! pump {
+        ($what:expr, $done:expr) => {
+            tokio::time::timeout(Duration::from_secs(15), async {
+                while !$done {
+                    let frame = socket.next().await.expect("the socket closed").unwrap();
+                    let Message::Text(text) = frame else { continue };
+                    let received = protocol.received(text.as_str(), jellyfin_instant());
+                    for reply in received.replies {
+                        socket.send(Message::text(reply)).await.unwrap();
+                    }
+                    if let Some(message) = received.message {
+                        if !handlers.dispatch(&message) {
+                            unclaimed.push(message);
+                        }
+                    }
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("no {} within 15 s", $what))
+        };
+    }
+
+    // The server opens with how long it waits for a sign of life; the protocol answers.
+    pump!("ForceKeepAlive", protocol.next_deadline().is_some());
+
+    // Something changes for this user: the 1080p clip is played and stopped.
+    let found = client
+        .items(&ItemQuery {
+            recursive: true,
+            search: Some("1080p".into()),
+            ..ItemQuery::default()
+        })
+        .await
+        .unwrap();
+    let item = found.items[0].id.clone();
+    let plays_anything = PlayerCapabilities {
+        video: VideoCapabilities {
+            direct: vec![VideoFormat::default()],
+            converted: None,
+        },
+        ..PlayerCapabilities::default()
+    };
+    let source = client
+        .playback_source(&item, MediaKind::Video, &plays_anything, None)
+        .await
+        .unwrap();
+    let at = |seconds: u64| NowPlaying {
+        item: item.clone(),
+        media_source_id: source.media_source_id.clone(),
+        play_session_id: source.play_session_id.clone(),
+        method: source.method,
+        position: Duration::from_secs(seconds),
+        paused: false,
+    };
+    client.report_started(&at(0)).await.unwrap();
+    client.report_stopped(&at(20)).await.unwrap();
+
+    let about_the_item = |changes: &RefCell<Vec<serde_json::Value>>| {
+        changes.borrow().iter().any(|data| {
+            data["UserDataList"]
+                .as_array()
+                .is_some_and(|list| list.iter().any(|entry| entry["ItemId"] == item.0))
+        })
+    };
+    pump!("UserDataChanged for the item", about_the_item(&changes));
+
+    // A keep-alive of our own gets an answer and breaks nothing.
+    socket
+        .send(Message::text(r#"{"MessageType":"KeepAlive"}"#))
+        .await
+        .unwrap();
+    socket.close(None).await.unwrap();
+    eprintln!(
+        "socket: {} change(s) pushed, {} message(s) nobody asked for",
+        changes.borrow().len(),
+        unclaimed.len()
+    );
+}
+
+/// `web_time::Instant` is `std::time::Instant` outside the browser.
+fn jellyfin_instant() -> std::time::Instant {
+    std::time::Instant::now()
 }

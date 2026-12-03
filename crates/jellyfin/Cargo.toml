@@ -13,6 +13,7 @@ chrono = { version = "0.4", default-features = false }
 domain.workspace = true
 jellyfin-api = { path = "../jellyfin-api" }
 reqwest = { version = "0.13", default-features = false }
+serde_json = "1"
 url.workspace = true
 uuid.workspace = true
 web-time.workspace = true
@@ -22,6 +23,8 @@ web-time.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
-serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+# Only the live test opens a socket; the crate itself does no I/O for it.
+tokio-tungstenite = "0.30"
 wiremock = "0.6"
