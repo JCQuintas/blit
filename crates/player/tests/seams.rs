@@ -512,3 +512,31 @@ fn an_item_that_cannot_be_loaded_ends_in_idle_with_the_error_reported() {
             .contains(&SessionEvent::PlayerError(error))
     );
 }
+
+#[test]
+fn an_item_that_starts_in_the_middle_is_there_from_the_first_moment() {
+    let (mut f, items) = Fixture::new(1, Box::new(LocalAuthority));
+    f.session.dispatch(
+        PlaybackCommand::SetQueue { items, start: 0 },
+        CommandSource::LocalUi,
+        f.now,
+    );
+    let asked = f.session.take_events();
+    let queue_id = asked
+        .iter()
+        .find_map(|event| match event {
+            SessionEvent::SourceNeeded { queue_id, .. } => Some(*queue_id),
+            _ => None,
+        })
+        .unwrap();
+    let mut request = LoadRequest::new(f.urls[0].clone(), MediaKind::Audio);
+    request.start = Duration::from_secs(90);
+    f.session.provide_source(queue_id, request);
+
+    // The player has said nothing yet. Whatever is told to a server now must not be "at the
+    // beginning": that would throw away the place the user had got to.
+    assert_eq!(f.session.state().position, Duration::from_secs(90));
+    f.settle();
+    assert_eq!(f.session.state().status, Status::Loaded);
+    assert_eq!(f.session.state().position, Duration::from_secs(90));
+}

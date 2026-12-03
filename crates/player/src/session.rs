@@ -201,9 +201,15 @@ impl PlaybackSession {
     pub fn provide_source(&mut self, queue_id: QueueId, request: LoadRequest) {
         if self.awaiting_source == Some(queue_id) {
             self.awaiting_source = None;
-            if let Err(error) = self.player.load(request) {
-                self.events.push(SessionEvent::PlayerError(error));
-                self.go_idle();
+            let start = request.start;
+            match self.player.load(request) {
+                // Known before the player reports anything, so nothing read in between says
+                // "at the beginning" for an item that starts in the middle.
+                Ok(()) => self.state.position = start,
+                Err(error) => {
+                    self.events.push(SessionEvent::PlayerError(error));
+                    self.go_idle();
+                }
             }
         } else if self.prefetching == Some(queue_id) {
             self.prefetching = None;

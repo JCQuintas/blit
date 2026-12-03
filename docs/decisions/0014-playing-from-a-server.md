@@ -41,17 +41,22 @@ Against the disposable 12.4.0 server, on macOS, with the scripted check:
   which it was, and exit code 1.
 - The whole workspace, this app included, also builds, lints and passes its tests on Ubuntu 24.04
   in a container (no window was opened there).
+- Playback starts where the user left off. The app starts an item at the position the server
+  gives for it, and the session knows that position before the player reports anything, so no
+  early report says "at the beginning". With a six-minute clip (the server keeps a place only for
+  items of 300 seconds or more, stopped between 5 % and 90 %): played 26 s and quit at 24.92 s,
+  the server then gave 24.92 s, and the next run began there. The same held for a converted
+  stream, where the picture's own timecode matched the position.
 - Reports arrive: asked through `GET /Sessions` while the app played, the server named the item,
   a position that kept up, and the play method; after the app quit it showed nothing playing.
   The three calls are also checked one by one in `crates/jellyfin/tests/live.rs`.
 
 ## Not done
 
-- One device id for every installation, and no stored token: both need the settings store.
-- Starting where the user left off. The test server keeps a position only for items of at least
-  300 seconds, stopped between 5 % and 90 % (`MinResumeDurationSeconds`, `MinResumePct`,
-  `MaxResumePct` in its configuration), and the test clips are 30 and 60 seconds long, so this
-  could not be checked yet.
+- One device id for every installation, and no stored token: both need the settings store. The
+  shared id is not harmless: a second sign-in from the same device id makes the 12.4.0 server
+  drop that device's earlier token (tried: the first token then answers 401), so two running
+  copies sign each other out.
 - No report on a seek (the next periodic one covers it within ten seconds), none while paused,
   and no keep-alive for a paused conversion.
 - Whether the end report makes the server stop a running conversion was not observed.

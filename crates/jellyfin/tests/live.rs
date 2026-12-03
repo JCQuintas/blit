@@ -2,9 +2,12 @@
 //! header and query formats this client sends.
 //!
 //! Skipped unless `BLITFIN_TEST_SERVER` names the disposable server from `spikes/fixtures`
-//! (user "spike", password "spike", two synthetic movies):
+//! (user "spike", password "spike", three synthetic movies):
 //!
 //!   BLITFIN_TEST_SERVER=http://127.0.0.1:8096 cargo test -p jellyfin --test live
+//!
+//! Every test signs in as a device of its own. The tests run side by side, and a second sign-in
+//! from the same device id makes the server drop that device's earlier token (seen on 12.4.0).
 
 // Everything in this file is test code; clippy.toml only exempts `#[test]` functions themselves.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -67,8 +70,8 @@ async fn sign_in_and_browse() {
         })
         .await
         .unwrap();
-    assert_eq!((page.total, page.items.len()), (2, 1));
-    assert_eq!(page.items[0].name, "Spike 1080p H264 (2026)");
+    assert_eq!((page.total, page.items.len()), (3, 1));
+    assert_eq!(page.items[0].name, "Spike Long 480p (2026)");
     assert_eq!(page.items[0].kind, ItemKind::Movie);
 
     let found = client
@@ -120,7 +123,7 @@ async fn playback_negotiation() {
     let identity = ClientIdentity {
         client: "Blitfin".into(),
         device: "live test".into(),
-        device_id: "blitfin-live-test".into(),
+        device_id: "blitfin-live-negotiation".into(),
         version: "0.1.0".into(),
     };
     let mut client = Jellyfin::new(&server, identity).unwrap();
@@ -311,4 +314,64 @@ async fn reports_show_in_what_the_server_says_is_playing() {
             .is_none_or(serde_json::Value::is_null),
         "{view}"
     );
+}
+
+/// The whole loop behind "continue watching": what is reported when playback stops is what the
+/// server hands back as the place to resume. Needs the six-minute clip: the server keeps a place
+/// only for items of five minutes or more, stopped between 5 % and 90 % of the way through.
+#[tokio::test]
+async fn where_playback_stopped_comes_back_as_the_place_to_resume() {
+    let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
+        eprintln!("skipped: BLITFIN_TEST_SERVER is not set");
+        return;
+    };
+    let identity = ClientIdentity {
+        client: "Blitfin".into(),
+        device: "live test".into(),
+        device_id: "blitfin-live-resume".into(),
+        version: "0.1.0".into(),
+    };
+    let mut client = Jellyfin::new(&server, identity).unwrap();
+    client.sign_in("spike", "spike").await.unwrap();
+    let long = || ItemQuery {
+        recursive: true,
+        search: Some("Long".into()),
+        ..ItemQuery::default()
+    };
+    let item = client.items(&long()).await.unwrap().items[0].id.clone();
+    let plays_anything = PlayerCapabilities {
+        video: VideoCapabilities {
+            direct: vec![VideoFormat::default()],
+            converted: None,
+        },
+        ..PlayerCapabilities::default()
+    };
+    let source = client
+        .playback_source(&item, MediaKind::Video, &plays_anything, None)
+        .await
+        .unwrap();
+    let at = |seconds: u64| NowPlaying {
+        item: item.clone(),
+        media_source_id: source.media_source_id.clone(),
+        play_session_id: source.play_session_id.clone(),
+        method: source.method,
+        position: std::time::Duration::from_secs(seconds),
+        paused: false,
+    };
+
+    client.report_started(&at(0)).await.unwrap();
+    client.report_stopped(&at(120)).await.unwrap();
+    let seen = client.items(&long()).await.unwrap().items.remove(0);
+    assert_eq!(
+        seen.user_data.resume_position,
+        std::time::Duration::from_secs(120)
+    );
+    assert!(!seen.user_data.played);
+
+    // Stopped within the first 5 %: not worth resuming, the server forgets the place. This also
+    // leaves the clip as it was found.
+    client.report_started(&at(0)).await.unwrap();
+    client.report_stopped(&at(1)).await.unwrap();
+    let seen = client.items(&long()).await.unwrap().items.remove(0);
+    assert_eq!(seen.user_data.resume_position, std::time::Duration::ZERO);
 }

@@ -182,10 +182,17 @@ async fn items_sends_the_query_and_maps_the_answer() {
         .unwrap();
 
     let recorded = fixture("items_movies");
-    assert_eq!((page.start, page.total, page.items.len()), (0, 2, 2));
+    assert_eq!((page.start, page.total, page.items.len()), (0, 3, 3));
     let names: Vec<&str> = page.items.iter().map(|item| item.name.as_str()).collect();
     // The server's name sort is numeric-aware: 4 comes before 1080.
-    assert_eq!(names, ["Spike 4K HDR10 (2026)", "Spike 1080p H264 (2026)"]);
+    assert_eq!(
+        names,
+        [
+            "Spike 4K HDR10 (2026)",
+            "Spike 1080p H264 (2026)",
+            "Spike Long 480p (2026)"
+        ]
+    );
     let first = &page.items[0];
     assert_eq!(first.id.0, recorded["Items"][0]["Id"]);
     assert_eq!(first.kind, ItemKind::Movie);
@@ -195,6 +202,11 @@ async fn items_sends_the_query_and_maps_the_answer() {
     assert_eq!(first.runtime, Some(Duration::from_nanos(ticks(0) * 100)));
     assert_eq!(first.runtime.unwrap().as_secs(), 30);
     assert_eq!(page.items[1].runtime.unwrap().as_secs(), 60);
+    // The long clip was left half-watched when the answer was recorded.
+    let long = &page.items[2];
+    assert_eq!(long.runtime, Some(Duration::from_secs(360)));
+    assert_eq!(long.user_data.resume_position, Duration::from_secs(90));
+    assert!(!long.user_data.played);
     assert_eq!(first.user_data, UserData::default());
     assert_eq!(first.series_name, None);
 }
@@ -357,7 +369,7 @@ async fn additions_from_a_newer_server_do_not_break_a_listing() {
         .await
         .unwrap();
 
-    assert_eq!(page.items.len(), 2);
+    assert_eq!(page.items.len(), 3);
     assert_eq!(page.items[0].kind, ItemKind::Movie);
     assert_eq!(page.items[1].kind, ItemKind::Other);
 }

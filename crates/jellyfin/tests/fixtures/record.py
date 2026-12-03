@@ -3,7 +3,7 @@
 
 usage: record.py [base_url]     default: http://127.0.0.1:8096
 
-Expects the throwaway server from spikes/fixtures (user "spike", password "spike", two synthetic
+Expects the throwaway server from spikes/fixtures (user "spike", password "spike", three synthetic
 movies). The access token is replaced with "test-token" everywhere before anything is written.
 Every endpoint and field used here is in spec/jellyfin-12.4.0.json.
 """
@@ -28,7 +28,8 @@ def call(method, path, body=None, query=None):
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(url, data=data, method=method, headers=headers)
     with urllib.request.urlopen(request, timeout=60) as response:
-        return json.load(response)
+        raw = response.read()
+    return json.loads(raw) if raw else None
 
 
 def save(name, value):
@@ -45,6 +46,12 @@ token, user_id = auth["AccessToken"], auth["User"]["Id"]
 save("authenticate_by_name", auth)
 save("users_me", call("GET", "/Users/Me"))
 save("user_views", call("GET", "/UserViews", query={"userId": user_id}))
+# Leave a place to resume from in the long clip, 90 s in, so the recording shows what the server
+# sends for a half-watched item. (It only keeps one for items of five minutes or more.)
+long_clip = call("GET", "/Items", query={"userId": user_id, "recursive": "true", "searchTerm": "Long"})["Items"][0]
+for report, ticks in (("/Sessions/Playing", 0), ("/Sessions/Playing/Stopped", 90 * 10_000_000)):
+    call("POST", report, {"ItemId": long_clip["Id"], "MediaSourceId": long_clip["Id"], "PositionTicks": ticks})
+
 movies = call("GET", "/Items", query={
     "userId": user_id, "recursive": "true", "includeItemTypes": ["Movie"], "sortBy": ["SortName"],
     "sortOrder": ["Ascending"], "fields": ["Overview"], "startIndex": 0, "limit": 50,

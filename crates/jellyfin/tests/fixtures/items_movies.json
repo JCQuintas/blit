@@ -37,9 +37,10 @@
    "Type": "Movie",
    "UserData": {
     "PlaybackPositionTicks": 0,
-    "PlayCount": 0,
+    "PlayCount": 2,
     "IsFavorite": false,
-    "Played": false,
+    "LastPlayedDate": "2026-12-03T22:07:31.4497622Z",
+    "Played": true,
     "Key": "032b236d-66b1-2a4e-62af-13fd263d9418",
     "ItemId": "032b236d66b12a4e62af13fd263d9418"
    },
@@ -49,8 +50,35 @@
    "ImageBlurHashes": {},
    "LocationType": "FileSystem",
    "MediaType": "Video"
+  },
+  {
+   "Name": "Spike Long 480p (2026)",
+   "ServerId": "bd9c0d97a0454183a10837b4de223618",
+   "Id": "49d212159c0daa68cf452534eaf42e4a",
+   "Container": "mov,mp4,m4a,3gp,3g2,mj2",
+   "ChannelId": null,
+   "RunTimeTicks": 3600000000,
+   "ProductionYear": 2026,
+   "IsFolder": false,
+   "Type": "Movie",
+   "UserData": {
+    "PlayedPercentage": 25,
+    "PlaybackPositionTicks": 900000000,
+    "PlayCount": 5,
+    "IsFavorite": false,
+    "LastPlayedDate": "2026-12-03T22:30:16.308345Z",
+    "Played": false,
+    "Key": "49d21215-9c0d-aa68-cf45-2534eaf42e4a",
+    "ItemId": "49d212159c0daa68cf452534eaf42e4a"
+   },
+   "VideoType": "VideoFile",
+   "ImageTags": {},
+   "BackdropImageTags": [],
+   "ImageBlurHashes": {},
+   "LocationType": "FileSystem",
+   "MediaType": "Video"
   }
  ],
- "TotalRecordCount": 2,
+ "TotalRecordCount": 3,
  "StartIndex": 0
 }

@@ -54,6 +54,8 @@ if not info["StartupWizardCompleted"]:
 
 auth = call("POST", "/Users/AuthenticateByName", {"Username": USER, "Pw": PW})
 token, user_id = auth["AccessToken"], auth["User"]["Id"]
+# Picks up media added after the first run (POST /Library/Refresh in the spec).
+call("POST", "/Library/Refresh", token=token)
 
 items = []
 for _ in range(60):  # library scan is async
@@ -61,7 +63,7 @@ for _ in range(60):  # library scan is async
                query={"userId": user_id, "recursive": "true", "includeItemTypes": "Movie",
                       "fields": "MediaSources"})
     items = res["Items"]
-    if len(items) >= 2:
+    if len(items) >= 3:  # the three clips of make-media.sh
         break
     time.sleep(2)
 

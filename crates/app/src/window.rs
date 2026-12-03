@@ -43,6 +43,8 @@ struct PlayerWindow {
     reports: ReportSchedule,
     /// What to tell it for each item it was asked about.
     negotiated: HashMap<QueueId, NowPlaying>,
+    /// Where the server says the user left off in each item, to start from there.
+    left_off: HashMap<ItemId, Duration>,
     problem: Option<String>,
     /// The view mpv draws into, and GPUI's handle for it. Declared after `session` so the
     /// player, which stops the drawing, goes first.
@@ -60,6 +62,7 @@ impl PlayerWindow {
             method: None,
             reports: ReportSchedule::new(),
             negotiated: HashMap::new(),
+            left_off: HashMap::new(),
             problem: None,
             #[cfg(target_os = "macos")]
             video: None,
@@ -175,6 +178,8 @@ impl PlayerWindow {
                                 *client = Some(signed_in);
                             }
                             this.title.clone_from(&item.name);
+                            this.left_off
+                                .insert(item.id.clone(), item.user_data.resume_position);
                             this.play(QueueItem::new(item.id, MediaKind::Video, item.name), cx);
                         }
                         Err(problem) => {
@@ -298,11 +303,13 @@ impl PlayerWindow {
                 client: Some(client),
                 max_bitrate,
             }) => {
+                let start = self.left_off.get(&item).copied().unwrap_or_default();
                 let negotiating = network.run(server::negotiate(
                     client.clone(),
                     item,
                     self.capabilities.clone(),
                     *max_bitrate,
+                    start,
                 ));
                 cx.spawn(async move |this, cx| {
                     let negotiated = negotiating.await;

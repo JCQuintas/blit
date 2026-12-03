@@ -1,11 +1,13 @@
 # 0007: Product decisions (plan §11 questions)
 
-Status: mixed, see each item (2026-11-29, updated 2026-12-02). Records the user's answers to the
+Status: mixed, see each item (2026-11-29, updated 2026-12-03). Records the user's answers to the
 plan's open questions and the working assumptions for the ones still open.
 
 ## Decided
 
-- **Name: Blitfin** (Q4). Bundle identifiers are not chosen yet.
+- **Names: Blit and Blitfin** (Q4, settled 2026-12-03). Blit is the player: it plays a file or an
+  address and knows nothing about any server. Blitfin is the Jellyfin client built on it, the one
+  that syncs with a server. Bundle identifiers wait until a domain is chosen.
 - **Licence: `GPL-3.0-or-later`** (Q1, confirmed 2026-12-02). The app uses stock libmpv builds,
   which are GPL, and needs no custom LGPL libmpv per platform. GPUI is Apache-2.0, which combines
   with GPL version 3 but not with GPL version 2 alone. `LICENSE` holds the text.
@@ -41,6 +43,9 @@ Jellyfin.** The plan already draws that line: `player` depends only on `domain`,
 - A second, small binary in the workspace that plays a file or URL with the same crates gives the
   separation its test: if it needs anything from `jellyfin`, the boundary leaked. The spike's
   `video` binary is the start of it, and the benchmark gate (§6.7) needs one anyway.
+  That binary now has a name, **Blit**. It does not exist as a program of its own yet: the one
+  program, `blitfin`, also plays a plain file or address. `blit` splits off when the window code
+  moves out of `app` into the `ui` crate, so that it can be built without the `jellyfin` crate.
 - To keep the split honest, `domain` types the player uses (`QueueItem`, ids) must stay opaque to
   it: an id is a value to hand back, never something the player interprets.
 - Extraction into its own repository stays cheap later, once the API has stopped moving or someone

@@ -89,8 +89,10 @@ fn identity() -> ClientIdentity {
     ClientIdentity {
         client: "Blitfin".to_owned(),
         device: "Blitfin".to_owned(),
-        // ponytail: one id for every installation. Generate one per installation and keep it
-        // with the settings once the app has a place for settings.
+        // ponytail: one id for every installation. Signing in again from the same device id
+        // makes the server drop that device's earlier token, so two running copies sign each
+        // other out. Generate one per installation and keep it with the settings once the app
+        // has a place for settings.
         device_id: "blitfin-development".to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
     }
@@ -132,6 +134,7 @@ pub async fn negotiate(
     item: ItemId,
     capabilities: PlayerCapabilities,
     max_bitrate: Option<u32>,
+    start: Duration,
 ) -> Result<(LoadRequest, NowPlaying), String> {
     let source = client
         .playback_source(&item, MediaKind::Video, &capabilities, max_bitrate)
@@ -143,6 +146,7 @@ pub async fn negotiate(
         .map_err(|error| format!("address from the server: {error}"))?;
     let mut request = LoadRequest::new(url, MediaKind::Video);
     request.headers = source.headers;
+    request.start = start;
     let playing = NowPlaying {
         item,
         media_source_id: source.media_source_id,

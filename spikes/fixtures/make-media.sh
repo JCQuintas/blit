@@ -6,7 +6,8 @@ cd "$(dirname "$0")"
 M=media/Movies
 hdr="$M/Spike 4K HDR10 (2026)/Spike 4K HDR10 (2026).mkv"
 sdr="$M/Spike 1080p H264 (2026)/Spike 1080p H264 (2026).mp4"
-mkdir -p "$(dirname "$hdr")" "$(dirname "$sdr")"
+long="$M/Spike Long 480p (2026)/Spike Long 480p (2026).mp4"
+mkdir -p "$(dirname "$hdr")" "$(dirname "$sdr")" "$(dirname "$long")"
 
 # 4K HDR10: testsrc2 dimmed to ~600 nit peak, tagged BT.2020 / PQ with HDR10 static metadata.
 [ -f "$hdr" ] || ffmpeg -hide_banner -loglevel error -y \
@@ -25,4 +26,12 @@ mkdir -p "$(dirname "$hdr")" "$(dirname "$sdr")"
   -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p -g 60 \
   -c:a aac -b:a 128k -movflags +faststart "$sdr"
 
-ls -lh "$hdr" "$sdr"
+# Six minutes at 480p. Jellyfin keeps a resume position only for items of five minutes or more
+# (MinResumeDurationSeconds), so resuming needs a clip this long. Small on purpose.
+[ -f "$long" ] || ffmpeg -hide_banner -loglevel error -y \
+  -f lavfi -i "testsrc2=size=854x480:rate=24:duration=360" \
+  -f lavfi -i "sine=frequency=330:duration=360" \
+  -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p -g 48 \
+  -c:a aac -b:a 64k -movflags +faststart "$long"
+
+ls -lh "$hdr" "$sdr" "$long"
