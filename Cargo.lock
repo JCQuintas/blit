@@ -193,10 +193,12 @@ dependencies = [
  "gpui_platform",
  "jellyfin",
  "objc2 0.6.5",
+ "platform",
  "player",
  "player-mpv",
  "tokio",
  "url",
+ "uuid",
 ]
 
 [[package]]

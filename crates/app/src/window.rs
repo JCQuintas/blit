@@ -1,5 +1,6 @@
 use crate::{
     args::{Args, What},
+    paths,
     server::{self, Network},
 };
 use domain::{ItemId, MediaKind, PlayerCapabilities, QueueId, QueueItem};
@@ -9,6 +10,7 @@ use gpui::{
     point, prelude::*, px, rgb, size,
 };
 use jellyfin::{Jellyfin, NowPlaying, PlayMethod};
+use platform::storage::FileValues;
 use player::{
     CommandSource, Instant, LoadRequest, LocalAuthority, PlaybackCommand, PlaybackSession,
     Player as _, PlayerEvent, SessionEvent, Status,
@@ -39,6 +41,8 @@ struct PlayerWindow {
     title: String,
     /// How the server delivers what is playing, once it has said.
     method: Option<PlayMethod>,
+    /// The id this installation goes by on servers, once read or made up.
+    device_id: Option<String>,
     /// When the server is due to hear about playback.
     reports: ReportSchedule,
     /// What to tell it for each item it was asked about.
@@ -60,6 +64,7 @@ impl PlayerWindow {
             capabilities: PlayerCapabilities::default(),
             title: String::new(),
             method: None,
+            device_id: None,
             reports: ReportSchedule::new(),
             negotiated: HashMap::new(),
             left_off: HashMap::new(),
@@ -164,14 +169,34 @@ impl PlayerWindow {
                 let network = Network::new()?;
                 let max_bitrate = args.max_bitrate;
                 self.title = format!("connecting to {}", args.address);
-                let connecting = network.run(server::connect(args));
                 self.origin = Some(Origin::Server {
                     network,
                     client: None,
                     max_bitrate,
                 });
                 cx.spawn(async move |this, cx| {
-                    let connected = connecting.await;
+                    // Read from the settings directory here, on the UI's executor: the store
+                    // does its file work on other threads, and its futures cannot leave this one.
+                    let device_id = match paths::config_dir() {
+                        Ok(dir) => server::device_id(&FileValues::new(dir)).await,
+                        Err(problem) => Err(problem),
+                    };
+                    let connecting = this.update(cx, |this, _| {
+                        let device_id = device_id?;
+                        this.device_id = Some(device_id.clone());
+                        match &this.origin {
+                            Some(Origin::Server { network, .. }) => {
+                                Ok(network.run(server::connect(args, device_id)))
+                            }
+                            _ => Err("the server connection went away".to_owned()),
+                        }
+                    });
+                    let connected = match connecting {
+                        Ok(Ok(connecting)) => connecting.await,
+                        Ok(Err(problem)) => Err(problem),
+                        // The window is gone.
+                        Err(_) => return,
+                    };
                     this.update(cx, |this, cx| match connected {
                         Ok((signed_in, item)) => {
                             if let Some(Origin::Server { client, .. }) = &mut this.origin {
@@ -380,10 +405,11 @@ impl PlayerWindow {
         #[cfg(not(target_os = "macos"))]
         let frames = 0u64;
         println!(
-            "check: status={status} position={:.2}s frames={frames} method={:?} title={:?} problem={:?}",
+            "check: status={status} position={:.2}s frames={frames} method={:?} title={:?} device={:?} problem={:?}",
             position.as_secs_f64(),
             self.method,
             self.title,
+            self.device_id,
             self.problem
         );
         if let Some(shot) = shot {

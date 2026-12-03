@@ -3,6 +3,7 @@
 use crate::args::ServerArgs;
 use domain::{ItemId, ItemKind, MediaItem, MediaKind, PlayerCapabilities};
 use jellyfin::{ClientIdentity, ItemQuery, Jellyfin, NowPlaying, SortBy};
+use platform::storage::KvStore;
 use player::{LoadRequest, reporting::ReportKind};
 use std::{
     sync::{Arc, Mutex, PoisonError},
@@ -85,22 +86,49 @@ pub async fn report(client: Arc<Jellyfin>, kind: ReportKind, playing: NowPlaying
     }
 }
 
-fn identity() -> ClientIdentity {
+/// The key the installation's id is kept under.
+const DEVICE_ID: &str = "device-id";
+
+/// The id this installation goes by on every server: made up on first use, then kept.
+///
+/// It has to differ between installations. A server ties a sign-in to the device id and drops a
+/// device's earlier token when it signs in again, so two installations sharing an id would sign
+/// each other out. It is random, and says nothing about the machine or its user.
+pub async fn device_id(values: &dyn KvStore) -> Result<String, String> {
+    let kept = values
+        .get(DEVICE_ID)
+        .await
+        .map_err(|error| error.to_string())?;
+    // Anything but an id of our own making is replaced, a damaged file included.
+    if let Some(id) = kept.filter(|id| uuid::Uuid::parse_str(id).is_ok()) {
+        return Ok(id);
+    }
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    values
+        .set(DEVICE_ID, &id)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(id)
+}
+
+fn identity(device_id: String) -> ClientIdentity {
     ClientIdentity {
         client: "Blitfin".to_owned(),
+        // ponytail: every installation shows up under the same name in the server's device
+        // list. Use the machine's name once there is a setting to change it.
         device: "Blitfin".to_owned(),
-        // ponytail: one id for every installation. Signing in again from the same device id
-        // makes the server drop that device's earlier token, so two running copies sign each
-        // other out. Generate one per installation and keep it with the settings once the app
-        // has a place for settings.
-        device_id: "blitfin-development".to_owned(),
+        device_id,
         version: env!("CARGO_PKG_VERSION").to_owned(),
     }
 }
 
 /// Signs in and picks what to play.
-pub async fn connect(args: ServerArgs) -> Result<(Arc<Jellyfin>, MediaItem), String> {
-    let mut client = Jellyfin::new(&args.address, identity()).map_err(|error| error.to_string())?;
+pub async fn connect(
+    args: ServerArgs,
+    device_id: String,
+) -> Result<(Arc<Jellyfin>, MediaItem), String> {
+    let mut client =
+        Jellyfin::new(&args.address, identity(device_id)).map_err(|error| error.to_string())?;
     client
         .sign_in(&args.user, &args.password)
         .await
@@ -156,4 +184,42 @@ pub async fn negotiate(
         paused: false,
     };
     Ok((request, playing))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::executor::block_on;
+    use platform::storage::MemoryStore;
+
+    #[test]
+    fn an_installation_makes_up_its_id_once_and_keeps_it() {
+        let installation = MemoryStore::new();
+        let id = block_on(device_id(&installation)).unwrap();
+        assert_eq!(id.len(), 32);
+        assert!(id.chars().all(|character| character.is_ascii_hexdigit()));
+        assert_eq!(block_on(device_id(&installation)).unwrap(), id);
+        assert_eq!(
+            block_on(KvStore::get(&installation, DEVICE_ID)).unwrap(),
+            Some(id)
+        );
+    }
+
+    #[test]
+    fn two_installations_get_different_ids() {
+        let (one, other) = (MemoryStore::new(), MemoryStore::new());
+        assert_ne!(
+            block_on(device_id(&one)).unwrap(),
+            block_on(device_id(&other)).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_damaged_id_is_replaced() {
+        let installation = MemoryStore::new();
+        block_on(KvStore::set(&installation, DEVICE_ID, "not an id\n")).unwrap();
+        let id = block_on(device_id(&installation)).unwrap();
+        assert!(uuid::Uuid::parse_str(&id).is_ok());
+        assert_eq!(block_on(device_id(&installation)).unwrap(), id);
+    }
 }

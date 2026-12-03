@@ -47,16 +47,20 @@ Against the disposable 12.4.0 server, on macOS, with the scripted check:
   items of 300 seconds or more, stopped between 5 % and 90 %): played 26 s and quit at 24.92 s,
   the server then gave 24.92 s, and the next run began there. The same held for a converted
   stream, where the picture's own timecode matched the position.
+- Each installation has its own device id: random, made up on first use and kept in the settings
+  directory. Run as two installations at once, the app got two ids and both kept reporting; one
+  installation kept its id from run to run.
 - Reports arrive: asked through `GET /Sessions` while the app played, the server named the item,
   a position that kept up, and the play method; after the app quit it showed nothing playing.
   The three calls are also checked one by one in `crates/jellyfin/tests/live.rs`.
 
 ## Not done
 
-- One device id for every installation, and no stored token: both need the settings store. The
-  shared id is not harmless: a second sign-in from the same device id makes the 12.4.0 server
-  drop that device's earlier token (tried: the first token then answers 401), so two running
-  copies sign each other out.
+- No stored token: every start signs in with the password. A second sign-in from the same device
+  id makes the 12.4.0 server drop that device's earlier token (tried: the first token then
+  answers 401), so two running copies of one installation still sign the first one out. Reusing
+  a stored token instead of signing in again ends that; it belongs with the sign-in screen and
+  the store of servers and users.
 - No report on a seek (the next periodic one covers it within ten seconds), none while paused,
   and no keep-alive for a paused conversion.
 - Whether the end report makes the server stop a running conversion was not observed.

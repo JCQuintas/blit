@@ -25,10 +25,13 @@ gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b
 ] }
 player = { path = "../player" }
 jellyfin = { path = "../jellyfin" }
+platform = { path = "../platform" }
 player-mpv = { path = "../player-mpv" }
 # The runtime the HTTP client needs; nothing but `server.rs` touches it.
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }
 url.workspace = true
+# v4: random ids, for the id each installation gives itself.
+uuid = { workspace = true, features = ["v4"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
