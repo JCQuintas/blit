@@ -45,4 +45,4 @@ On macOS, after the split:
 - The window is still the bare one of ADR 0013. The real interface (plan Step 3) will grow in
   `app` or in a `ui` crate beside it, and `Source` will grow with it: browsing has no place in
   it yet.
-- Linux and Windows video output (ADRs 0006 and 0005).
+- Windows video output (ADR 0005). Linux followed in ADR 0017.

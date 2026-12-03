@@ -1,9 +1,12 @@
-use crate::source::{Located, Opened, Source};
+use crate::{
+    picture::{Picture, TRANSPARENT_WINDOW},
+    source::{Located, Opened, Source},
+};
 use domain::{ItemId, PlayerCapabilities, QueueId};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
-    App, Bounds, Context, MouseButton, TitlebarOptions, Window, WindowBounds, WindowOptions, div,
-    point, prelude::*, px, rgb, size,
+    App, Bounds, Context, MouseButton, TitlebarOptions, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowOptions, div, point, prelude::*, px, rgb, size,
 };
 use player::{
     CommandSource, Instant, LocalAuthority, PlaybackCommand, PlaybackSession, Player as _,
@@ -73,10 +76,9 @@ struct PlayerWindow {
     /// Which item each queue entry the session asked about is, for the reports.
     items: HashMap<QueueId, ItemId>,
     problem: Option<String>,
-    /// The view mpv draws into, and GPUI's handle for it. Declared after `session` so the
-    /// player, which stops the drawing, goes first.
-    #[cfg(target_os = "macos")]
-    video: Option<(player_mpv::VideoView, gpui::NativeView)>,
+    /// Where the picture goes in this window. Declared after `session` so the player, which
+    /// stops the drawing, goes first.
+    picture: Option<Picture>,
 }
 
 impl PlayerWindow {
@@ -95,8 +97,7 @@ impl PlayerWindow {
             reports: ReportSchedule::new(),
             items: HashMap::new(),
             problem: None,
-            #[cfg(target_os = "macos")]
-            video: None,
+            picture: None,
         };
         // A scripted run makes no sound.
         match this.start_player(check.is_some(), window, cx) {
@@ -123,10 +124,6 @@ impl PlayerWindow {
     ) -> Result<(), String> {
         // The player speaks on its own thread; this carries what it says to the UI thread.
         let (sender, mut events) = mpsc::unbounded();
-        #[cfg_attr(
-            not(target_os = "macos"),
-            expect(unused_mut, reason = "video output is macOS only so far")
-        )]
         let forward = move |event| {
             let _ = sender.unbounded_send(event);
         };
@@ -139,23 +136,11 @@ impl PlayerWindow {
         .map_err(|error| error.to_string())?;
         self.capabilities = player.capabilities();
 
-        #[cfg(target_os = "macos")]
-        {
-            let view = player
-                .create_video_view()
-                .map_err(|error| error.to_string())?;
-            // SAFETY: a live `NSView` that is in no view hierarchy yet, as GPUI asks; windows
-            // and their views are made on the main thread.
-            let native = unsafe { gpui::NativeView::new(view.ns_view(), window, cx) }
-                .map_err(|error| error.to_string())?;
-            native.set_background(gpui::black(), cx);
-            player
-                .attach_surface(player::VideoSurface::AppKit)
-                .map_err(|error| error.to_string())?;
-            self.video = Some((view, native));
+        // Without a picture there is still sound, so this is said and playback goes on.
+        match Picture::attach(&mut player, window, cx) {
+            Ok(picture) => self.picture = Some(picture),
+            Err(problem) => self.problem = Some(problem),
         }
-        #[cfg(not(target_os = "macos"))]
-        let _ = window;
 
         self.session = Some(PlaybackSession::new(
             Box::new(player),
@@ -328,63 +313,33 @@ impl PlayerWindow {
             ),
             None => ("no session".to_owned(), Duration::ZERO),
         };
-        #[cfg(target_os = "macos")]
-        let frames = self
-            .video
-            .as_ref()
-            .map_or(0, |(view, _)| view.frames_drawn());
-        #[cfg(not(target_os = "macos"))]
-        let frames = 0u64;
+        // `None` where the picture is drawn by someone who does not count (mpv's own window).
+        let frames = self.picture.as_ref().and_then(Picture::frames_drawn);
+        let drawn = frames.map_or_else(|| "unknown".to_owned(), |frames| frames.to_string());
         let from_the_source = match self.source.summary() {
             summary if summary.is_empty() => summary,
             summary => format!(" {summary}"),
         };
         println!(
-            "check: status={status} position={:.2}s frames={frames} title={:?}{from_the_source} problem={:?}",
+            "check: status={status} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
             position.as_secs_f64(),
             self.title,
             self.problem
         );
         if let Some(shot) = shot {
-            match self.screenshot(shot) {
+            let saved = match &self.picture {
+                Some(picture) => picture.screenshot(shot),
+                None => Err("there is no picture".to_owned()),
+            };
+            match saved {
                 Ok(()) => println!("check: window saved to {}", shot.display()),
                 Err(problem) => println!("check: no picture of the window: {problem}"),
             }
         }
         self.shut_down();
-        self.problem.is_none() && frames > 0 && position > Duration::from_secs(1)
-    }
-
-    /// Only this window, also when another one covers it.
-    #[cfg(target_os = "macos")]
-    fn screenshot(&self, to: &Path) -> Result<(), String> {
-        use objc2::{msg_send, runtime::AnyObject};
-        let (view, _) = self.video.as_ref().ok_or("no video view")?;
-        // SAFETY: `ns_view` is a live `NSView`; `window` returns its `NSWindow` or nil, and
-        // `windowNumber` an integer.
-        let number: isize = unsafe {
-            let view: *mut AnyObject = view.ns_view().as_ptr().cast();
-            let ns_window: *mut AnyObject = msg_send![view, window];
-            if ns_window.is_null() {
-                return Err("the view is in no window".to_owned());
-            }
-            msg_send![ns_window, windowNumber]
-        };
-        let status = std::process::Command::new("screencapture")
-            .args(["-x", "-o", "-l", &number.to_string()])
-            .arg(to)
-            .status()
-            .map_err(|error| format!("screencapture: {error}"))?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(format!("screencapture: {status}"))
-        }
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    fn screenshot(&self, _: &Path) -> Result<(), String> {
-        Err("not built for this platform yet".to_owned())
+        // Frames that cannot be counted do not count against it.
+        let picture_moved = self.picture.is_some() && frames.is_none_or(|frames| frames > 0);
+        self.problem.is_none() && picture_moved && position > Duration::from_secs(1)
     }
 }
 
@@ -397,21 +352,17 @@ impl Drop for PlayerWindow {
 
 impl Render for PlayerWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        #[cfg(target_os = "macos")]
-        let video = self.video.as_ref().map(|(view, native)| {
-            view.set_backing_scale(f64::from(window.scale_factor()));
-            div().absolute().inset_0().child(native.clone())
-        });
-        #[cfg(not(target_os = "macos"))]
-        let video = {
-            let _ = window;
-            None::<gpui::Div>
-        };
+        if let Some(picture) = &self.picture {
+            picture.sync(window);
+        }
+        let picture = self.picture.as_ref();
+        // Where the picture is below the window, the window paints nothing over it.
+        let see_through = picture.is_some_and(Picture::shows_through_the_window);
         div()
             .size_full()
             .relative()
-            .bg(gpui::black())
-            .children(video)
+            .when(!see_through, |root| root.bg(gpui::black()))
+            .children(picture.and_then(Picture::element))
             // Drawn after the video and above it: the controls are GPUI's.
             .child(
                 div()
@@ -447,6 +398,11 @@ pub fn run(name: &'static str, source: Box<dyn Source>, check: Option<Check>) {
                 title: Some(name.into()),
                 ..Default::default()
             }),
+            window_background: if TRANSPARENT_WINDOW {
+                WindowBackgroundAppearance::Transparent
+            } else {
+                WindowBackgroundAppearance::Opaque
+            },
             ..Default::default()
         };
         // Closing the window ends the program.

@@ -285,7 +285,7 @@ pub(crate) fn create(core: &Core) -> Result<(VideoView, Output), String> {
             NonNull::from(&mut swap_interval),
         );
         CGLSetCurrentContext(gl.context);
-        let render = RenderContext::new_opengl(core, get_proc_address);
+        let render = RenderContext::new_opengl(core, get_proc_address, ptr::null_mut(), None);
         CGLSetCurrentContext(ptr::null_mut());
         render
     }?;

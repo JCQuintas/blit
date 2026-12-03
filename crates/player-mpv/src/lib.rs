@@ -1,8 +1,8 @@
 //! libmpv behind the [`Player`] trait. No mpv type leaves this crate (plan D2).
 //!
-//! Loading, transport, tracks and events work everywhere. A picture needs a video output, which
-//! exists for macOS so far ([`MpvPlayer::create_video_view`]); without one the player plays
-//! sound only.
+//! Loading, transport, tracks and events work everywhere. A picture needs a video output:
+//! `MpvPlayer::create_video_view` on macOS, `MpvPlayer::create_wayland_video` on Wayland, and
+//! `attach_surface(VideoSurface::Xcb { .. })` on X11. Without one the player plays sound only.
 
 // Native only. On wasm the crate is empty, so workspace-wide commands still work there.
 #![cfg(not(target_arch = "wasm32"))]
@@ -10,6 +10,8 @@
 mod ffi;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "linux")]
+mod wayland;
 
 use domain::{
     AudioCapabilities, AudioCodec, AudioFormat, Container, MediaKind, PlayerCapabilities,
@@ -31,6 +33,8 @@ use std::{
     time::Duration,
 };
 use url::Url;
+#[cfg(target_os = "linux")]
+pub use wayland::WaylandVideo;
 
 /// While playing, the position is reported at most this often. [`Player::snapshot`] is not
 /// affected: it always has the latest position mpv announced.
@@ -65,6 +69,12 @@ pub struct MpvPlayer {
     /// The drawing side of the video view, once there is one.
     #[cfg(target_os = "macos")]
     output: Option<macos::Output>,
+    /// The drawing side of the Wayland surface, once there is one.
+    #[cfg(target_os = "linux")]
+    output: Option<wayland::Output>,
+    /// mpv draws into a child of an X11 window by itself.
+    #[cfg(target_os = "linux")]
+    in_x11_window: bool,
 }
 
 impl MpvPlayer {
@@ -110,7 +120,9 @@ impl MpvPlayer {
             .map_err(PlayerError)?;
         core.observe(TRACK_LIST, "track-list", Watch::Change)
             .map_err(PlayerError)?;
-        core.request_warnings().map_err(PlayerError)?;
+        // mpv's passing remarks only when somebody listens at that level; they are many.
+        core.request_log(log::log_enabled!(target: "mpv", log::Level::Info))
+            .map_err(PlayerError)?;
 
         let shared = Arc::new(Shared {
             snapshot: Mutex::new(PlayerSnapshot {
@@ -135,9 +147,40 @@ impl MpvPlayer {
             shared,
             events: Some(events),
             loadfile_takes_index: ffi::client_api_version() >= (2, 3),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             output: None,
+            #[cfg(target_os = "linux")]
+            in_x11_window: false,
         })
+    }
+
+    /// Wayland: creates the surface the picture is drawn into, below the window's own surface,
+    /// and turns video output on. `width` and `height` are the window's size in buffer pixels,
+    /// `scale` its integer scale. The window has to be transparent where the picture is to show.
+    /// Afterwards `attach_surface(VideoSurface::Wayland { .. })` succeeds.
+    ///
+    /// # Safety
+    /// `display` and `surface` must be the window's live `wl_display` and `wl_surface`, and
+    /// stay so until both the returned value and this player are gone.
+    #[cfg(target_os = "linux")]
+    pub unsafe fn create_wayland_video(
+        &mut self,
+        display: std::ptr::NonNull<std::ffi::c_void>,
+        surface: std::ptr::NonNull<std::ffi::c_void>,
+        (width, height, scale): (i32, i32, i32),
+    ) -> Result<WaylandVideo> {
+        if self.output.is_some() {
+            return Err(PlayerError(
+                "mpv: the video surface exists already".to_owned(),
+            ));
+        }
+        self.core.set("vo", "libmpv").map_err(PlayerError)?;
+        // SAFETY: the caller vouches for `display` and `surface`.
+        let created =
+            unsafe { wayland::create(&self.core, display, surface, (width, height, scale)) };
+        let (video, output) = created.map_err(|message| PlayerError(format!("mpv: {message}")))?;
+        self.output = Some(output);
+        Ok(video)
     }
 
     /// Creates the view the picture is drawn into and turns video output on. Call it once, on
@@ -298,6 +341,21 @@ impl Player for MpvPlayer {
             // The view is made by `create_video_view`, because that has to hand it to the UI.
             #[cfg(target_os = "macos")]
             VideoSurface::AppKit if self.output.is_some() => Ok(()),
+            // Likewise made beforehand, by `create_wayland_video`.
+            #[cfg(target_os = "linux")]
+            VideoSurface::Wayland { .. } if self.output.is_some() => Ok(()),
+            // mpv makes a child of that window and draws into it by itself. A child window
+            // covers whatever its parent draws, so nothing of the UI shows over the picture
+            // (docs/decisions/0006).
+            #[cfg(target_os = "linux")]
+            VideoSurface::Xcb { window } => {
+                self.core
+                    .set("wid", &window.to_string())
+                    .map_err(PlayerError)?;
+                self.core.set("vo", "gpu").map_err(PlayerError)?;
+                self.in_x11_window = true;
+                Ok(())
+            }
             _ => Err(PlayerError(format!(
                 "mpv: no video output for {surface:?} here"
             ))),
@@ -305,9 +363,13 @@ impl Player for MpvPlayer {
     }
 
     fn detach_surface(&mut self) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         if let Some(mut output) = self.output.take() {
             output.shut_down();
+            self.set("vo", "null");
+        }
+        #[cfg(target_os = "linux")]
+        if std::mem::take(&mut self.in_x11_window) {
             self.set("vo", "null");
         }
     }
@@ -507,16 +569,17 @@ impl<'a> EventLoop<'a> {
                 }
             }
             Event::Log {
-                serious,
+                level,
                 origin,
                 text,
             } => {
+                let level = match level {
+                    ffi::LogLevel::Error => log::Level::Error,
+                    ffi::LogLevel::Warning => log::Level::Warn,
+                    ffi::LogLevel::Remark => log::Level::Info,
+                };
                 let text = redact_addresses(text.trim_end());
-                if serious {
-                    log::error!(target: "mpv", "{origin}: {text}");
-                } else {
-                    log::warn!(target: "mpv", "{origin}: {text}");
-                }
+                log::log!(target: "mpv", level, "{origin}: {text}");
             }
             _ => {}
         }

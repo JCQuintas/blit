@@ -52,8 +52,10 @@ const FORMAT_DOUBLE: c_int = 5;
 
 const EVENT_SHUTDOWN: c_int = 1;
 const EVENT_LOG_MESSAGE: c_int = 2;
-/// `MPV_LOG_LEVEL_ERROR`; "fatal" is below it, "warn" above.
+/// `MPV_LOG_LEVEL_ERROR`; "fatal" is below it.
 const LOG_LEVEL_ERROR: c_int = 20;
+/// `MPV_LOG_LEVEL_WARN`; "info" and the noisier levels are above it.
+const LOG_LEVEL_WARN: c_int = 30;
 const EVENT_END_FILE: c_int = 7;
 const EVENT_FILE_LOADED: c_int = 8;
 const EVENT_VIDEO_RECONFIG: c_int = 17;
@@ -119,6 +121,15 @@ pub(crate) enum Value {
     None,
 }
 
+/// How loud something mpv said is. Its own finer levels are folded into these three.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LogLevel {
+    Error,
+    Warning,
+    /// What mpv tells a user in passing, such as which decoder it picked.
+    Remark,
+}
+
 pub(crate) enum EndReason {
     Eof,
     Stopped,
@@ -139,8 +150,7 @@ pub(crate) enum Event {
     VideoReconfig,
     /// mpv said something for its log. `origin` is the part of mpv that said it.
     Log {
-        /// An error, as opposed to a warning.
-        serious: bool,
+        level: LogLevel,
         origin: String,
         text: String,
     },
@@ -316,7 +326,11 @@ impl Core {
                     )
                 };
                 Event::Log {
-                    serious: message.log_level <= LOG_LEVEL_ERROR,
+                    level: match message.log_level {
+                        level if level <= LOG_LEVEL_ERROR => LogLevel::Error,
+                        level if level <= LOG_LEVEL_WARN => LogLevel::Warning,
+                        _ => LogLevel::Remark,
+                    },
                     origin: origin.to_string_lossy().into_owned(),
                     text: text.to_string_lossy().into_owned(),
                 }
@@ -340,11 +354,13 @@ impl Core {
         }
     }
 
-    /// Asks for mpv's warnings and errors as [`Event::Log`].
-    pub(crate) fn request_warnings(&self) -> Result<(), String> {
+    /// Asks for what mpv says as [`Event::Log`]: its warnings and errors, and with `remarks`
+    /// also what it tells a user in passing (its "info" level).
+    pub(crate) fn request_log(&self, remarks: bool) -> Result<(), String> {
+        let level = if remarks { c"info" } else { c"warn" };
         // SAFETY: valid handle and a NUL-terminated level name.
         check("log messages", unsafe {
-            mpv_request_log_messages(self.0.as_ptr(), c"warn".as_ptr())
+            mpv_request_log_messages(self.0.as_ptr(), level.as_ptr())
         })
     }
 
@@ -365,7 +381,7 @@ impl Drop for Core {
 
 /// mpv's render API (`mpv/render.h`, `render_gl.h`): mpv draws into an OpenGL framebuffer that
 /// the host owns, instead of opening a window of its own.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) mod render {
     use super::{Core, check, mpv_handle};
     use std::{
@@ -403,6 +419,7 @@ pub(crate) mod render {
     const PARAM_OPENGL_INIT_PARAMS: c_int = 2;
     const PARAM_OPENGL_FBO: c_int = 3;
     const PARAM_FLIP_Y: c_int = 4;
+    const PARAM_WL_DISPLAY: c_int = 9;
 
     /// Looks up an OpenGL function by name.
     pub(crate) type GetProcAddress =
@@ -439,16 +456,28 @@ pub(crate) mod render {
     unsafe impl Send for RenderContext {}
 
     impl RenderContext {
+        /// `lookup` is handed to `get_proc_address` on every call. `wayland_display`, a
+        /// `wl_display`, lets mpv decode on the GPU there (its VAAPI interop needs the display).
+        ///
         /// # Safety
-        /// The OpenGL context mpv is to draw with must be current on this thread, and
-        /// `get_proc_address` must resolve its functions.
+        /// The OpenGL context mpv is to draw with must be current on this thread;
+        /// `get_proc_address` must resolve its functions, and `lookup` must be what it expects
+        /// and stay valid until the context is freed. `wayland_display`, if given, must be a
+        /// live `wl_display` for as long as the context exists.
         pub(crate) unsafe fn new_opengl(
             core: &Core,
             get_proc_address: GetProcAddress,
+            lookup: *mut c_void,
+            wayland_display: Option<NonNull<c_void>>,
         ) -> Result<Self, String> {
             let mut init = mpv_opengl_init_params {
                 get_proc_address: Some(get_proc_address),
-                get_proc_address_ctx: ptr::null_mut(),
+                get_proc_address_ctx: lookup,
+            };
+            // Without a display the list simply ends one entry earlier.
+            let (display_kind, display) = match wayland_display {
+                Some(display) => (PARAM_WL_DISPLAY, display.as_ptr()),
+                None => (PARAM_END, ptr::null_mut()),
             };
             let mut params = [
                 mpv_render_param {
@@ -458,6 +487,10 @@ pub(crate) mod render {
                 mpv_render_param {
                     kind: PARAM_OPENGL_INIT_PARAMS,
                     data: (&raw mut init).cast(),
+                },
+                mpv_render_param {
+                    kind: display_kind,
+                    data: display,
                 },
                 mpv_render_param {
                     kind: PARAM_END,

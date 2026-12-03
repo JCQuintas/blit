@@ -27,6 +27,14 @@ objc2-quartz-core = { version = "0.3.2", default-features = false, features = [
     "std", "CALayer", "CAOpenGLLayer", "objc2-open-gl", "objc2-core-video", "objc2-core-foundation",
 ] }
 
+# The same wayland-rs versions as GPUI's Linux side, so both share one wayland-backend and its
+# libwayland.
+[target.'cfg(target_os = "linux")'.dependencies]
+khronos-egl = { version = "6", features = ["dynamic"] }
+wayland-backend = { version = "0.3.15", features = ["client_system"] }
+wayland-client = "0.31.11"
+wayland-egl = "0.32"
+
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 wiremock = "0.6"

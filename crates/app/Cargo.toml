@@ -27,3 +27,7 @@ player-mpv = { path = "../player-mpv" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+
+# For the window's Wayland or X11 handles, which the picture is attached to.
+[target.'cfg(target_os = "linux")'.dependencies]
+raw-window-handle = "0.6"

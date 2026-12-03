@@ -21,11 +21,13 @@ Jellyfin client on GPUI (desktop + web).
 - libmpv has to be installed (`brew install mpv`; `libmpv-dev` on Debian and Ubuntu).
 - Two programs (docs/decisions/0016). Blit, the player: `cargo run -p blit -- <file or address>`.
   Blitfin, the Jellyfin client: `cargo run -p blitfin -- --server <address> --user <name>`, with
-  the password in `BLITFIN_PASSWORD`. Video output exists for macOS so far.
+  the password in `BLITFIN_PASSWORD`. Video output exists for macOS and Linux (on X11 the
+  picture covers the controls; docs/decisions/0017).
 - For either, `--check 5 --shot out.png` plays for five seconds without sound, prints what
   happened, saves a picture of the window, and exits with 0 only if the picture moved.
-- `BLIT_LOG=debug` or `BLITFIN_LOG=debug` makes a program say more on standard error (default
-  `warn`). Blitfin's settings live under the identifier `dev.jcquintas.blitfin`;
+- `BLIT_LOG=info` or `BLITFIN_LOG=info` makes a program say more on standard error (default
+  `warn`), including what mpv itself reports, such as the decoder it picked. `debug` adds a
+  great deal from the graphics stack. Blitfin's settings live under the identifier `dev.jcquintas.blitfin`;
   `BLITFIN_CONFIG_DIR` moves them.
 - Blit must never depend on the `jellyfin` crate, directly or through `crates/app`:
   `cargo tree -p blit -e normal | grep -i jellyfin` has to print nothing. CI checks it.
