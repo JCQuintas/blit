@@ -1,0 +1,26 @@
+[package]
+name = "blitfin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Blitfin is the Jellyfin client: Blit's window with a Jellyfin server as its source.
+# A desktop program: on wasm it is an empty `main`, so workspace-wide commands still work there.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+app = { path = "../app" }
+domain.workspace = true
+jellyfin = { path = "../jellyfin" }
+log.workspace = true
+platform = { path = "../platform" }
+player = { path = "../player" }
+# The runtime the HTTP client needs; nothing but `server.rs` touches it.
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }
+# v4: random ids, for the id each installation gives itself.
+uuid = { workspace = true, features = ["v4"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+futures = "0.3"

@@ -191,15 +191,10 @@ dependencies = [
  "futures",
  "gpui",
  "gpui_platform",
- "jellyfin",
  "log",
  "objc2 0.6.5",
- "platform",
  "player",
  "player-mpv",
- "tokio",
- "url",
- "uuid",
 ]
 
 [[package]]
@@ -623,6 +618,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7eff00be299a18769011411c9def0d827e8f2d7bf0c3dbf53633147a8867fd1f"
 dependencies = [
  "no_std_io2",
+]
+
+[[package]]
+name = "blit"
+version = "0.1.0"
+dependencies = [
+ "app",
+ "domain",
+ "player",
+ "url",
+]
+
+[[package]]
+name = "blitfin"
+version = "0.1.0"
+dependencies = [
+ "app",
+ "domain",
+ "futures",
+ "jellyfin",
+ "log",
+ "platform",
+ "player",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

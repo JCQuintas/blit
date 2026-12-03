@@ -40,12 +40,18 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - if: runner.os != 'Windows'
         run: cargo test
+      # Blit is the player without any server (docs/decisions/0016): no Jellyfin code in it.
+      - if: runner.os == 'Linux'
+        run: |
+          if cargo tree -p blit -e normal | grep -i jellyfin; then
+            echo "blit depends on Jellyfin code"; exit 1
+          fi
       # No libmpv on the Windows runner yet (Windows comes later, docs/decisions/0005), so the
       # crates that link it are left out there.
       - if: runner.os == 'Windows'
-        run: cargo clippy --workspace --exclude player-mpv --exclude app --all-targets -- -D warnings
+        run: cargo clippy --workspace --exclude player-mpv --exclude app --exclude blit --exclude blitfin --all-targets -- -D warnings
       - if: runner.os == 'Windows'
-        run: cargo test --workspace --exclude player-mpv --exclude app
+        run: cargo test --workspace --exclude player-mpv --exclude app --exclude blit --exclude blitfin
 
   # Shared crates must stay wasm-safe (PLAN.md D5).
   wasm:

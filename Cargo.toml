@@ -2,6 +2,8 @@
 resolver = "3"
 members = [
     "crates/app",
+    "crates/blit",
+    "crates/blitfin",
     "crates/domain",
     "crates/jellyfin",
     "crates/jellyfin-api",

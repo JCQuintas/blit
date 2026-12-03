@@ -1,0 +1,95 @@
+pub const USAGE: &str = "usage: blitfin --server <address> --user <name> [--item <part of its name>] [--max-bitrate <bits per second>]
+    the password is read from the environment variable BLITFIN_PASSWORD
+for a scripted run: --check <seconds> [--shot <png>]
+to play a file or an address without a server, use blit";
+
+/// Which server, as whom, and what to play from it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ServerArgs {
+    pub address: String,
+    pub user: String,
+    pub password: String,
+    /// Part of the name of what to play. Without it, the first movie or episode by name.
+    pub item: Option<String>,
+    pub max_bitrate: Option<u32>,
+}
+
+impl ServerArgs {
+    /// `password` is what the environment holds for it. It is not taken from the command line,
+    /// where every other program on the machine could read it.
+    pub fn parse(args: &[String], password: Option<String>) -> Result<Self, String> {
+        let (mut address, mut user, mut item, mut max_bitrate) = (None, None, None, None);
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            let mut value = |what: &str| {
+                args.next()
+                    .cloned()
+                    .ok_or_else(|| format!("{arg} needs {what}"))
+            };
+            match arg.as_str() {
+                "--server" => address = Some(value("an address")?),
+                "--user" => user = Some(value("a name")?),
+                "--item" => item = Some(value("part of a name")?),
+                "--max-bitrate" => {
+                    let bits = value("a number of bits per second")?;
+                    let bits = bits
+                        .parse::<u32>()
+                        .map_err(|_| format!("--max-bitrate: {bits:?} is not a number"))?;
+                    max_bitrate = Some(bits);
+                }
+                _ if arg.starts_with("--") => return Err(format!("unknown option {arg}")),
+                _ => return Err(format!("unexpected argument {arg:?}")),
+            }
+        }
+        Ok(Self {
+            address: address.ok_or("which server? give --server")?,
+            user: user.ok_or("--server needs --user")?,
+            password: password.ok_or("the password goes in BLITFIN_PASSWORD")?,
+            item,
+            max_bitrate,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str], password: Option<&str>) -> Result<ServerArgs, String> {
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        ServerArgs::parse(&args, password.map(str::to_owned))
+    }
+
+    #[test]
+    fn a_server_needs_a_user_and_a_password_from_the_environment() {
+        let server = ["--server", "http://127.0.0.1:8096", "--user", "someone"];
+        let all = [&server[..], &["--item", "4K", "--max-bitrate", "1000000"]].concat();
+        assert_eq!(
+            parse(&all, Some("secret")),
+            Ok(ServerArgs {
+                address: "http://127.0.0.1:8096".into(),
+                user: "someone".into(),
+                password: "secret".into(),
+                item: Some("4K".into()),
+                max_bitrate: Some(1_000_000),
+            })
+        );
+        assert!(parse(&server, None).is_err_and(|problem| problem.contains("BLITFIN_PASSWORD")));
+        assert!(
+            parse(&server[..2], Some("secret")).is_err_and(|problem| problem.contains("--user"))
+        );
+        assert!(parse(&[], Some("secret")).is_err_and(|problem| problem.contains("--server")));
+    }
+
+    #[test]
+    fn nonsense_is_refused() {
+        for args in [
+            &["--server"][..],
+            &["--password", "x"],
+            &["--max-bitrate", "fast"],
+            &["a-file.mkv"],
+        ] {
+            assert!(parse(args, Some("secret")).is_err(), "{args:?}");
+        }
+    }
+}

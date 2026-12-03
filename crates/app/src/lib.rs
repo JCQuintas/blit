@@ -1,0 +1,14 @@
+//! What Blit and Blitfin are both made of: the player window, the scripted check and logging.
+//!
+//! A program brings a [`Source`], which says where the things it plays come from, and calls
+//! [`run`]. Nothing in here knows about any server (docs/decisions/0016).
+
+// Desktop only. On wasm the crate is empty, so workspace-wide commands still work there.
+#![cfg(not(target_arch = "wasm32"))]
+
+pub mod logging;
+mod source;
+mod window;
+
+pub use source::{Located, Opened, Pending, Source};
+pub use window::{Check, run};

@@ -1,11 +1,11 @@
-//! Where this program keeps its things.
+//! Where Blitfin keeps its things.
 
 use std::path::PathBuf;
 
-/// What the operating system files this program's data under: a domain its author owns,
-/// reversed, then the product (docs/decisions/0007). "For now", in the author's words: nothing
-/// is released, so changing it costs a rename.
-pub const IDENTIFIER: &str = "dev.jcquintas.blit";
+/// What the operating system files Blitfin's data under: a domain its author owns, reversed,
+/// then the product (docs/decisions/0007). Blit's is `dev.jcquintas.blit`; it keeps nothing
+/// yet. "For now", in the author's words: nothing is released, so changing it costs a rename.
+pub const IDENTIFIER: &str = "dev.jcquintas.blitfin";
 
 /// The directory for settings and other small things that must survive.
 ///
@@ -28,13 +28,13 @@ fn config_dir_from(env: impl Fn(&str) -> Option<PathBuf>) -> Result<PathBuf, Str
     let dir = if cfg!(target_os = "macos") {
         env("HOME").map(|home| home.join("Library/Application Support").join(IDENTIFIER))
     } else if cfg!(windows) {
-        env("APPDATA").map(|roaming| roaming.join("Blit"))
+        env("APPDATA").map(|roaming| roaming.join("Blitfin"))
     } else {
         // A relative XDG_CONFIG_HOME is to be ignored, says the XDG base directory specification.
         env("XDG_CONFIG_HOME")
             .filter(|dir| dir.is_absolute())
             .or_else(|| env("HOME").map(|home| home.join(".config")))
-            .map(|config| config.join("blit"))
+            .map(|config| config.join("blitfin"))
     };
     dir.ok_or_else(|| {
         "cannot tell where settings go: the environment names no home directory".to_owned()
@@ -73,7 +73,7 @@ mod tests {
         assert_eq!(
             dir(&[("HOME", "/Users/someone")]),
             Ok(PathBuf::from(
-                "/Users/someone/Library/Application Support/dev.jcquintas.blit"
+                "/Users/someone/Library/Application Support/dev.jcquintas.blitfin"
             ))
         );
     }
@@ -83,15 +83,18 @@ mod tests {
     fn elsewhere_on_unix_it_follows_xdg() {
         assert_eq!(
             dir(&[("HOME", "/home/someone")]),
-            Ok(PathBuf::from("/home/someone/.config/blit"))
+            Ok(PathBuf::from("/home/someone/.config/blitfin"))
         );
         let env = [
             ("HOME", "/home/someone"),
             ("XDG_CONFIG_HOME", "/data/config"),
         ];
-        assert_eq!(dir(&env), Ok(PathBuf::from("/data/config/blit")));
+        assert_eq!(dir(&env), Ok(PathBuf::from("/data/config/blitfin")));
         // A relative one does not count.
         let env = [("HOME", "/home/someone"), ("XDG_CONFIG_HOME", "config")];
-        assert_eq!(dir(&env), Ok(PathBuf::from("/home/someone/.config/blit")));
+        assert_eq!(
+            dir(&env),
+            Ok(PathBuf::from("/home/someone/.config/blitfin"))
+        );
     }
 }
