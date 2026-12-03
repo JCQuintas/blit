@@ -192,6 +192,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "jellyfin",
+ "log",
  "objc2 0.6.5",
  "platform",
  "player",
@@ -4105,6 +4106,7 @@ name = "player-mpv"
 version = "0.1.0"
 dependencies = [
  "domain",
+ "log",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-core-video",

@@ -6,6 +6,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod args;
 #[cfg(not(target_arch = "wasm32"))]
+mod logging;
+#[cfg(not(target_arch = "wasm32"))]
 mod paths;
 #[cfg(not(target_arch = "wasm32"))]
 mod server;
@@ -17,6 +19,7 @@ fn main() {}
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> std::process::ExitCode {
+    logging::start(std::env::var("BLITFIN_LOG").ok().as_deref());
     let password = std::env::var("BLITFIN_PASSWORD").ok();
     match args::Args::parse(std::env::args().skip(1), password) {
         Ok(args) => {

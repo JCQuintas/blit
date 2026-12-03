@@ -25,6 +25,7 @@ gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b
 ] }
 player = { path = "../player" }
 jellyfin = { path = "../jellyfin" }
+log.workspace = true
 platform = { path = "../platform" }
 player-mpv = { path = "../player-mpv" }
 # The runtime the HTTP client needs; nothing but `server.rs` touches it.

@@ -22,5 +22,10 @@ Jellyfin client on GPUI (desktop + web).
 - `cargo run -p app -- <file or address>` opens a window and plays it. Video output exists for
   macOS so far. `--check 5 --shot out.png` plays for five seconds without sound, prints what
   happened, saves a picture of the window, and exits with 0 only if the picture moved.
+- `--server <address> --user <name>` plays from a Jellyfin server, with the password in
+  `BLITFIN_PASSWORD`. `BLITFIN_LOG=debug` makes it say more on standard error (default `warn`).
+  Settings live under the identifier `dev.jcquintas.blit`; `BLITFIN_CONFIG_DIR` moves them.
 - `BLITFIN_TEST_SERVER=http://127.0.0.1:8096 cargo test -p jellyfin --test live` runs the Jellyfin
   client against the disposable server from `spikes/fixtures`.
+- Logging goes through the `log` crate. Never log an address with its query or a header: both
+  can carry an access token.

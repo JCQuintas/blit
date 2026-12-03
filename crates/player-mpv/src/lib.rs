@@ -110,6 +110,7 @@ impl MpvPlayer {
             .map_err(PlayerError)?;
         core.observe(TRACK_LIST, "track-list", Watch::Change)
             .map_err(PlayerError)?;
+        core.request_warnings().map_err(PlayerError)?;
 
         let shared = Arc::new(Shared {
             snapshot: Mutex::new(PlayerSnapshot {
@@ -505,6 +506,18 @@ impl<'a> EventLoop<'a> {
                     emit(PlayerEvent::TracksChanged(tracks));
                 }
             }
+            Event::Log {
+                serious,
+                origin,
+                text,
+            } => {
+                let text = redact_addresses(text.trim_end());
+                if serious {
+                    log::error!(target: "mpv", "{origin}: {text}");
+                } else {
+                    log::warn!(target: "mpv", "{origin}: {text}");
+                }
+            }
             _ => {}
         }
     }
@@ -561,4 +574,61 @@ impl<'a> EventLoop<'a> {
 /// mpv's seconds as a duration. `None` for what cannot be one (negative, not a number).
 fn seconds(value: f64) -> Option<Duration> {
     Duration::try_from_secs_f64(value).ok()
+}
+
+/// `text` with the query of every address in it replaced. mpv names the address when a load
+/// fails, and the address of a converted stream carries the access token in its query.
+fn redact_addresses(text: &str) -> String {
+    let mut redacted = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(scheme) = rest.find("://") {
+        let end = rest[scheme..]
+            .find(|character: char| {
+                character.is_whitespace() || matches!(character, '"' | '\'' | '<' | '>')
+            })
+            .map_or(rest.len(), |length| scheme + length);
+        let address = &rest[..end];
+        match address[scheme..].find('?') {
+            Some(query) => {
+                redacted.push_str(&address[..scheme + query]);
+                redacted.push_str("?<redacted>");
+            }
+            None => redacted.push_str(address),
+        }
+        rest = &rest[end..];
+    }
+    redacted.push_str(rest);
+    redacted
+}
+
+#[cfg(test)]
+mod tests {
+    use super::redact_addresses;
+
+    #[test]
+    fn the_query_of_an_address_never_reaches_the_log() {
+        assert_eq!(
+            redact_addresses(
+                "Failed to open http://host:8096/videos/1/master.m3u8?DeviceId=d&ApiKey=secret&x=1."
+            ),
+            "Failed to open http://host:8096/videos/1/master.m3u8?<redacted>"
+        );
+        assert_eq!(
+            redact_addresses("a https://one/x?k=secret1 b \"http://two/y?k=secret2\" c"),
+            "a https://one/x?<redacted> b \"http://two/y?<redacted>\" c"
+        );
+    }
+
+    #[test]
+    fn everything_else_is_left_alone() {
+        for text in [
+            "",
+            "plain words, and a question?",
+            "Failed to open file:///home/someone/a%20b.mkv.",
+            "http://host/path/without/query",
+            "ends with ://",
+        ] {
+            assert_eq!(redact_addresses(text), text);
+        }
+    }
 }

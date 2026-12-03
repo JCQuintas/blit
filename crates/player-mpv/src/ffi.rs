@@ -30,6 +30,14 @@ struct mpv_event_property {
 }
 
 #[repr(C)]
+struct mpv_event_log_message {
+    prefix: *const c_char,
+    level: *const c_char,
+    text: *const c_char,
+    log_level: c_int,
+}
+
+#[repr(C)]
 struct mpv_event_end_file {
     reason: c_int,
     error: c_int,
@@ -43,6 +51,9 @@ const FORMAT_FLAG: c_int = 3;
 const FORMAT_DOUBLE: c_int = 5;
 
 const EVENT_SHUTDOWN: c_int = 1;
+const EVENT_LOG_MESSAGE: c_int = 2;
+/// `MPV_LOG_LEVEL_ERROR`; "fatal" is below it, "warn" above.
+const LOG_LEVEL_ERROR: c_int = 20;
 const EVENT_END_FILE: c_int = 7;
 const EVENT_FILE_LOADED: c_int = 8;
 const EVENT_VIDEO_RECONFIG: c_int = 17;
@@ -88,6 +99,7 @@ unsafe extern "C" {
     ) -> c_int;
     fn mpv_wait_event(ctx: *mut mpv_handle, timeout: f64) -> *mut mpv_event;
     fn mpv_wakeup(ctx: *mut mpv_handle);
+    fn mpv_request_log_messages(ctx: *mut mpv_handle, min_level: *const c_char) -> c_int;
     fn mpv_error_string(error: c_int) -> *const c_char;
 }
 
@@ -125,6 +137,13 @@ pub(crate) enum Event {
     Seek,
     PlaybackRestart,
     VideoReconfig,
+    /// mpv said something for its log. `origin` is the part of mpv that said it.
+    Log {
+        /// An error, as opposed to a warning.
+        serious: bool,
+        origin: String,
+        text: String,
+    },
     /// An observed property changed; `id` is what was given to [`Core::observe`].
     Property {
         id: u64,
@@ -285,6 +304,23 @@ impl Core {
                     _ => EndReason::Redirect,
                 })
             }
+            EVENT_LOG_MESSAGE => {
+                // SAFETY: for this event id `data` points to an `mpv_event_log_message`, whose
+                // strings are NUL-terminated and valid until the next `mpv_wait_event`.
+                let (message, origin, text) = unsafe {
+                    let message = &*event.data.cast::<mpv_event_log_message>();
+                    (
+                        message,
+                        CStr::from_ptr(message.prefix),
+                        CStr::from_ptr(message.text),
+                    )
+                };
+                Event::Log {
+                    serious: message.log_level <= LOG_LEVEL_ERROR,
+                    origin: origin.to_string_lossy().into_owned(),
+                    text: text.to_string_lossy().into_owned(),
+                }
+            }
             EVENT_PROPERTY_CHANGE => {
                 // SAFETY: for this event id `data` points to an `mpv_event_property`.
                 let property = unsafe { &*event.data.cast::<mpv_event_property>() };
@@ -302,6 +338,14 @@ impl Core {
             }
             _ => Event::Other,
         }
+    }
+
+    /// Asks for mpv's warnings and errors as [`Event::Log`].
+    pub(crate) fn request_warnings(&self) -> Result<(), String> {
+        // SAFETY: valid handle and a NUL-terminated level name.
+        check("log messages", unsafe {
+            mpv_request_log_messages(self.0.as_ptr(), c"warn".as_ptr())
+        })
     }
 
     /// Makes a pending or the next [`Core::wait_event`] return at once.

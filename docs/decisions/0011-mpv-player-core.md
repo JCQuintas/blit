@@ -72,7 +72,11 @@ a local server. In its final form the suite ran 20 times in a row without a fail
   its own libmpv (client API 2.2, which takes the older `loadfile` form): 22 of 22 on both.
   Windows has not linked this crate.
 - `Buffering` is wired to mpv's `paused-for-cache` but no test stalls a stream to see it.
-- mpv's log is not forwarded anywhere yet; that comes with logging in the app.
+- (Done since, 2026-12-04.) mpv's warnings and errors go to the `log` facade under the target
+  `mpv`, and the app prints them. mpv names the address when a load fails, and the address of a
+  converted stream carries the access token, so the query of every address is cut before the
+  text is logged. A test loads an unreachable address with a token-like query on real mpv and
+  finds the complaint in the log without the token; with the cut removed, it fails.
 - Audio device choice, passthrough and volume normalisation.
 - CI installs libmpv on Linux and macOS and leaves this crate out on Windows. The workflow has
   not run: the repository has no remote yet.

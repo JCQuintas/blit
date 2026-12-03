@@ -81,8 +81,7 @@ pub async fn report(client: Arc<Jellyfin>, kind: ReportKind, playing: NowPlaying
         ReportKind::Stopped => client.report_stopped(&playing).await,
     };
     if let Err(error) = sent {
-        // ponytail: stderr until the app has logging.
-        eprintln!("could not tell the server about playback ({kind:?}): {error}");
+        log::warn!("could not tell the server about playback ({kind:?}): {error}");
     }
 }
 

@@ -20,6 +20,7 @@ publish = false
 
 [workspace.dependencies]
 domain = { path = "crates/domain" }
+log = "0.4"
 url = "2"
 uuid = "1"
 # `Instant` that also works in the browser; std's panics on wasm32-unknown-unknown.

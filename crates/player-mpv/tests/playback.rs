@@ -786,3 +786,73 @@ fn a_header_that_cannot_be_passed_on_exactly_is_refused() {
     // Nothing was started.
     assert!(!rig.during(Duration::from_millis(300)).iter().any(is_loaded));
 }
+
+/// Everything logged during this test program, as (level, target, text).
+static LOGGED: std::sync::Mutex<Vec<(log::Level, String, String)>> =
+    std::sync::Mutex::new(Vec::new());
+
+struct KeepLogs;
+
+impl log::Log for KeepLogs {
+    fn enabled(&self, _: &log::Metadata) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record) {
+        LOGGED.lock().unwrap().push((
+            record.level(),
+            record.target().to_owned(),
+            record.args().to_string(),
+        ));
+    }
+
+    fn flush(&self) {}
+}
+
+#[test]
+fn what_mpv_complains_about_is_logged_without_the_query_of_the_address() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        log::set_logger(&KeepLogs).unwrap();
+        log::set_max_level(log::LevelFilter::Trace);
+    });
+
+    let mut rig = rig();
+    // Nothing listens on port 9. The query stands for the access token that the address of a
+    // converted stream carries.
+    let address = "http://127.0.0.1:9/videos/1/master.m3u8?ApiKey=SECRET-TOKEN&DeviceId=d";
+    rig.player
+        .load(LoadRequest::new(address.parse().unwrap(), MediaKind::Video))
+        .unwrap();
+    rig.until("EndOfFile", is_end);
+
+    // The complaint may arrive a moment after the end.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let about_the_address = loop {
+        let logged = LOGGED.lock().unwrap().clone();
+        let found: Vec<_> = logged
+            .into_iter()
+            .filter(|(_, target, text)| target == "mpv" && text.contains("master.m3u8"))
+            .collect();
+        if !found.is_empty() || Instant::now() > deadline {
+            break found;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(
+        !about_the_address.is_empty(),
+        "nothing logged: {:?}",
+        LOGGED.lock().unwrap()
+    );
+    for (level, _, text) in &about_the_address {
+        assert!(*level <= log::Level::Warn);
+        assert!(text.contains("master.m3u8?<redacted>"), "{text}");
+    }
+    let everything = LOGGED.lock().unwrap().clone();
+    assert!(
+        !everything
+            .iter()
+            .any(|(_, _, text)| text.contains("SECRET-TOKEN")),
+        "{everything:?}"
+    );
+}
