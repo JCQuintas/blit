@@ -8,13 +8,14 @@ use gpui::{
     App, Bounds, Context, MouseButton, TitlebarOptions, Window, WindowBounds, WindowOptions, div,
     point, prelude::*, px, rgb, size,
 };
-use jellyfin::{Jellyfin, PlayMethod};
+use jellyfin::{Jellyfin, NowPlaying, PlayMethod};
 use player::{
     CommandSource, Instant, LoadRequest, LocalAuthority, PlaybackCommand, PlaybackSession,
     Player as _, PlayerEvent, SessionEvent, Status,
+    reporting::{Report, ReportKind, ReportSchedule},
 };
 use player_mpv::MpvPlayer;
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 use url::Url;
 
 /// Where what is played comes from.
@@ -38,6 +39,10 @@ struct PlayerWindow {
     title: String,
     /// How the server delivers what is playing, once it has said.
     method: Option<PlayMethod>,
+    /// When the server is due to hear about playback.
+    reports: ReportSchedule,
+    /// What to tell it for each item it was asked about.
+    negotiated: HashMap<QueueId, NowPlaying>,
     problem: Option<String>,
     /// The view mpv draws into, and GPUI's handle for it. Declared after `session` so the
     /// player, which stops the drawing, goes first.
@@ -53,6 +58,8 @@ impl PlayerWindow {
             capabilities: PlayerCapabilities::default(),
             title: String::new(),
             method: None,
+            reports: ReportSchedule::new(),
+            negotiated: HashMap::new(),
             problem: None,
             #[cfg(target_os = "macos")]
             video: None,
@@ -133,11 +140,17 @@ impl PlayerWindow {
 
         match what {
             What::Direct(url) => {
-                let name = url
-                    .path_segments()
-                    .and_then(|mut parts| parts.next_back())
-                    .unwrap_or_default();
-                self.title = name.to_owned();
+                // A file by its name as the file system has it; an address by its last part.
+                let file = url.to_file_path().ok();
+                let file_name = file.as_deref().and_then(|path| path.file_name());
+                self.title = match file_name {
+                    Some(name) => name.to_string_lossy().into_owned(),
+                    None => url
+                        .path_segments()
+                        .and_then(|mut parts| parts.next_back())
+                        .unwrap_or_default()
+                        .to_owned(),
+                };
                 self.origin = Some(Origin::Direct(url));
                 self.play(
                     QueueItem::new("command-line", MediaKind::Video, self.title.clone()),
@@ -224,7 +237,50 @@ impl PlayerWindow {
                 }
             }
         }
+        let due = match &self.session {
+            Some(session) => self.reports.update(session.state(), Instant::now()),
+            None => Vec::new(),
+        };
+        for report in due {
+            self.send_report(report);
+        }
         cx.notify();
+    }
+
+    /// Tells the server, if there is one, what the schedule says is due.
+    fn send_report(&mut self, report: Report) {
+        let Some(Origin::Server {
+            network,
+            client: Some(client),
+            ..
+        }) = &self.origin
+        else {
+            return;
+        };
+        let Some(negotiated) = self.negotiated.get(&report.item) else {
+            return;
+        };
+        let playing = NowPlaying {
+            position: report.position,
+            paused: report.paused,
+            ..negotiated.clone()
+        };
+        if report.kind == ReportKind::Stopped {
+            self.negotiated.remove(&report.item);
+        }
+        network.send(server::report(client.clone(), report.kind, playing));
+    }
+
+    /// Ends playback. The server is told where it stopped, and that is waited for briefly;
+    /// then the player goes, which stops the drawing before mpv shuts down.
+    fn shut_down(&mut self) {
+        if let Some(report) = self.reports.finish() {
+            self.send_report(report);
+        }
+        if let Some(Origin::Server { network, .. }) = &self.origin {
+            network.finish(Duration::from_secs(3));
+        }
+        self.session = None;
     }
 
     /// Gets the session what it needs to play an item: at once for a plain address, after
@@ -252,8 +308,9 @@ impl PlayerWindow {
                     let negotiated = negotiating.await;
                     this.update(cx, |this, cx| {
                         match negotiated {
-                            Ok((request, method)) => {
-                                this.method = Some(method);
+                            Ok((request, playing)) => {
+                                this.method = Some(playing.method);
+                                this.negotiated.insert(queue_id, playing);
                                 if let Some(session) = &mut this.session {
                                     session.provide_source(queue_id, request);
                                 }
@@ -328,8 +385,7 @@ impl PlayerWindow {
                 Err(problem) => println!("check: no picture of the window: {problem}"),
             }
         }
-        // The player first: it stops the drawing before mpv goes away.
-        self.session = None;
+        self.shut_down();
         self.problem.is_none() && frames > 0 && position > Duration::from_secs(1)
     }
 
@@ -363,6 +419,13 @@ impl PlayerWindow {
     #[cfg(not(target_os = "macos"))]
     fn screenshot(&self, _: &Path) -> Result<(), String> {
         Err("not built for this platform yet".to_owned())
+    }
+}
+
+/// Closing the window ends playback the same way.
+impl Drop for PlayerWindow {
+    fn drop(&mut self) {
+        self.shut_down();
     }
 }
 

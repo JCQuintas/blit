@@ -19,6 +19,11 @@ of plan Step 2 and D5.
 - **The session asks, the app answers.** On `SourceNeeded` the app negotiates with the server on
   the network threads and calls `provide_source` with the address and the `Authorization` header.
   This is the path ADR 0008 designed; it had only run against the fake player before.
+- **The server is told what plays.** `player::reporting::ReportSchedule` decides when from the
+  session's state alone (start, every ten seconds, at once on pause and resume, the end with
+  the last position seen); it does no I/O and its timing is unit-tested. The app sends what is
+  due through the `jellyfin` crate, without waiting for the answer, and a failure is only noted.
+  On quitting it sends the end and waits up to three seconds for it.
 - **For now the app is told what to play on the command line**:
   `blitfin --server <address> --user <name> [--item <part of its name>] [--max-bitrate <bits/s>]`.
   The password comes from the environment variable `BLITFIN_PASSWORD`, not from an argument,
@@ -36,12 +41,18 @@ Against the disposable 12.4.0 server, on macOS, with the scripted check:
   which it was, and exit code 1.
 - The whole workspace, this app included, also builds, lints and passes its tests on Ubuntu 24.04
   in a container (no window was opened there).
+- Reports arrive: asked through `GET /Sessions` while the app played, the server named the item,
+  a position that kept up, and the play method; after the app quit it showed nothing playing.
+  The three calls are also checked one by one in `crates/jellyfin/tests/live.rs`.
 
 ## Not done
 
 - One device id for every installation, and no stored token: both need the settings store.
-- Nothing is reported back to the server (playback start, progress, stop), so the server does not
-  know what is playing and resume positions do not move.
-- A conversion is not stopped on the server when playback ends early. Telling the server
-  belongs with the reporting.
+- Starting where the user left off. The test server keeps a position only for items of at least
+  300 seconds, stopped between 5 % and 90 % (`MinResumeDurationSeconds`, `MinResumePct`,
+  `MaxResumePct` in its configuration), and the test clips are 30 and 60 seconds long, so this
+  could not be checked yet.
+- No report on a seek (the next periodic one covers it within ten seconds), none while paused,
+  and no keep-alive for a paused conversion.
+- Whether the end report makes the server stop a running conversion was not observed.
 - Only video items; only the first match by name.
