@@ -60,7 +60,8 @@ Status: accepted (2026-12-04). First real controls in the window both programs s
 - No real pointer or keyboard was used: keys went in through GPUI's dispatch, clicks only in
   tests. Whether a click over the picture reaches GPUI on macOS, where the picture is a native
   view, was not tried by hand.
-- Linux was not rerun for this change. On X11 the picture covers the bar (ADR 0017).
+- (Linux on Wayland was run later; see ADR 0021.) On X11 the picture covers the bar
+  (ADR 0017).
 - The pointer is not hidden with the controls: GPUI has no cursor style for that at this pin.
 - No volume slider, no track menus, no speed, no next and previous, no thumbnails on the bar.
 - A step forward near the end goes to the end, which ends the item.

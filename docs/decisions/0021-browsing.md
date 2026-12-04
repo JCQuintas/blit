@@ -55,15 +55,28 @@ With real mpv and the local Jellyfin 12.4.0 server on macOS, through scripted ru
 | `--item` with a name nothing has | says so, exit code 1 |
 | Blit | as before; escape does nothing there |
 
+The same on Linux, in a throwaway Arch container under headless sway on the NVIDIA machine of
+ADR 0017, at the commit that added the grid. Blitfin reached the Mac's test server through an
+SSH tunnel for the length of the run.
+
+| Run | Result |
+|---|---|
+| format, lint, tests, build | clean; 147 tests pass |
+| Blit, `right right down` | 25.83 s after 6 s, volume 0.95; the bar and its icons over the picture |
+| Blit, `space m f` | paused and muted |
+| Blitfin, no `--item` | the grid with the three posters on its own dark background |
+| select the third, enter, 4 s, escape | back at the grid, the third selected |
+| select the second, enter | plays; back button, line and bar over the picture; 119 frames in 4 s |
+| play the first, go back, play the second | the second plays: 179 frames. A second player in one run works |
+
 Tests: the player's back button and escape ask to leave and leave playback alone, and a player
 with nowhere to go back to offers neither; how many cards fit; which pictures go first; telling
 picture formats apart; the blur as a BMP; the scripted steps.
 
 ## Not done, not verified
 
-- **Not Linux, for anything since ADR 0017** (the controls, this). On Wayland the window is
-  transparent for the picture's sake; the grid paints its own background, which was not looked
-  at there.
+- On Linux only Wayland under sway, and only by scripted keys. Not X11, not GNOME or KDE, and
+  full screen was pressed but cannot be told apart from a tiled window there.
 - No home screen, no libraries, no series and seasons (episodes are in one flat list with the
   movies), no detail page, no search, sort or filter, no watched marks or progress on cards.
 - No sign-in screen: the server and user still come from the command line.
