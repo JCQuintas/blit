@@ -10,8 +10,8 @@ use app::Icon;
 use domain::{ImageKind, ItemId, ItemImage, ItemKind, MediaItem, MediaKind, UserData};
 use gpui::{
     AnyElement, App, Context, Div, EventEmitter, FocusHandle, Image, ImageFormat, KeyBinding,
-    ObjectFit, ScrollHandle, ScrollStrategy, Stateful, Task, UniformListScrollHandle, Window,
-    actions, div, img, prelude::*, px, relative, rgb, rgba, uniform_list,
+    KeyDownEvent, ObjectFit, ScrollHandle, ScrollStrategy, Stateful, Task, UniformListScrollHandle,
+    Window, actions, div, img, prelude::*, px, relative, rgb, rgba, uniform_list,
 };
 use images::{ImageRequest, Images, blurhash};
 use jellyfin::{ItemQuery, SortBy};
@@ -23,6 +23,7 @@ use std::{
     pin::Pin,
     rc::Rc,
     sync::Arc,
+    time::Duration,
 };
 
 actions!(
@@ -36,12 +37,18 @@ actions!(
         Back,
         ToggleWatched,
         ToggleFavourite,
-        SignOut
+        SignOut,
+        Search
     ]
 );
 
 /// The key context of the grid.
 const CONTEXT: &str = "Browse";
+/// The key context of the grid while it is searched: what is typed is the search, so the keys
+/// that are letters elsewhere do nothing else here.
+const SEARCHING: &str = "BrowseSearch";
+/// How long nothing has to be typed before the server is asked.
+const SEARCH_PAUSE: Duration = Duration::from_millis(300);
 
 pub(crate) fn bind_keys(cx: &mut App) {
     let context = Some(CONTEXT);
@@ -56,6 +63,16 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("w", ToggleWatched, context),
         KeyBinding::new("f", ToggleFavourite, context),
         KeyBinding::new("ctrl-shift-o", SignOut, context),
+        KeyBinding::new("/", Search, context),
+    ]);
+    let searching = Some(SEARCHING);
+    cx.bind_keys([
+        KeyBinding::new("left", MoveLeft, searching),
+        KeyBinding::new("right", MoveRight, searching),
+        KeyBinding::new("up", MoveUp, searching),
+        KeyBinding::new("down", MoveDown, searching),
+        KeyBinding::new("enter", Open, searching),
+        KeyBinding::new("escape", Back, searching),
     ]);
 }
 
@@ -241,6 +258,9 @@ struct Level {
     name: String,
     /// The folder whose contents these are. `None` at home, where the libraries are.
     parent: Option<ItemId>,
+    /// For a level that is a search: what is searched for. Its items are what was found
+    /// anywhere on the server.
+    search: Option<String>,
     items: Vec<MediaItem>,
     /// How many the server says there are; `None` until it has answered.
     total: Option<usize>,
@@ -257,6 +277,7 @@ impl Level {
         Self {
             name,
             parent,
+            search: None,
             items: Vec::new(),
             total: None,
             problem: None,
@@ -400,6 +421,14 @@ impl Browse {
         let connection = self.connection.clone();
         let depth = self.levels.len() - 1;
         let parent = self.level().parent.clone();
+        let search = self.level().search.clone();
+        if search.as_ref().is_some_and(|term| term.trim().is_empty()) {
+            // Nothing to search for yet.
+            let level = self.level_mut();
+            (level.items, level.total, level.selected) = (Vec::new(), None, 0);
+            level.loading = Task::ready(());
+            return cx.notify();
+        }
         if self.at_home() {
             let asking = connection.home();
             self.home_loading = cx.spawn(async move |this, cx| {
@@ -419,13 +448,25 @@ impl Browse {
         self.level_mut().loading = cx.spawn(async move |this, cx| {
             let mut start = 0;
             loop {
+                let query = match &search {
+                    // What is called something like it, wherever it is.
+                    Some(term) => ItemQuery {
+                        recursive: true,
+                        kinds: vec![ItemKind::Movie, ItemKind::Series, ItemKind::Episode],
+                        search: Some(term.trim().to_owned()),
+                        ..ItemQuery::default()
+                    },
+                    None => ItemQuery {
+                        parent: parent.clone(),
+                        ..ItemQuery::default()
+                    },
+                };
                 let page = connection
                     .items(ItemQuery {
-                        parent: parent.clone(),
                         sort: Some(SortBy::Name),
                         start,
                         limit: Some(PAGE),
-                        ..ItemQuery::default()
+                        ..query
                     })
                     .await;
                 let more = this.update(cx, |this, cx| {
@@ -504,8 +545,12 @@ impl Browse {
             .filter(|(name, _)| !name.is_empty())
             .map(|(name, count)| format!("{name}: {count}"))
             .collect();
+        let search = level
+            .search
+            .as_ref()
+            .map_or_else(String::new, |term| format!(" search={term:?}"));
         println!(
-            "check: screen=browse at={:?} items={} sections={sections:?} pictures={pictures} selected={selected:?} problem={problem:?}",
+            "check: screen=browse at={:?}{search} items={} sections={sections:?} pictures={pictures} selected={selected:?} problem={problem:?}",
             self.path(),
             level.items.len()
         );
@@ -574,7 +619,8 @@ impl Browse {
     /// brings the season along, so that the next one follows; anything else plays alone.
     fn run_from(&self, index: usize, item: MediaItem) -> Play {
         let items = &self.level().items;
-        if self.at_home() || item.kind != ItemKind::Episode {
+        let among_its_season = !self.at_home() && self.level().search.is_none();
+        if !among_its_season || item.kind != ItemKind::Episode {
             return Play {
                 items: vec![item],
                 start: 0,
@@ -655,6 +701,41 @@ impl Browse {
             .ok();
         })
         .detach();
+    }
+
+    /// Starts a search: a level of its own, empty until something is typed.
+    fn search(&mut self, cx: &mut Context<Self>) {
+        let mut level = Level::new("Search".to_owned(), None);
+        level.search = Some(String::new());
+        self.levels.push(level);
+        self.reload(cx);
+    }
+
+    /// A key while searching: it is typed into what is searched for, which the server is
+    /// asked about once the typing pauses. Backspace with nothing left to take ends the search.
+    fn search_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let key = &event.keystroke;
+        if key.modifiers.platform || key.modifiers.control {
+            return;
+        }
+        let Some(term) = &mut self.level_mut().search else {
+            return;
+        };
+        if key.key == "backspace" {
+            if term.pop().is_none() {
+                return self.back(cx);
+            }
+        } else if let Some(typed) = &key.key_char {
+            term.extend(typed.chars().filter(|character| !character.is_control()));
+        } else {
+            return;
+        }
+        cx.notify();
+        // Replacing the task drops the wait that was running.
+        self.level_mut().loading = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SEARCH_PAUSE).await;
+            this.update(cx, |this, cx| this.reload(cx)).ok();
+        });
     }
 
     /// Back up one level, unless this is home.
@@ -762,7 +843,8 @@ impl Browse {
         let selected = index == self.level().selected;
         let (progress, played) = (progress(item), item.user_data.played);
         let favourite = item.user_data.favorite;
-        let name = label(item, self.at_home());
+        // Away from its season, an episode says which series it is of.
+        let name = label(item, self.at_home() || self.level().search.is_some());
         let card = div()
             .id(("card", index))
             .debug_selector(|| format!("card-{index}"))
@@ -923,7 +1005,11 @@ impl Browse {
             return (problem.clone(), true);
         }
         let status = match level.total {
+            None if level.search.as_ref().is_some_and(String::is_empty) => {
+                "type what to look for".to_owned()
+            }
             None => "asking the server".to_owned(),
+            Some(0) if level.search.is_some() => "nothing is called that".to_owned(),
             // Home says what it has section by section.
             Some(_) if self.at_home() => String::new(),
             Some(0) => "nothing here".to_owned(),
@@ -974,6 +1060,21 @@ impl Browse {
             .gap_3()
             .children(back)
             .child(div().child(self.path()))
+            // What is searched for, as it is typed.
+            .children(self.level().search.as_ref().map(|term| {
+                div()
+                    .h(px(32.))
+                    .min_w(px(220.))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .rounded_md()
+                    .bg(rgb(0x111827))
+                    .border_1()
+                    .border_color(rgb(0x60a5fa))
+                    .child(term.clone())
+                    .child(div().w(px(1.)).h(px(18.)).bg(rgb(0xf9fafb)))
+            }))
             .child(
                 div()
                     .flex_1()
@@ -988,8 +1089,12 @@ impl Browse {
 impl Render for Browse {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let depth = self.levels.len() - 1;
+        let searching = self.level().search.is_some();
         let shape = if self.at_home() {
             WIDE
+        } else if searching {
+            // What is found is of all kinds; posters are what most of it has.
+            POSTER
         } else {
             Shape::of(&self.level().items)
         };
@@ -1018,7 +1123,9 @@ impl Render for Browse {
             .bg(rgb(0x0b0f19))
             .text_color(rgb(0xf9fafb))
             .track_focus(&self.focus)
-            .key_context(CONTEXT)
+            .key_context(if searching { SEARCHING } else { CONTEXT })
+            .on_action(cx.listener(|this, _: &Search, _, cx| this.search(cx)))
+            .on_key_down(cx.listener(|this, event, _, cx| this.search_key(event, cx)))
             .on_action(cx.listener(|this, _: &MoveLeft, _, cx| this.sideways(-1, cx)))
             .on_action(cx.listener(|this, _: &MoveRight, _, cx| this.sideways(1, cx)))
             .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.updown(false, cx)))

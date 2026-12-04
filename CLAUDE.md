@@ -25,7 +25,7 @@ Jellyfin client on GPUI (desktop + web).
   time and goes back to that server afterwards (docs/decisions/0019, 0028). For scripts,
   `-- --server <address> --user <name>` with the password in `BLITFIN_PASSWORD` does without
   the form. It shows what the server has to pick from; `--item <part of a name>`
-  plays that at once (docs/decisions/0021, 0023, 0026). Video output exists for macOS and Linux (on X11 the picture covers the
+  plays that at once (docs/decisions/0021, 0023, 0026, 0029). Video output exists for macOS and Linux (on X11 the picture covers the
   controls; docs/decisions/0017).
 - For either, `--check 5 --shot out.png` runs for five seconds without sound, prints what
   happened, saves a picture of the window, and exits with 0 only if the picture moved (or, for

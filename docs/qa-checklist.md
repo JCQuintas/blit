@@ -23,7 +23,7 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] A server behind `https://`: signing in works, and so does remote control (0022), which
   opens a secure socket of its own.
 
-## Browsing (0021, 0023, 0026, 0027)
+## Browsing (0021, 0023, 0026, 0027, 0029)
 
 - [ ] Home shows "Continue watching" and "Next up" when there is something for them, and the
   libraries. Pictures appear, blurred first on a slow connection.
@@ -33,6 +33,8 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] `w` and `f` on a card put the check and the heart on it, and Jellyfin's own web client
   shows the same.
 - [ ] Resize the window: the grid reflows, pictures stay sharp.
+- [ ] Press `/` and type part of a name on the keyboard: results come as the typing pauses.
+  Escape leaves the search.
 
 ## Playing (0013, 0017, 0018, 0024, 0025)
 
