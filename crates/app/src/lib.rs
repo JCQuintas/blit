@@ -13,6 +13,7 @@ mod picture;
 mod seek_bar;
 mod shot;
 mod source;
+mod tracks;
 mod window;
 
 pub use icons::Icon;

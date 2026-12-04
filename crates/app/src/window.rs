@@ -4,6 +4,7 @@ use crate::{
     picture::{Picture, TRANSPARENT_WINDOW},
     seek_bar::{SeekBar, SeekTo},
     source::{Located, Opened, Source},
+    tracks,
 };
 use domain::{ItemId, PlayerCapabilities, QueueId};
 use futures::{StreamExt as _, channel::mpsc};
@@ -14,7 +15,7 @@ use gpui::{
 };
 use player::{
     CommandSource, Instant, LocalAuthority, PlaybackCommand, PlaybackSession, PlaybackState,
-    Player as _, PlayerEvent, SessionEvent, Status,
+    Player as _, PlayerEvent, SessionEvent, Status, TrackId, TrackKind,
     reporting::{Report, ReportKind, ReportSchedule},
 };
 use player_mpv::MpvPlayer;
@@ -203,6 +204,8 @@ pub struct PlayerView {
     idle: bool,
     /// Counts down to `idle`.
     hide: Option<Task<()>>,
+    /// The list of tracks that is open, if one is: audio tracks or subtitles.
+    menu: Option<TrackKind>,
     options: PlayerOptions,
     _seeks: Subscription,
     /// Where the picture goes in this window. Declared after `session` so the player, which
@@ -253,6 +256,7 @@ impl PlayerView {
             focus,
             idle: false,
             hide: None,
+            menu: None,
             options,
             _seeks: seeks,
             picture: None,
@@ -457,7 +461,92 @@ impl PlayerView {
     /// The controls go out of the way only while something plays undisturbed.
     fn controls_shown(&self, cx: &App) -> bool {
         let playing = self.loaded().is_some_and(|state| !state.paused);
-        !(self.idle && playing) || self.problem.is_some() || self.seek_bar.read(cx).dragging()
+        !(self.idle && playing)
+            || self.problem.is_some()
+            || self.menu.is_some()
+            || self.seek_bar.read(cx).dragging()
+    }
+
+    /// What the file offers to choose from.
+    fn tracks(&self) -> &[player::Track] {
+        self.session
+            .as_ref()
+            .map_or(&[], |session| &session.state().tracks)
+    }
+
+    /// Switches to the next audio track or the next subtitles, if there is a choice.
+    fn next_track(&mut self, kind: TrackKind, cx: &mut Context<Self>) {
+        if let Some(next) = tracks::next(self.tracks(), kind) {
+            self.press(PlaybackCommand::SelectTrack(kind, next), cx);
+        }
+    }
+
+    /// Opens the list of tracks of a kind, or closes it if it is the one open.
+    fn toggle_menu(&mut self, kind: TrackKind, cx: &mut Context<Self>) {
+        self.menu = (self.menu != Some(kind)).then_some(kind);
+        self.wake(cx);
+        cx.notify();
+    }
+
+    /// The open list of tracks: one row a track, and for subtitles one for none.
+    fn track_menu(&self, kind: TrackKind, cx: &mut Context<Self>) -> Div {
+        let row = |name: String, to: Option<TrackId>, on: bool, cx: &mut Context<Self>| {
+            let mark = Icon::Check.element().size_4().text_color(if on {
+                rgb(0x60a5fa)
+            } else {
+                // Keeps its place, so that the names line up.
+                rgb(0x111827)
+            });
+            div()
+                .id(("track", to.map_or(0, |TrackId(id)| id.unsigned_abs() + 1)))
+                .debug_selector(|| match to {
+                    Some(TrackId(id)) => format!("track-{id}"),
+                    None => "track-none".to_owned(),
+                })
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_1()
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|style| style.bg(rgba(0xffffff26)))
+                .child(mark)
+                .child(name)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.menu = None;
+                    this.press(PlaybackCommand::SelectTrack(kind, to), cx);
+                }))
+        };
+        let offered: Vec<_> = tracks::of_kind(self.tracks(), kind)
+            .enumerate()
+            .map(|(index, track)| (tracks::label(track, index + 1), track.id, track.selected))
+            .collect();
+        let none_on = offered.iter().all(|(_, _, on)| !on);
+        div()
+            .absolute()
+            .right_3()
+            .bottom(px(68.))
+            .min_w(px(200.))
+            .flex()
+            .flex_col()
+            .p_1()
+            .rounded_lg()
+            .bg(rgba(0x111827f2))
+            .text_color(rgb(0xf9fafb))
+            .text_sm()
+            // A click here is for the list, not for what is behind it.
+            .occlude()
+            .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
+            .children(
+                (kind == TrackKind::Subtitle).then(|| row("None".to_owned(), None, none_on, cx)),
+            )
+            .children(
+                offered
+                    .into_iter()
+                    .map(|(name, id, on)| row(name, Some(id), on, cx))
+                    .collect::<Vec<_>>(),
+            )
     }
 
     /// Answers what the session asks for until it asks for nothing more, then tells the source
@@ -650,6 +739,21 @@ impl PlayerView {
                 ),
             )
             .child(self.seek_bar.clone())
+            // Offered where there is a choice: a second audio track, any subtitles at all.
+            .children(
+                (tracks::of_kind(self.tracks(), TrackKind::Audio).count() > 1).then(|| {
+                    button("audio", Icon::Audio).on_click(
+                        cx.listener(|this, _, _, cx| this.toggle_menu(TrackKind::Audio, cx)),
+                    )
+                }),
+            )
+            .children(
+                (tracks::of_kind(self.tracks(), TrackKind::Subtitle).count() > 0).then(|| {
+                    button("subtitles", Icon::Subtitles).on_click(
+                        cx.listener(|this, _, _, cx| this.toggle_menu(TrackKind::Subtitle, cx)),
+                    )
+                }),
+            )
             .children((volume < 1.).then(|| {
                 div()
                     .flex_none()
@@ -699,12 +803,16 @@ impl PlayerView {
         // `None` where the picture is drawn by someone who does not count (mpv's own window).
         let frames = self.picture.as_ref().and_then(Picture::frames_drawn);
         let drawn = frames.map_or_else(|| "unknown".to_owned(), |frames| frames.to_string());
+        let (audio, subtitles) = (
+            tracks::selected(self.tracks(), TrackKind::Audio),
+            tracks::selected(self.tracks(), TrackKind::Subtitle),
+        );
         let from_the_source = match self.source.summary() {
             summary if summary.is_empty() => summary,
             summary => format!(" {summary}"),
         };
         println!(
-            "check: status={status} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
+            "check: status={status} audio={audio:?} subtitles={subtitles:?} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
             position.as_secs_f64(),
             self.title,
             self.problem
@@ -731,6 +839,7 @@ impl Render for PlayerView {
         let shown = self.controls_shown(cx);
         let heading = shown.then(|| self.heading(cx));
         let controls = shown.then(|| self.controls(window, cx));
+        let menu = self.menu.map(|kind| self.track_menu(kind, cx));
         let picture = self.picture.as_ref();
         // Where the picture is below the window, the window paints nothing over it.
         let see_through = picture.is_some_and(Picture::shows_through_the_window);
@@ -755,8 +864,16 @@ impl Render for PlayerView {
                 window.toggle_fullscreen();
                 this.wake(cx);
             }))
+            .on_action(cx.listener(|this, _: &keys::NextAudio, _, cx| {
+                this.next_track(TrackKind::Audio, cx);
+            }))
+            .on_action(cx.listener(|this, _: &keys::NextSubtitles, _, cx| {
+                this.next_track(TrackKind::Subtitle, cx);
+            }))
             .on_action(cx.listener(|this, _: &keys::Back, window, cx| {
-                if window.is_fullscreen() {
+                if this.menu.take().is_some() {
+                    cx.notify();
+                } else if window.is_fullscreen() {
                     window.toggle_fullscreen();
                 } else if this.options.can_go_back {
                     cx.emit(Back);
@@ -766,6 +883,10 @@ impl Render for PlayerView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    // With a list open, a click beside it only closes it.
+                    if this.menu.take().is_some() {
+                        return cx.notify();
+                    }
                     // A double click is two clicks, so the pause it toggled is back where it was.
                     if event.click_count == 2 {
                         window.toggle_fullscreen();
@@ -778,6 +899,7 @@ impl Render for PlayerView {
             // Drawn after the video and above it: the controls are GPUI's.
             .children(heading)
             .children(controls)
+            .children(menu)
     }
 }
 
@@ -992,6 +1114,95 @@ mod tests {
                 Call::SetMuted(true),
                 Call::SetMuted(false)
             ]
+        );
+    }
+
+    /// A file with two audio tracks and one set of subtitles, as the player would report it,
+    /// with these selected (`None` for no subtitles).
+    fn offers(audio: i64, subtitles: Option<i64>) -> PlayerEvent {
+        let track = |id, kind, title: &str, selected| player::Track {
+            id: TrackId(id),
+            kind,
+            title: Some(title.to_owned()),
+            language: None,
+            codec: None,
+            selected,
+        };
+        PlayerEvent::TracksChanged(vec![
+            track(1, TrackKind::Video, "Picture", true),
+            track(1, TrackKind::Audio, "Tone A", audio == 1),
+            track(2, TrackKind::Audio, "Tone B", audio == 2),
+            track(1, TrackKind::Subtitle, "Words", subtitles == Some(1)),
+        ])
+    }
+
+    #[gpui::test]
+    fn keys_go_to_the_next_audio_track_and_through_the_subtitles(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+
+        // Nothing to choose from yet: no buttons, and the keys do nothing.
+        assert_eq!(cx.debug_bounds("audio"), None);
+        assert_eq!(cx.debug_bounds("subtitles"), None);
+        cx.simulate_keystrokes("a s");
+        assert_eq!(handle.calls(), []);
+
+        handle.emit(offers(1, None));
+        hear(&view, &handle, cx);
+        assert!(cx.debug_bounds("audio").is_some() && cx.debug_bounds("subtitles").is_some());
+        cx.simulate_keystrokes("a s");
+        let audio = |id| Call::SelectTrack(TrackKind::Audio, Some(TrackId(id)));
+        let subtitles = |id: Option<i64>| Call::SelectTrack(TrackKind::Subtitle, id.map(TrackId));
+        assert_eq!(handle.calls(), [audio(2), subtitles(Some(1))]);
+        handle.clear_calls();
+
+        // The player says it did; the next presses go on from there.
+        handle.emit(offers(2, Some(1)));
+        hear(&view, &handle, cx);
+        cx.simulate_keystrokes("a s");
+        assert_eq!(handle.calls(), [audio(1), subtitles(None)]);
+    }
+
+    #[gpui::test]
+    fn a_track_is_picked_from_its_list(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+        handle.emit(offers(1, None));
+        hear(&view, &handle, cx);
+        let click = |on: &'static str, cx: &mut VisualTestContext| {
+            let at = cx.debug_bounds(on).unwrap().center();
+            cx.simulate_click(at, Modifiers::none());
+        };
+
+        // The list opens on its button and closes on it again, on escape, and on a click
+        // beside it, none of which touches playback.
+        click("subtitles", cx);
+        assert!(cx.debug_bounds("track-none").is_some() && cx.debug_bounds("track-1").is_some());
+        click("subtitles", cx);
+        assert_eq!(cx.debug_bounds("track-none"), None);
+        click("subtitles", cx);
+        cx.simulate_keystrokes("escape");
+        assert_eq!(cx.debug_bounds("track-none"), None);
+        click("subtitles", cx);
+        cx.simulate_click(point(px(200.), px(200.)), Modifiers::none());
+        assert_eq!(cx.debug_bounds("track-none"), None);
+        assert_eq!(handle.calls(), []);
+
+        // A row picks its track and closes the list.
+        click("subtitles", cx);
+        click("track-1", cx);
+        assert_eq!(
+            handle.calls(),
+            [Call::SelectTrack(TrackKind::Subtitle, Some(TrackId(1)))]
+        );
+        assert_eq!(cx.debug_bounds("track-1"), None);
+        handle.clear_calls();
+
+        // The audio list has no row for none.
+        click("audio", cx);
+        assert_eq!(cx.debug_bounds("track-none"), None);
+        click("track-2", cx);
+        assert_eq!(
+            handle.calls(),
+            [Call::SelectTrack(TrackKind::Audio, Some(TrackId(2)))]
         );
     }
 

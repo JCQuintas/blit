@@ -12,6 +12,8 @@ actions!(
         VolumeDown,
         ToggleMute,
         ToggleFullscreen,
+        NextAudio,
+        NextSubtitles,
         Back
     ]
 );
@@ -29,7 +31,9 @@ pub(crate) fn bind(cx: &mut App) {
         KeyBinding::new("down", VolumeDown, context),
         KeyBinding::new("m", ToggleMute, context),
         KeyBinding::new("f", ToggleFullscreen, context),
-        // Out of full screen, or back to where the player was opened from.
+        KeyBinding::new("a", NextAudio, context),
+        KeyBinding::new("s", NextSubtitles, context),
+        // Closes a menu, leaves full screen, or goes back to where the player was opened from.
         KeyBinding::new("escape", Back, context),
     ]);
 }
