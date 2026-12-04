@@ -5,6 +5,7 @@ members = [
     "crates/blit",
     "crates/blitfin",
     "crates/domain",
+    "crates/images",
     "crates/jellyfin",
     "crates/jellyfin-api",
     "crates/platform",

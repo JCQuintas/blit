@@ -63,7 +63,8 @@ for _ in range(60):  # library scan is async
                query={"userId": user_id, "recursive": "true", "includeItemTypes": "Movie",
                       "fields": "MediaSources"})
     items = res["Items"]
-    if len(items) >= 3:  # the three clips of make-media.sh
+    # The three clips of make-media.sh, each with the poster and the backdrop next to it.
+    if len(items) >= 3 and all(i["ImageTags"].get("Primary") and i["BackdropImageTags"] for i in items):
         break
     time.sleep(2)
 

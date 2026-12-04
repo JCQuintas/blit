@@ -1,9 +1,9 @@
 //! Browsing: item queries and the mapping from wire models to `domain` models.
 
 use crate::{Error, Jellyfin, Result};
-use domain::{ItemId, ItemKind, Library, LibraryKind, MediaItem, Page, UserData};
+use domain::{ItemId, ItemImage, ItemKind, Library, LibraryKind, MediaItem, Page, UserData};
 use jellyfin_api::types;
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,6 +153,21 @@ fn from_api_kind(kind: Option<types::BaseItemKind>) -> ItemKind {
 /// `None` for an entry without an id, which nothing could be done with.
 pub(crate) fn media_item(dto: types::BaseItemDto) -> Option<MediaItem> {
     let user = dto.user_data;
+    // A picture's blur hash is listed under the picture's tag, per kind of picture.
+    let mut blurs = dto.image_blur_hashes;
+    let image = |tag: Option<String>, blurs: Option<&mut HashMap<String, Option<String>>>| {
+        tag.map(|tag| ItemImage {
+            blurhash: blurs.and_then(|blurs| blurs.remove(&tag)).flatten(),
+            tag,
+        })
+    };
+    let primary = dto
+        .image_tags
+        .and_then(|mut tags| tags.remove("Primary"))
+        .flatten();
+    let backdrop = dto
+        .backdrop_image_tags
+        .and_then(|tags| tags.into_iter().next());
     Some(MediaItem {
         id: item_id(dto.id?),
         name: dto.name.unwrap_or_default(),
@@ -175,10 +190,8 @@ pub(crate) fn media_item(dto: types::BaseItemDto) -> Option<MediaItem> {
                 .map(ticks)
                 .unwrap_or_default(),
         },
-        primary_image_tag: dto
-            .image_tags
-            .and_then(|mut tags| tags.remove("Primary"))
-            .flatten(),
+        primary_image: image(primary, blurs.as_mut().map(|blurs| &mut blurs.primary)),
+        backdrop_image: image(backdrop, blurs.as_mut().map(|blurs| &mut blurs.backdrop)),
     })
 }
 

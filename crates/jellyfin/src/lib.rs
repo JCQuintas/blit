@@ -9,6 +9,7 @@ mod client;
 mod clock;
 mod error;
 mod identity;
+mod images;
 mod items;
 mod playback;
 mod profile;

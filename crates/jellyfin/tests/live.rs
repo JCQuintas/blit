@@ -13,8 +13,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use domain::{
-    AudioCodec, Container, ItemKind, LibraryKind, MediaKind, PlayerCapabilities, VideoCapabilities,
-    VideoCodec, VideoFormat,
+    AudioCodec, Container, ImageKind, ItemKind, LibraryKind, MediaKind, PlayerCapabilities,
+    VideoCapabilities, VideoCodec, VideoFormat,
 };
 use jellyfin::{
     ClientIdentity, Error, Incoming, ItemQuery, Jellyfin, NowPlaying, PlayMethod, PlaybackSource,
@@ -504,4 +504,84 @@ async fn the_socket_stays_up_and_brings_news() {
 /// `web_time::Instant` is `std::time::Instant` outside the browser.
 fn jellyfin_instant() -> std::time::Instant {
     std::time::Instant::now()
+}
+
+/// Width and height of a JPEG, from its frame header.
+fn jpeg_size(bytes: &[u8]) -> Option<(u16, u16)> {
+    let mut at = 2;
+    while at + 9 < bytes.len() && bytes[at] == 0xff {
+        let (marker, length) = (
+            bytes[at + 1],
+            usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]])),
+        );
+        // Start of frame, in any of its codings.
+        if matches!(marker, 0xc0..=0xc3) {
+            let number = |from: usize| u16::from_be_bytes([bytes[from], bytes[from + 1]]);
+            return Some((number(at + 7), number(at + 5)));
+        }
+        at += 2 + length;
+    }
+    None
+}
+
+/// Needs the posters and backdrops of `spikes/fixtures/make-media.sh` (600x900 and 1280x720).
+#[tokio::test]
+async fn pictures_come_scaled_down_and_need_no_sign_in() {
+    let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
+        eprintln!("skipped: BLITFIN_TEST_SERVER is not set");
+        return;
+    };
+    let identity = |device_id: &str| ClientIdentity {
+        client: "Blitfin".into(),
+        device: "live test".into(),
+        device_id: device_id.into(),
+        version: "0.1.0".into(),
+    };
+    let mut client = Jellyfin::new(&server, identity("blitfin-live-pictures")).unwrap();
+    client.sign_in("spike", "spike").await.unwrap();
+    let page = client
+        .items(&ItemQuery {
+            recursive: true,
+            kinds: vec![ItemKind::Movie],
+            search: Some("Long".into()),
+            ..ItemQuery::default()
+        })
+        .await
+        .unwrap();
+    let item = &page.items[0];
+    let poster = item.primary_image.as_ref().expect("a poster");
+    let backdrop = item.backdrop_image.as_ref().expect("a backdrop");
+    assert!(poster.blurhash.as_ref().is_some_and(|hash| hash.len() >= 6));
+    assert!(
+        backdrop
+            .blurhash
+            .as_ref()
+            .is_some_and(|hash| hash.len() >= 6)
+    );
+
+    // Someone who never signed in gets the pictures too.
+    let stranger = Jellyfin::new(&server, identity("blitfin-live-pictures-stranger")).unwrap();
+    let size = async |kind, tag: &str, width| {
+        let picture = stranger.image(&item.id, kind, tag, width).await.unwrap();
+        jpeg_size(&picture)
+    };
+    assert_eq!(
+        size(ImageKind::Primary, &poster.tag, 120).await,
+        Some((120, 180))
+    );
+    assert_eq!(
+        size(ImageKind::Backdrop, &backdrop.tag, 320).await,
+        Some((320, 180))
+    );
+    // Never scaled up.
+    assert_eq!(
+        size(ImageKind::Primary, &poster.tag, 4000).await,
+        Some((600, 900))
+    );
+
+    let nothing = domain::ItemId::from("0123456789abcdef0123456789abcdef");
+    assert_eq!(
+        stranger.image(&nothing, ImageKind::Primary, "x", 120).await,
+        Err(Error::NotFound)
+    );
 }

@@ -67,6 +67,12 @@ impl Jellyfin {
         })
     }
 
+    /// For requests the generated client has no call for, such as pictures. It sends the same
+    /// identity and token.
+    pub(crate) fn http(&self) -> &reqwest::Client {
+        jellyfin_api::ClientInfo::client(&self.api)
+    }
+
     pub fn base_url(&self) -> &str {
         &self.base_url
     }

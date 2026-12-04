@@ -95,12 +95,12 @@
    "Formats": [],
    "Bitrate": 7795707,
    "RequiredHttpHeaders": {},
-   "TranscodingUrl": "/videos/032b236d-66b1-2a4e-62af-13fd263d9418/master.m3u8?DeviceId=fixture-recorder&MediaSourceId=032b236d66b12a4e62af13fd263d9418&VideoCodec=h264&AudioCodec=aac&AudioStreamIndex=1&VideoBitrate=999871930&AudioBitrate=128070&AudioSampleRate=44100&MaxFramerate=30&SegmentContainer=ts&PlaySessionId=518b694e47d7469f8ba96b86b8fe4441&ApiKey=test-token&RequireAvc=false&EnableAudioVbrEncoding=true&Tag=967de92b51a80f7509629e5605e70a5d&h264-level=40&h264-videobitdepth=8&h264-profile=high&h264-audiochannels=1&aac-profile=lc&TranscodeReasons=DirectPlayError",
+   "TranscodingUrl": "/videos/032b236d-66b1-2a4e-62af-13fd263d9418/master.m3u8?DeviceId=fixture-recorder&MediaSourceId=032b236d66b12a4e62af13fd263d9418&VideoCodec=h264&AudioCodec=aac&AudioStreamIndex=1&VideoBitrate=999871930&AudioBitrate=128070&AudioSampleRate=44100&MaxFramerate=30&SegmentContainer=ts&PlaySessionId=5779e160913542668375e1860ba438ae&ApiKey=test-token&RequireAvc=false&EnableAudioVbrEncoding=true&Tag=967de92b51a80f7509629e5605e70a5d&h264-level=40&h264-videobitdepth=8&h264-profile=high&h264-audiochannels=1&aac-profile=lc&TranscodeReasons=DirectPlayError",
    "TranscodingSubProtocol": "hls",
    "TranscodingContainer": "ts",
    "DefaultAudioStreamIndex": 1,
    "HasSegments": false
   }
  ],
- "PlaySessionId": "518b694e47d7469f8ba96b86b8fe4441"
+ "PlaySessionId": "5779e160913542668375e1860ba438ae"
 }

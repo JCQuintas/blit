@@ -45,6 +45,24 @@ pub struct UserData {
     pub resume_position: Duration,
 }
 
+/// Which of an item's pictures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ImageKind {
+    /// The poster or cover.
+    Primary,
+    /// The wide picture shown behind an item's details.
+    Backdrop,
+}
+
+/// One of an item's pictures, as the server describes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemImage {
+    /// Changes whenever the picture does, so a picture can be cached under it for good.
+    pub tag: String,
+    /// A short text that decodes to a blur of the picture, to show until it has loaded.
+    pub blurhash: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MediaItem {
     pub id: ItemId,
@@ -60,8 +78,9 @@ pub struct MediaItem {
     /// For episodes: the season number.
     pub parent_index_number: Option<i32>,
     pub user_data: UserData,
-    /// Cache key of the primary image, if the item has one.
-    pub primary_image_tag: Option<String>,
+    pub primary_image: Option<ItemImage>,
+    /// The first backdrop, if the item has any.
+    pub backdrop_image: Option<ItemImage>,
 }
 
 /// One page of a larger result.

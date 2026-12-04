@@ -1,0 +1,20 @@
+[package]
+name = "images"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Pictures for the UI, without the UI: which size to ask a server for, a cache in front of the
+# asking, and the blur shown until a picture is there. Nothing here decodes a picture or knows
+# a server; the same code runs in a browser.
+[dependencies]
+domain.workspace = true
+log.workspace = true
+platform = { path = "../platform" }
+
+[dev-dependencies]
+futures = "0.3"

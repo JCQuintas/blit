@@ -4,7 +4,7 @@
    "Name": "Movies",
    "ServerId": "bd9c0d97a0454183a10837b4de223618",
    "Id": "f137a2dd21bbc1b99aa5c0f6bf02a805",
-   "Etag": "424ed0cda93ddfb5a86d50993e231849",
+   "Etag": "d023630c9a0976ebc54efe14aaaa8835",
    "DateCreated": "2026-11-28T23:49:07.1658415Z",
    "DateLastMediaAdded": "0001-01-01T00:00:00.0000000Z",
    "CanDelete": false,
@@ -38,10 +38,17 @@
    "SpecialFeatureCount": 0,
    "DisplayPreferencesId": "f137a2dd21bbc1b99aa5c0f6bf02a805",
    "Tags": [],
+   "PrimaryImageAspectRatio": 1.7777777777777777,
    "CollectionType": "movies",
-   "ImageTags": {},
+   "ImageTags": {
+    "Primary": "742d04ad5539935bf6c3c72c81070386"
+   },
    "BackdropImageTags": [],
-   "ImageBlurHashes": {},
+   "ImageBlurHashes": {
+    "Primary": {
+     "742d04ad5539935bf6c3c72c81070386": "W9C~GQW-8_A+A*#[w~bYO8nTn,bX8zR%pqxJsFsASbV[sYtQoLRj"
+    }
+   },
    "Chapters": [],
    "LocationType": "FileSystem",
    "MediaType": "Unknown",

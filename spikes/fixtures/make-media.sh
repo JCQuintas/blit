@@ -34,4 +34,18 @@ mkdir -p "$(dirname "$hdr")" "$(dirname "$sdr")" "$(dirname "$long")"
   -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p -g 48 \
   -c:a aac -b:a 64k -movflags +faststart "$long"
 
-ls -lh "$hdr" "$sdr" "$long"
+# A poster and a backdrop next to each clip, which Jellyfin takes as the item's images. A
+# different test pattern per clip, so they can be told apart in a grid.
+artwork() { # <clip> <lavfi source>
+  local dir
+  dir="$(dirname "$1")"
+  [ -f "$dir/poster.jpg" ] || ffmpeg -hide_banner -loglevel error -y \
+    -f lavfi -i "$2=size=600x900" -frames:v 1 -update 1 -q:v 3 "$dir/poster.jpg"
+  [ -f "$dir/backdrop.jpg" ] || ffmpeg -hide_banner -loglevel error -y \
+    -f lavfi -i "$2=size=1280x720" -frames:v 1 -update 1 -q:v 3 "$dir/backdrop.jpg"
+}
+artwork "$hdr" mandelbrot
+artwork "$sdr" testsrc2
+artwork "$long" smptehdbars
+
+ls -lh "$hdr" "$sdr" "$long" "$M"/*/poster.jpg "$M"/*/backdrop.jpg

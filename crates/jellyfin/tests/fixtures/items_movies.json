@@ -19,9 +19,20 @@
     "ItemId": "e595bc6eecc1fe60d1cd59b0fd7b6707"
    },
    "VideoType": "VideoFile",
-   "ImageTags": {},
-   "BackdropImageTags": [],
-   "ImageBlurHashes": {},
+   "ImageTags": {
+    "Primary": "001f97739b1b9877f0852760bca107ea"
+   },
+   "BackdropImageTags": [
+    "f9ee715d78ecdbb0ff5c3459a6a2d201"
+   ],
+   "ImageBlurHashes": {
+    "Backdrop": {
+     "f9ee715d78ecdbb0ff5c3459a6a2d201": "WbM5h{t7#TTC2h,_=hbYSvnmaxkU;DbE79R.sGs.=~afNFkUW;j0"
+    },
+    "Primary": {
+     "001f97739b1b9877f0852760bca107ea": "d,LMDI;q$9t7#@k9ayf8[iobSJsl%LV]X4kBwJOQS0Ne"
+    }
+   },
    "LocationType": "FileSystem",
    "MediaType": "Video"
   },
@@ -37,17 +48,28 @@
    "Type": "Movie",
    "UserData": {
     "PlaybackPositionTicks": 0,
-    "PlayCount": 2,
+    "PlayCount": 38,
     "IsFavorite": false,
-    "LastPlayedDate": "2026-12-03T22:07:31.4497622Z",
+    "LastPlayedDate": "2026-12-03T23:10:11.527661Z",
     "Played": true,
     "Key": "032b236d-66b1-2a4e-62af-13fd263d9418",
     "ItemId": "032b236d66b12a4e62af13fd263d9418"
    },
    "VideoType": "VideoFile",
-   "ImageTags": {},
-   "BackdropImageTags": [],
-   "ImageBlurHashes": {},
+   "ImageTags": {
+    "Primary": "eeea2f144160aa281d8b8f484edbbaca"
+   },
+   "BackdropImageTags": [
+    "13cd1647693a8d495980e189d28e2fe3"
+   ],
+   "ImageBlurHashes": {
+    "Backdrop": {
+     "13cd1647693a8d495980e189d28e2fe3": "W~LN_N;?oYz6ms^IxvoHa_nUWCs-X8axW;jZW;ayxus8bYi~aioJ"
+    },
+    "Primary": {
+     "eeea2f144160aa281d8b8f484edbbaca": "d~KBt0,$tJ@Bt8W,W.nmWqWoWpa}oyjrW.ahn,W.W.jc"
+    }
+   },
    "LocationType": "FileSystem",
    "MediaType": "Video"
   },
@@ -64,17 +86,28 @@
    "UserData": {
     "PlayedPercentage": 25,
     "PlaybackPositionTicks": 900000000,
-    "PlayCount": 5,
+    "PlayCount": 32,
     "IsFavorite": false,
-    "LastPlayedDate": "2026-12-03T22:30:16.308345Z",
+    "LastPlayedDate": "2026-12-04T06:43:33.9240203Z",
     "Played": false,
     "Key": "49d21215-9c0d-aa68-cf45-2534eaf42e4a",
     "ItemId": "49d212159c0daa68cf452534eaf42e4a"
    },
    "VideoType": "VideoFile",
-   "ImageTags": {},
-   "BackdropImageTags": [],
-   "ImageBlurHashes": {},
+   "ImageTags": {
+    "Primary": "90670965e667d81c9445be0906636c2d"
+   },
+   "BackdropImageTags": [
+    "dcb7419f4bbbfba64a6dd6d4018bf274"
+   ],
+   "ImageBlurHashes": {
+    "Backdrop": {
+     "dcb7419f4bbbfba64a6dd6d4018bf274": "WWF$@L*DMMq+OkUEyVtewP+SO95QITxHVsMejFWC?HS0t4yAobxt"
+    },
+    "Primary": {
+     "90670965e667d81c9445be0906636c2d": "ddG9W[??MzU}titexI+*M_xHjEMy%NNGW;tjbvkBWrn,"
+    }
+   },
    "LocationType": "FileSystem",
    "MediaType": "Video"
   }

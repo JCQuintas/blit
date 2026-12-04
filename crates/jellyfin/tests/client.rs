@@ -5,8 +5,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use domain::{
-    ItemId, ItemKind, Library, LibraryKind, MediaKind, PlayerCapabilities, UserData,
-    VideoCapabilities, VideoFormat,
+    ImageKind, ItemId, ItemImage, ItemKind, Library, LibraryKind, MediaKind, PlayerCapabilities,
+    UserData, VideoCapabilities, VideoFormat,
 };
 use jellyfin::{
     ClientIdentity, Error, ItemQuery, Jellyfin, NowPlaying, PlayMethod, ServerClock, ServerTime,
@@ -209,6 +209,92 @@ async fn items_sends_the_query_and_maps_the_answer() {
     assert!(!long.user_data.played);
     assert_eq!(first.user_data, UserData::default());
     assert_eq!(first.series_name, None);
+
+    // Each clip has a poster and a backdrop; a picture's blur hash is listed under its tag.
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    let poster = text(&recorded["Items"][0]["ImageTags"]["Primary"]);
+    let backdrop = text(&recorded["Items"][0]["BackdropImageTags"][0]);
+    let blurs = &recorded["Items"][0]["ImageBlurHashes"];
+    assert_eq!(
+        first.primary_image,
+        Some(ItemImage {
+            blurhash: Some(text(&blurs["Primary"][&poster])),
+            tag: poster,
+        })
+    );
+    assert_eq!(
+        first.backdrop_image,
+        Some(ItemImage {
+            blurhash: Some(text(&blurs["Backdrop"][&backdrop])),
+            tag: backdrop,
+        })
+    );
+}
+
+#[tokio::test]
+async fn an_item_without_pictures_or_blur_hashes_has_none() {
+    let server = MockServer::start().await;
+    let mut answer = fixture("items_movies");
+    let item = &mut answer["Items"][0];
+    item["ImageTags"] = json!({ "Logo": "a-logo" });
+    item["BackdropImageTags"] = json!([]);
+    // A picture the server has no blur hash for, and no list of them at all.
+    let second = &mut answer["Items"][1];
+    second.as_object_mut().unwrap().remove("ImageBlurHashes");
+    Mock::given(method("GET"))
+        .and(path("/Items"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&answer))
+        .mount(&server)
+        .await;
+    let client = signed_in(&server).await;
+    let query = ItemQuery {
+        recursive: true,
+        ..ItemQuery::default()
+    };
+    let page = client.items(&query).await.unwrap();
+
+    assert_eq!(page.items[0].primary_image, None);
+    assert_eq!(page.items[0].backdrop_image, None);
+    let poster = page.items[1].primary_image.as_ref().unwrap();
+    assert_eq!(poster.tag, answer["Items"][1]["ImageTags"]["Primary"]);
+    assert_eq!(poster.blurhash, None);
+}
+
+#[tokio::test]
+async fn a_picture_is_asked_for_by_tag_and_width() {
+    let server = MockServer::start().await;
+    let item = ItemId::from("0123abcd");
+    Mock::given(method("GET"))
+        .and(path("/Items/0123abcd/Images/Primary"))
+        .and(query_param("tag", "a tag&more"))
+        .and(query_param("maxWidth", "320"))
+        .and(query_param("quality", "90"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![0xff, 0xd8, 0xff, 1, 2]))
+        .expect(1)
+        .mount(&server)
+        .await;
+    // Nobody has signed in: pictures need no token.
+    let client = Jellyfin::new(&server.uri(), identity()).unwrap();
+
+    let picture = client
+        .image(&item, ImageKind::Primary, "a tag&more", 320)
+        .await
+        .unwrap();
+    assert_eq!(picture, [0xff, 0xd8, 0xff, 1, 2]);
+
+    // The other kind is not mocked, so the mock server answers 404.
+    let missing = client.image(&item, ImageKind::Backdrop, "t", 320).await;
+    assert_eq!(missing, Err(Error::NotFound));
+
+    // The address keeps a path the server is reached under.
+    let behind = Jellyfin::new("https://example.org/jellyfin/", identity()).unwrap();
+    let url = behind
+        .image_url(&item, ImageKind::Backdrop, "t", 1280)
+        .unwrap();
+    assert_eq!(
+        url.as_str(),
+        "https://example.org/jellyfin/Items/0123abcd/Images/Backdrop?tag=t&maxWidth=1280&quality=90"
+    );
 }
 
 #[tokio::test]
