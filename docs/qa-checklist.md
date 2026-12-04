@@ -1,0 +1,71 @@
+# What to try by hand
+
+The scripted runs press keys through GPUI and read what the programs print. They do not click,
+do not type on a real keyboard, do not listen, and only ran on macOS and on Linux under
+headless sway. This list is what that leaves: things a person has to do once per platform
+before a release. Each line says what to do and what should happen; the decision record in
+brackets has the background.
+
+Start the test server as `CLAUDE.md` says, or use a real one.
+
+## Signing in (0019, 0028)
+
+- [ ] Start `blitfin` with nothing known: the form shows. **Type** an address, a name and a
+  password on the keyboard. Every character arrives, also ones that need shift or a dead key.
+- [ ] Paste an address with the platform's paste key.
+- [ ] Click each field and the "Sign in" button.
+- [ ] A wrong password says so and leaves the address and the name.
+- [ ] Quit and start again: home shows without the form.
+- [ ] Without `BLITFIN_SECRETS=file`: the token is in the system's keychain (Keychain Access on
+  macOS, Seahorse or KWallet on Linux), and a second start reads it without asking, or asks
+  once and then no more.
+- [ ] "Sign out" on home, by click: the form comes back; the next start shows the form too.
+- [ ] A server behind `https://`: signing in works, and so does remote control (0022), which
+  opens a secure socket of its own.
+
+## Browsing (0021, 0023, 0026, 0027)
+
+- [ ] Home shows "Continue watching" and "Next up" when there is something for them, and the
+  libraries. Pictures appear, blurred first on a slow connection.
+- [ ] Click a library, a series, a season, an episode. Click the back arrow.
+- [ ] Scroll a library with more items than fit, with the wheel and with the arrow keys; the
+  selection stays in view. In a library of thousands, memory stays level while scrolling.
+- [ ] `w` and `f` on a card put the check and the heart on it, and Jellyfin's own web client
+  shows the same.
+- [ ] Resize the window: the grid reflows, pictures stay sharp.
+
+## Playing (0013, 0017, 0018, 0024, 0025)
+
+- [ ] Sound comes out, in step with the picture.
+- [ ] Click the picture: pause. Double click: full screen and back.
+- [ ] Click and drag on the seek bar; let go outside the bar.
+- [ ] Leave the pointer still: the controls go away after three seconds and come back when it
+  moves. Does the pointer itself stay visible over the picture? (It does; hiding it is not
+  built.)
+- [ ] Click the audio and subtitle buttons on a file with several tracks and pick from the
+  lists. Subtitles show.
+- [ ] Play an episode to its end: the next one starts. Is there a gap or a flash between them?
+- [ ] Close the window while something plays, and quit from the system's menu: Jellyfin's web
+  client shows where playback stopped.
+- [ ] A 4K HDR file: does it look right on an HDR display, and on an SDR one?
+
+## Being controlled (0022)
+
+- [ ] In Jellyfin's web or mobile client, "Play on" lists Blitfin. Play something on it, pause,
+  seek, change the volume, stop.
+
+## Per platform
+
+- [ ] **macOS**: all of the above. Full screen through the green button too.
+- [ ] **Linux, Wayland, GNOME and KDE**: the picture is under the controls and moves with the
+  window; nothing of the desktop shows through while browsing; a fractional display scale
+  (0006, 0017).
+- [ ] **Linux, X11**: the picture covers the controls, which is known; keys still work.
+- [ ] **Windows**: nothing was built or run there yet (0005).
+
+## Known rough edges, to judge rather than to check
+
+- Subtitles are drawn under the control bar while it shows (0024).
+- The form's text field has no cursor to move and no selection (0028).
+- A play request from another client plays one item, not a list (0022).
+- A level's cards take their shape from its first item (0023).
