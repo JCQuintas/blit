@@ -19,4 +19,4 @@ mod window;
 pub use icons::Icon;
 pub use shot::screenshot;
 pub use source::{Located, Opened, Pending, Source};
-pub use window::{Back, Check, PlayerOptions, PlayerView, Request, Step, play, run};
+pub use window::{Back, Check, Finished, PlayerOptions, PlayerView, Request, Step, play, run};

@@ -52,8 +52,11 @@ impl Source for Direct {
     fn open(&mut self) -> Pending<Opened> {
         let title = self.title();
         // The id means nothing to anyone: there is one thing to play and `locate` knows which.
-        let item = QueueItem::new("the one thing to play", MediaKind::Video, title.clone());
-        Box::pin(std::future::ready(Ok(Opened { item, title })))
+        let item = QueueItem::new("the one thing to play", MediaKind::Video, title);
+        Box::pin(std::future::ready(Ok(Opened {
+            items: vec![item],
+            start: 0,
+        })))
     }
 
     fn locate(&mut self, _: &ItemId, _: &PlayerCapabilities) -> Pending<Located> {

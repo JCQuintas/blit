@@ -8,11 +8,12 @@ use std::{future::Future, pin::Pin};
 /// cannot leave it.
 pub type Pending<T> = Pin<Box<dyn Future<Output = Result<T, String>>>>;
 
-/// What to play first.
+/// What to play: one thing, or several to play one after the other.
 pub struct Opened {
-    pub item: QueueItem,
-    /// What the window calls it.
-    pub title: String,
+    /// In the order they are played. The window is called after the title of the one playing.
+    pub items: Vec<QueueItem>,
+    /// Which of them to start with.
+    pub start: usize,
 }
 
 /// How to play one item.

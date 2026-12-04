@@ -177,8 +177,12 @@ impl Level {
     }
 }
 
-/// The user picked something to play.
-pub(crate) struct Play(pub MediaItem);
+/// The user picked something to play: `items[start]`, and the rest of `items` around it in
+/// the order they follow one another.
+pub(crate) struct Play {
+    pub items: Vec<MediaItem>,
+    pub start: usize,
+}
 
 impl EventEmitter<Play> for Browse {}
 
@@ -354,9 +358,26 @@ impl Browse {
             self.reload(cx);
             cx.notify();
         } else if item.playable == Some(MediaKind::Video) {
-            cx.emit(Play(item));
+            cx.emit(self.run_from(index));
         } else {
             log::warn!("{:?} neither opens nor plays as video", item.name);
+        }
+    }
+
+    /// What picking the item at `index` plays. An episode brings its season along, so that the
+    /// next one follows; anything else plays alone.
+    fn run_from(&self, index: usize) -> Play {
+        let items = &self.level().items;
+        if items[index].kind != ItemKind::Episode {
+            return Play {
+                items: vec![items[index].clone()],
+                start: 0,
+            };
+        }
+        let plays = |item: &&MediaItem| item.playable == Some(MediaKind::Video);
+        Play {
+            start: items[..index].iter().filter(plays).count(),
+            items: items.iter().filter(plays).cloned().collect(),
         }
     }
 

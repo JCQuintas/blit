@@ -16,6 +16,8 @@ pub enum Icon {
     Check,
     Audio,
     Subtitles,
+    Next,
+    Previous,
 }
 
 const FILES: &[(&str, &str)] = &[
@@ -29,6 +31,8 @@ const FILES: &[(&str, &str)] = &[
     ("check.svg", include_str!("../icons/check.svg")),
     ("audio.svg", include_str!("../icons/audio.svg")),
     ("subtitles.svg", include_str!("../icons/subtitles.svg")),
+    ("next.svg", include_str!("../icons/next.svg")),
+    ("previous.svg", include_str!("../icons/previous.svg")),
 ];
 
 impl Icon {
@@ -45,6 +49,8 @@ impl Icon {
             Self::Check => "check.svg",
             Self::Audio => "audio.svg",
             Self::Subtitles => "subtitles.svg",
+            Self::Next => "next.svg",
+            Self::Previous => "previous.svg",
         })
     }
 }

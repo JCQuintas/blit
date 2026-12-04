@@ -16,6 +16,7 @@ use player::{
 };
 use std::{
     cell::RefCell,
+    collections::HashMap,
     path::Path,
     rc::Rc,
     sync::{Arc, Mutex, PoisonError},
@@ -414,22 +415,32 @@ async fn tell(client: Arc<Jellyfin>, kind: ReportKind, playing: NowPlaying) {
     }
 }
 
-/// One item of a server as what the player plays: from where the user left off, with the
-/// server told how it goes.
+/// What the server said about how to play things, to tell it how each goes.
+#[derive(Default)]
+struct Negotiated {
+    by_item: HashMap<ItemId, NowPlaying>,
+    /// How the item asked about last is delivered.
+    latest: Option<PlayMethod>,
+}
+
+/// Items of a server as what the player plays, one after the other: each from where the user
+/// left off in it, with the server told how it goes.
 pub(crate) struct Playing {
     connection: Connection,
-    item: MediaItem,
-    /// What to tell the server about this playback, once it has said how to play the item.
-    /// Shared with the future handed to the player, which runs on the UI thread like
+    items: Vec<MediaItem>,
+    /// Which of them to start with.
+    start: usize,
+    /// Shared with the futures handed to the player, which run on the UI thread like
     /// everything else here.
-    negotiated: Rc<RefCell<Option<NowPlaying>>>,
+    negotiated: Rc<RefCell<Negotiated>>,
 }
 
 impl Playing {
-    pub(crate) fn new(connection: Connection, item: MediaItem) -> Self {
+    pub(crate) fn new(connection: Connection, items: Vec<MediaItem>, start: usize) -> Self {
         Self {
             connection,
-            item,
+            items,
+            start,
             negotiated: Rc::default(),
         }
     }
@@ -437,14 +448,21 @@ impl Playing {
 
 impl Source for Playing {
     fn waiting(&self) -> String {
-        self.item.name.clone()
+        self.items
+            .get(self.start)
+            .map(|item| item.name.clone())
+            .unwrap_or_default()
     }
 
     fn open(&mut self) -> Pending<Opened> {
-        let (id, name) = (self.item.id.clone(), self.item.name.clone());
+        let items = self
+            .items
+            .iter()
+            .map(|item| QueueItem::new(item.id.clone(), MediaKind::Video, item.name.clone()))
+            .collect();
         Box::pin(std::future::ready(Ok(Opened {
-            title: name.clone(),
-            item: QueueItem::new(id, MediaKind::Video, name),
+            items,
+            start: self.start,
         })))
     }
 
@@ -454,16 +472,23 @@ impl Source for Playing {
             item.clone(),
             capabilities.clone(),
             self.connection.max_bitrate,
-            self.item.user_data.resume_position,
+            // From where the user left off in this one.
+            self.items
+                .iter()
+                .find(|known| &known.id == item)
+                .map(|known| known.user_data.resume_position)
+                .unwrap_or_default(),
         ));
-        let negotiated = self.negotiated.clone();
+        let (negotiated, item) = (self.negotiated.clone(), item.clone());
         Box::pin(async move {
             let (request, playing) = negotiating.await?;
             let note = match playing.method {
                 PlayMethod::DirectPlay => "as it is",
                 PlayMethod::Transcode => "converted by the server",
             };
-            *negotiated.borrow_mut() = Some(playing);
+            let mut negotiated = negotiated.borrow_mut();
+            negotiated.latest = Some(playing.method);
+            negotiated.by_item.insert(item, playing);
             Ok(Located {
                 request,
                 note: Some(note.to_owned()),
@@ -471,8 +496,8 @@ impl Source for Playing {
         })
     }
 
-    fn report(&mut self, _: &ItemId, report: Report) {
-        let Some(negotiated) = self.negotiated.borrow().clone() else {
+    fn report(&mut self, item: &ItemId, report: Report) {
+        let Some(negotiated) = self.negotiated.borrow().by_item.get(item).cloned() else {
             return;
         };
         let playing = NowPlaying {
@@ -490,11 +515,7 @@ impl Source for Playing {
     // ([`Connection::finish`]).
 
     fn summary(&self) -> String {
-        let method = self
-            .negotiated
-            .borrow()
-            .as_ref()
-            .map(|playing| playing.method);
+        let method = self.negotiated.borrow().latest;
         format!(
             "method={method:?} device={:?} entry={:?}",
             self.connection.device_id, self.connection.entry

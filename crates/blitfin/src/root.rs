@@ -6,7 +6,7 @@ use crate::{
     browse::{self, Browse, Play},
     server::{Connection, Playing},
 };
-use app::{Back, Check, PlayerOptions, PlayerView, Request};
+use app::{Back, Check, Finished, PlayerOptions, PlayerView, Request};
 use domain::{ItemId, MediaItem};
 use futures::StreamExt as _;
 use gpui::{App, Context, Entity, Subscription, Task, Window, div, prelude::*, rgb};
@@ -21,8 +21,8 @@ enum Screen {
     Browsing,
     Playing {
         player: Entity<PlayerView>,
-        /// The ear for the player's wish to be left.
-        _left: Subscription,
+        /// The ears for the player's wish to be left, and for its being done.
+        _left: [Subscription; 2],
     },
 }
 
@@ -69,7 +69,7 @@ impl Root {
                     (Ok(connection), wanted) => {
                         this.connected(connection, window, cx);
                         match wanted {
-                            Some(Ok(item)) => this.play(item, window, cx),
+                            Some(Ok(item)) => this.play(vec![item], 0, window, cx),
                             Some(Err(problem)) => this.screen = Screen::Failed(problem),
                             None => this.browse(window, cx),
                         }
@@ -128,8 +128,8 @@ impl Root {
         };
         let (browse, _) = self.browse.get_or_insert_with(|| {
             let browse = cx.new(|cx| Browse::new(connection, cx));
-            let picked = cx.subscribe_in(&browse, window, |this, _, Play(item), window, cx| {
-                this.play(item.clone(), window, cx);
+            let picked = cx.subscribe_in(&browse, window, |this, _, picked: &Play, window, cx| {
+                this.play(picked.items.clone(), picked.start, window, cx);
             });
             (browse, picked)
         });
@@ -139,7 +139,14 @@ impl Root {
         cx.notify();
     }
 
-    fn play(&mut self, item: MediaItem, window: &mut Window, cx: &mut Context<Self>) {
+    /// Plays `items` one after the other, starting with `items[start]`.
+    fn play(
+        &mut self,
+        items: Vec<MediaItem>,
+        start: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(connection) = self.connection.clone() else {
             return;
         };
@@ -147,14 +154,18 @@ impl Root {
             scripted: self.scripted,
             can_go_back: true,
         };
-        let source = Box::new(Playing::new(connection, item));
+        let source = Box::new(Playing::new(connection, items, start));
         let player = cx.new(|cx| PlayerView::new(source, options, window, cx));
         let left = cx.subscribe_in(&player, window, |this, _, _: &Back, window, cx| {
             this.leave_player(window, cx);
         });
+        // When the last of them has played, there is nothing to look at here.
+        let done = cx.subscribe_in(&player, window, |this, _, _: &Finished, window, cx| {
+            this.leave_player(window, cx);
+        });
         self.screen = Screen::Playing {
             player,
-            _left: left,
+            _left: [left, done],
         };
         cx.notify();
     }
@@ -234,7 +245,7 @@ impl Root {
                 Ok(Some(mut item)) => {
                     // From where the other client said, not from where the user left off.
                     item.user_data.resume_position = start;
-                    this.play(item, window, cx);
+                    this.play(vec![item], 0, window, cx);
                 }
                 Ok(None) => log::warn!("asked to play something the server does not list"),
                 Err(problem) => log::warn!("asked to play something, but: {problem}"),

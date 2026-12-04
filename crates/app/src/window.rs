@@ -166,6 +166,11 @@ pub struct PlayerOptions {
 /// The user wants to leave the player.
 pub struct Back;
 
+/// Playback ended by itself: the last thing to play played to its end, or it was stopped.
+pub struct Finished;
+
+impl EventEmitter<Finished> for PlayerView {}
+
 /// What can be asked of a player from outside its window: by another client, later by the
 /// keyboard's media keys.
 #[derive(Clone, Debug, PartialEq)]
@@ -190,7 +195,10 @@ pub struct PlayerView {
     capabilities: PlayerCapabilities,
     title: String,
     /// What the source said about how the current item is delivered.
-    note: Option<String>,
+    /// What the source said about how each item is delivered.
+    notes: HashMap<QueueId, String>,
+    /// Something has been playing, so that going idle means it ended.
+    started: bool,
     /// When the source is due to hear about playback.
     reports: ReportSchedule,
     /// Which item each queue entry the session asked about is, for the reports.
@@ -248,7 +256,8 @@ impl PlayerView {
             title: source.waiting(),
             source,
             capabilities: PlayerCapabilities::default(),
-            note: None,
+            notes: HashMap::new(),
+            started: false,
             reports: ReportSchedule::new(),
             items: HashMap::new(),
             problem: None,
@@ -330,15 +339,8 @@ impl PlayerView {
         cx.spawn(async move |this, cx| {
             let opened = opening.await;
             this.update(cx, |this, cx| match opened {
-                Ok(Opened { item, title }) => {
-                    this.title = title;
-                    this.press(
-                        PlaybackCommand::SetQueue {
-                            items: vec![item],
-                            start: 0,
-                        },
-                        cx,
-                    );
+                Ok(Opened { items, start }) => {
+                    this.press(PlaybackCommand::SetQueue { items, start }, cx);
                 }
                 Err(problem) => {
                     this.problem = Some(problem);
@@ -584,6 +586,16 @@ impl PlayerView {
             let (position, duration) = (session.state().position, session.state().duration);
             self.seek_bar
                 .update(cx, |bar, cx| bar.set(position, duration, cx));
+            // The window is called after what plays.
+            if let Some(current) = session.queue().current() {
+                self.title.clone_from(&current.title);
+            }
+            // Idle after something played, and not because of a problem: it is over.
+            if session.state().status != Status::Idle {
+                self.started = true;
+            } else if std::mem::take(&mut self.started) && self.problem.is_none() {
+                cx.emit(Finished);
+            }
         }
         cx.notify();
     }
@@ -597,7 +609,9 @@ impl PlayerView {
             this.update(cx, |this, cx| {
                 match located {
                     Ok(Located { request, note }) => {
-                        this.note = note;
+                        if let Some(note) = note {
+                            this.notes.insert(queue_id, note);
+                        }
                         if let Some(session) = &mut this.session {
                             session.provide_source(queue_id, request);
                         }
@@ -645,7 +659,12 @@ impl PlayerView {
                 Status::Loaded => "playing",
             },
         };
-        match &self.note {
+        let note = self
+            .session
+            .as_ref()
+            .and_then(|session| session.state().current)
+            .and_then(|current| self.notes.get(&current));
+        match note {
             Some(note) => format!("{}  ·  {what}  ·  {note}", self.title),
             None => format!("{}  ·  {what}", self.title),
         }
@@ -706,6 +725,10 @@ impl PlayerView {
         let state = self.session.as_ref().map(PlaybackSession::state);
         let playing = self.loaded().is_some_and(|state| !state.paused);
         let (volume, muted) = state.map_or((1., false), |state| (state.volume, state.muted));
+        let several = self
+            .session
+            .as_ref()
+            .is_some_and(|session| session.queue().len() > 1);
         let button = |name: &'static str, icon: Icon| {
             div()
                 .id(name)
@@ -733,11 +756,21 @@ impl PlayerView {
             // A click here is for the controls, not for what is behind them.
             .occlude()
             .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
+            // Offered when there is more than one thing to play.
+            .children(several.then(|| {
+                button("previous", Icon::Previous).on_click(
+                    cx.listener(|this, _, _, cx| this.press(PlaybackCommand::Previous, cx)),
+                )
+            }))
             .child(
                 button("pause", if playing { Icon::Pause } else { Icon::Play }).on_click(
                     cx.listener(|this, _, _, cx| this.press(PlaybackCommand::TogglePause, cx)),
                 ),
             )
+            .children(several.then(|| {
+                button("next", Icon::Next)
+                    .on_click(cx.listener(|this, _, _, cx| this.press(PlaybackCommand::Next, cx)))
+            }))
             .child(self.seek_bar.clone())
             // Offered where there is a choice: a second audio track, any subtitles at all.
             .children(
@@ -803,6 +836,15 @@ impl PlayerView {
         // `None` where the picture is drawn by someone who does not count (mpv's own window).
         let frames = self.picture.as_ref().and_then(Picture::frames_drawn);
         let drawn = frames.map_or_else(|| "unknown".to_owned(), |frames| frames.to_string());
+        // Which of the things to play is playing, as "2/3".
+        let place = self.session.as_ref().and_then(|session| {
+            let (queue, current) = (session.queue(), session.queue().current()?);
+            let at = queue
+                .items()
+                .iter()
+                .position(|item| item.queue_id == current.queue_id)?;
+            Some(format!("{}/{}", at + 1, queue.len()))
+        });
         let (audio, subtitles) = (
             tracks::selected(self.tracks(), TrackKind::Audio),
             tracks::selected(self.tracks(), TrackKind::Subtitle),
@@ -812,7 +854,7 @@ impl PlayerView {
             summary => format!(" {summary}"),
         };
         println!(
-            "check: status={status} audio={audio:?} subtitles={subtitles:?} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
+            "check: status={status} item={place:?} audio={audio:?} subtitles={subtitles:?} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
             position.as_secs_f64(),
             self.title,
             self.problem
@@ -863,6 +905,12 @@ impl Render for PlayerView {
             .on_action(cx.listener(|this, _: &keys::ToggleFullscreen, window, cx| {
                 window.toggle_fullscreen();
                 this.wake(cx);
+            }))
+            .on_action(cx.listener(|this, _: &keys::NextItem, _, cx| {
+                this.press(PlaybackCommand::Next, cx);
+            }))
+            .on_action(cx.listener(|this, _: &keys::PreviousItem, _, cx| {
+                this.press(PlaybackCommand::Previous, cx);
             }))
             .on_action(cx.listener(|this, _: &keys::NextAudio, _, cx| {
                 this.next_track(TrackKind::Audio, cx);
@@ -976,17 +1024,22 @@ mod tests {
     };
     use std::cell::Cell;
 
-    /// One video, which the fake player takes three minutes to play.
-    struct OneItem;
+    /// This many videos, "Item 1" and so on, each of which the fake player takes three minutes
+    /// to play.
+    struct Items(usize);
 
-    impl Source for OneItem {
+    impl Source for Items {
         fn open(&mut self) -> Pending<Opened> {
-            Box::pin(async {
-                Ok(Opened {
-                    item: QueueItem::new("item", MediaKind::Video, "Item"),
-                    title: "Item".to_owned(),
+            let items = (1..=self.0)
+                .map(|n| {
+                    QueueItem::new(
+                        format!("item-{n}").as_str(),
+                        MediaKind::Video,
+                        format!("Item {n}"),
+                    )
                 })
-            })
+                .collect();
+            Box::pin(async { Ok(Opened { items, start: 0 }) })
         }
 
         fn locate(&mut self, item: &ItemId, _: &PlayerCapabilities) -> Pending<Located> {
@@ -1000,7 +1053,7 @@ mod tests {
         }
     }
 
-    /// A window that plays [`OneItem`] on a fake player.
+    /// A window that plays one item on a fake player.
     fn playing(
         cx: &mut TestAppContext,
     ) -> (Entity<PlayerView>, FakeHandle, &mut VisualTestContext) {
@@ -1011,10 +1064,19 @@ mod tests {
         options: PlayerOptions,
         cx: &mut TestAppContext,
     ) -> (Entity<PlayerView>, FakeHandle, &mut VisualTestContext) {
+        playing_items(1, options, cx)
+    }
+
+    fn playing_items(
+        count: usize,
+        options: PlayerOptions,
+        cx: &mut TestAppContext,
+    ) -> (Entity<PlayerView>, FakeHandle, &mut VisualTestContext) {
         let (player, handle) = FakePlayer::with_handle();
         let (view, cx) = cx.add_window_view(|window, cx| {
             keys::bind(cx);
-            PlayerView::with_player(Box::new(player), Box::new(OneItem), options, window, cx)
+            let source = Box::new(Items(count));
+            PlayerView::with_player(Box::new(player), source, options, window, cx)
         });
         hear(&view, &handle, cx);
         handle.clear_calls();
@@ -1204,6 +1266,64 @@ mod tests {
             handle.calls(),
             [Call::SelectTrack(TrackKind::Audio, Some(TrackId(2)))]
         );
+    }
+
+    #[gpui::test]
+    fn one_thing_plays_after_another_and_then_it_is_over(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing_items(2, PlayerOptions::default(), cx);
+        let finished = std::rc::Rc::new(Cell::new(0));
+        let counted = finished.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&view, move |_, _: &Finished, _| {
+                counted.set(counted.get() + 1)
+            })
+            .detach();
+        });
+        let title = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.title.clone());
+        let url = |n: u32| fake_url(&ItemId::from(format!("item-{n}").as_str()));
+        assert_eq!(title(cx), "Item 1");
+        assert_eq!(handle.loaded(), Some(url(1)));
+        assert!(cx.debug_bounds("next").is_some() && cx.debug_bounds("previous").is_some());
+
+        // The first one ends: the second plays, without anyone asking.
+        handle.finish_current();
+        hear(&view, &handle, cx);
+        assert_eq!(
+            (title(cx), handle.loaded()),
+            ("Item 2".to_owned(), Some(url(2)))
+        );
+        assert_eq!(finished.get(), 0);
+
+        // Back to the first by key, on to the second by button.
+        cx.simulate_keystrokes("p");
+        hear(&view, &handle, cx);
+        assert_eq!(
+            (title(cx), handle.loaded()),
+            ("Item 1".to_owned(), Some(url(1)))
+        );
+        let next = cx.debug_bounds("next").unwrap().center();
+        cx.simulate_click(next, Modifiers::none());
+        hear(&view, &handle, cx);
+        assert_eq!(
+            (title(cx), handle.loaded()),
+            ("Item 2".to_owned(), Some(url(2)))
+        );
+
+        // The last one ends: it is over, said once.
+        handle.finish_current();
+        hear(&view, &handle, cx);
+        assert_eq!(finished.get(), 1);
+        hear(&view, &handle, cx);
+        assert_eq!(finished.get(), 1);
+    }
+
+    #[gpui::test]
+    fn one_thing_alone_has_no_next_or_previous(cx: &mut TestAppContext) {
+        let (_view, handle, cx) = playing(cx);
+        assert_eq!(cx.debug_bounds("next"), None);
+        assert_eq!(cx.debug_bounds("previous"), None);
+        cx.simulate_keystrokes("n");
+        assert_eq!(handle.loaded(), Some(fake_url(&ItemId::from("item-1"))));
     }
 
     #[gpui::test]
