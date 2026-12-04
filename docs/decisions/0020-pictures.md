@@ -53,8 +53,8 @@ On the local Jellyfin 12.4.0 server, with the recorded answers refreshed from it
 
 ## Not done, not verified
 
-- Nothing shows a picture yet. The decoded-picture memory bound, the GPUI glue and the blur
-  placeholder on screen come with the first grid.
+- (Done since, ADR 0021.) Nothing shows a picture yet. The decoded-picture memory bound, the
+  GPUI glue and the blur placeholder on screen come with the first grid.
 - Two requests for the same picture at the same moment both fetch it.
 - The disk cache grows without bound (`FileBlobs`, ADR 0012).
 - Only the primary picture and the first backdrop. No logos, thumbs, people, chapters, and no

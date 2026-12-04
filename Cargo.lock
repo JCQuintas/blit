@@ -680,6 +680,8 @@ dependencies = [
  "app",
  "domain",
  "futures",
+ "gpui",
+ "images",
  "jellyfin",
  "log",
  "platform",

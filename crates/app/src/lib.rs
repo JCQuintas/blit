@@ -17,4 +17,4 @@ mod window;
 
 pub use shot::screenshot;
 pub use source::{Located, Opened, Pending, Source};
-pub use window::{Check, PlayerView, run};
+pub use window::{Back, Check, PlayerOptions, PlayerView, Step, play, run};

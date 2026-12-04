@@ -21,9 +21,7 @@ for a scripted run: --check <seconds> [--shot <png>] [--keys \"<keys>\"]";
         .and_then(|check| Ok((direct::Direct::from_args(&args)?, check)));
     match parsed {
         Ok((source, check)) => {
-            app::run("Blit", move |window, cx| {
-                app::PlayerView::new(Box::new(source), check, window, cx)
-            });
+            app::play("Blit", Box::new(source), check);
             std::process::ExitCode::SUCCESS
         }
         Err(problem) => {

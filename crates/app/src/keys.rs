@@ -12,7 +12,7 @@ actions!(
         VolumeDown,
         ToggleMute,
         ToggleFullscreen,
-        LeaveFullscreen
+        Back
     ]
 );
 
@@ -29,6 +29,7 @@ pub(crate) fn bind(cx: &mut App) {
         KeyBinding::new("down", VolumeDown, context),
         KeyBinding::new("m", ToggleMute, context),
         KeyBinding::new("f", ToggleFullscreen, context),
-        KeyBinding::new("escape", LeaveFullscreen, context),
+        // Out of full screen, or back to where the player was opened from.
+        KeyBinding::new("escape", Back, context),
     ]);
 }

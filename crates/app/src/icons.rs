@@ -11,6 +11,7 @@ pub(crate) enum Icon {
     Muted,
     Fullscreen,
     Windowed,
+    Back,
 }
 
 const FILES: &[(&str, &str)] = &[
@@ -20,6 +21,7 @@ const FILES: &[(&str, &str)] = &[
     ("muted.svg", include_str!("../icons/muted.svg")),
     ("fullscreen.svg", include_str!("../icons/fullscreen.svg")),
     ("windowed.svg", include_str!("../icons/windowed.svg")),
+    ("back.svg", include_str!("../icons/back.svg")),
 ];
 
 impl Icon {
@@ -32,6 +34,7 @@ impl Icon {
             Self::Muted => "muted.svg",
             Self::Fullscreen => "fullscreen.svg",
             Self::Windowed => "windowed.svg",
+            Self::Back => "back.svg",
         })
     }
 }

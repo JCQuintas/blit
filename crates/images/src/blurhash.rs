@@ -89,6 +89,35 @@ pub fn decode(hash: &str, width: usize, height: usize) -> Option<Vec<u8>> {
     Some(pixels)
 }
 
+/// The blur as a small picture file: an uncompressed BMP, which everything that shows pictures
+/// can show, and which needs no encoder here. `None` under the same conditions as [`decode`].
+pub fn bmp(hash: &str, width: usize, height: usize) -> Option<Vec<u8>> {
+    let pixels = decode(hash, width, height)?;
+    // Three bytes a pixel, each row padded to a multiple of four, after 54 bytes of headers.
+    let row = (width * 3).div_ceil(4) * 4;
+    let length = u32::try_from(54 + row * height).ok()?;
+    let mut file = Vec::with_capacity(length as usize);
+    file.extend(b"BM");
+    file.extend(length.to_le_bytes());
+    file.extend([0; 4]);
+    file.extend(54u32.to_le_bytes());
+    file.extend(40u32.to_le_bytes());
+    file.extend(i32::try_from(width).ok()?.to_le_bytes());
+    file.extend(i32::try_from(height).ok()?.to_le_bytes());
+    file.extend(1u16.to_le_bytes());
+    file.extend(24u16.to_le_bytes());
+    // No compression, and nothing said about size, resolution or palette.
+    file.extend([0; 24]);
+    // Rows from the bottom up, each pixel as blue, green, red.
+    for line in pixels.chunks(width * 4).rev() {
+        for pixel in line.chunks(4) {
+            file.extend([pixel[2], pixel[1], pixel[0]]);
+        }
+        file.resize(file.len() + row - width * 3, 0);
+    }
+    Some(file)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,6 +173,33 @@ mod tests {
         assert!(near(at(1, 1), (255, 156, 255)), "{:?}", at(1, 1));
         assert!(near(at(4, 6), (96, 147, 0)), "{:?}", at(4, 6));
         assert!(near(at(6, 10), (163, 152, 153)), "{:?}", at(6, 10));
+    }
+
+    #[test]
+    fn the_blur_as_a_file_is_a_bitmap_with_its_rows_upside_down() {
+        let hash = "d,LMDI;q$9t7#@k9ayf8[iobSJsl%LV]X4kBwJOQS0Ne";
+        let (width, height) = (5, 3);
+        let pixels = decode(hash, width, height).unwrap();
+        let file = bmp(hash, width, height).unwrap();
+
+        // Five pixels are fifteen bytes, padded to sixteen a row.
+        assert_eq!(file.len(), 54 + 16 * 3);
+        assert_eq!(&file[..2], b"BM");
+        let number =
+            |at: usize| u32::from_le_bytes([file[at], file[at + 1], file[at + 2], file[at + 3]]);
+        assert_eq!((number(2), number(10), number(14)), (54 + 48, 54, 40));
+        assert_eq!((number(18), number(22)), (5, 3));
+        assert_eq!((file[26], file[28], number(30)), (1, 24, 0));
+
+        // The file's first row is the picture's last, and each pixel is blue, green, red.
+        let last_row = &pixels[2 * width * 4..];
+        assert_eq!(file[54..57], [last_row[2], last_row[1], last_row[0]]);
+        let top_right = &pixels[(width - 1) * 4..];
+        let at = 54 + 2 * 16 + (width - 1) * 3;
+        assert_eq!(file[at..at + 3], [top_right[2], top_right[1], top_right[0]]);
+        assert_eq!(file[at + 3], 0);
+
+        assert_eq!(bmp("not a hash", 5, 3), None);
     }
 
     #[test]

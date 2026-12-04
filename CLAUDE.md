@@ -22,19 +22,23 @@ Jellyfin client on GPUI (desktop + web).
 - Two programs (docs/decisions/0016). Blit, the player: `cargo run -p blit -- <file or address>`.
   Blitfin, the Jellyfin client: `cargo run -p blitfin -- --server <address> --user <name>`, with
   the password in `BLITFIN_PASSWORD` the first time; after that the sign-in is kept
-  (docs/decisions/0019). Video output exists for macOS and Linux (on X11 the picture covers the
+  (docs/decisions/0019). It shows what the server has to pick from; `--item <part of a name>`
+  plays that at once (docs/decisions/0021). Video output exists for macOS and Linux (on X11 the picture covers the
   controls; docs/decisions/0017).
-- For either, `--check 5 --shot out.png` plays for five seconds without sound, prints what
-  happened, saves a picture of the window, and exits with 0 only if the picture moved.
-- `--keys "space right"` with `--check` presses those keys halfway through. The keys are in
-  `crates/app/src/keys.rs` (docs/decisions/0018).
+- For either, `--check 5 --shot out.png` runs for five seconds without sound, prints what
+  happened, saves a picture of the window, and exits with 0 only if the picture moved (or, for
+  Blitfin's grid, if it has items).
+- `--keys "space right"` with `--check` presses those keys halfway through; `wait:<seconds>`,
+  `close` and `quit` can stand among them. The player's keys are in `crates/app/src/keys.rs`
+  (docs/decisions/0018), the grid's in `crates/blitfin/src/browse.rs`.
 - `BLIT_LOG=info` or `BLITFIN_LOG=info` makes a program say more on standard error (default
   `warn`), including what mpv itself reports, such as the decoder it picked. `debug` adds a
   great deal from the graphics stack. Blitfin's settings live under the identifier `dev.jcquintas.blitfin`;
-  `BLITFIN_CONFIG_DIR` moves them.
+  `BLITFIN_CONFIG_DIR` moves them, `BLITFIN_CACHE_DIR` its cached pictures.
 - Blitfin keeps access tokens in the system's keychain. For scripted runs, and on machines
   without one, set `BLITFIN_SECRETS=file` together with a `BLITFIN_CONFIG_DIR` of the run's own:
   the tokens then go to plain files there, and nobody's real keychain is touched.
+  `BLITFIN_SLOW_PICTURES=<milliseconds>` holds every picture back, to see what shows meanwhile.
 - Blit must never depend on the `jellyfin` crate, directly or through `crates/app`:
   `cargo tree -p blit -e normal | grep -i jellyfin` has to print nothing. CI checks it.
 - `BLITFIN_TEST_SERVER=http://127.0.0.1:8096 cargo test -p jellyfin --test live` runs the Jellyfin

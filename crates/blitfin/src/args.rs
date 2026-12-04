@@ -1,4 +1,5 @@
 pub const USAGE: &str = "usage: blitfin --server <address> --user <name> [--item <part of its name>] [--max-bitrate <bits per second>]
+    without --item, what the server has is shown to pick from; with it, that is played at once
     the password is read from the environment variable BLITFIN_PASSWORD; it is needed the
     first time, after which the sign-in is kept
 for a scripted run: --check <seconds> [--shot <png>] [--keys \"<keys>\"]
@@ -11,7 +12,7 @@ pub struct ServerArgs {
     pub user: String,
     /// Only needed while no sign-in is kept for this user, or the kept one is refused.
     pub password: Option<String>,
-    /// Part of the name of what to play. Without it, the first movie or episode by name.
+    /// Part of the name of what to play at once. Without it, the grid is shown.
     pub item: Option<String>,
     pub max_bitrate: Option<u32>,
 }

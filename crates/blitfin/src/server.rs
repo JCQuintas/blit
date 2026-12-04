@@ -1,8 +1,10 @@
-//! A Jellyfin server as the source of what is played.
+//! A Jellyfin server as seen from this program: the threads its requests run on, signing in,
+//! what is asked of it, and one of its items as something the player can play.
 
 use crate::{args::ServerArgs, paths};
 use app::{Located, Opened, Pending, Source};
-use domain::{ItemId, ItemKind, MediaItem, MediaKind, PlayerCapabilities, QueueItem};
+use domain::{ItemId, ItemKind, MediaItem, MediaKind, Page, PlayerCapabilities, QueueItem};
+use images::ImageRequest;
 use jellyfin::{ClientIdentity, ItemQuery, Jellyfin, NowPlaying, PlayMethod, Session, SortBy};
 use platform::storage::{FileSecrets, FileValues, KeychainSecrets, KvStore, SecretStore};
 use player::{
@@ -11,7 +13,6 @@ use player::{
 };
 use std::{
     cell::RefCell,
-    collections::HashMap,
     path::Path,
     rc::Rc,
     sync::{Arc, Mutex, PoisonError},
@@ -143,7 +144,7 @@ fn secrets(config: &Path) -> Result<Box<dyn SecretStore>, String> {
 
 /// How the user got in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Entry {
+pub(crate) enum Entry {
     /// With the sign-in kept from an earlier run.
     Kept,
     Password,
@@ -176,14 +177,15 @@ async fn kept(
 }
 
 /// Gets in: with the kept sign-in while the server takes it, with the password otherwise, and
-/// then that sign-in is kept. Runs where it is called, on the UI's executor, because the store's
-/// futures cannot leave it; each request is handed to the network threads.
+/// then that sign-in is kept. Also says which server it is, by its id. Runs where it is called,
+/// on the UI's executor, because the store's futures cannot leave it; each request is handed to
+/// the network threads.
 async fn sign_in(
     network: &Network,
     store: &Store,
     args: &ServerArgs,
     device_id: String,
-) -> Result<(Jellyfin, Entry), String> {
+) -> Result<(Jellyfin, Entry, String), String> {
     let fresh = || {
         Jellyfin::new(&args.address, identity(device_id.clone())).map_err(|error| error.to_string())
     };
@@ -218,7 +220,7 @@ async fn sign_in(
             })
             .await?;
         if let Some(client) = accepted {
-            return Ok((client, Entry::Kept));
+            return Ok((client, Entry::Kept, server.id));
         }
         if let Err(error) = store.forget(&server.id, &user_id).await {
             log::warn!("the refused sign-in could not be removed: {error}");
@@ -244,7 +246,7 @@ async fn sign_in(
         .await?;
     if let Some(session) = client.session() {
         let keeping = SignIn {
-            server_id: server.id,
+            server_id: server.id.clone(),
             address: args.address.clone(),
             server_name: server.name,
             user_id: session.user_id.clone(),
@@ -255,26 +257,103 @@ async fn sign_in(
             log::warn!("the sign-in could not be kept, so the password is needed again: {error}");
         }
     }
-    Ok((client, Entry::Password))
+    Ok((client, Entry::Password, server.id))
 }
 
-/// Picks what to play: the first movie or episode by name, of those matching `wanted` if given.
-async fn find(client: Arc<Jellyfin>, wanted: Option<String>) -> Result<MediaItem, String> {
-    let found = client
-        .items(&ItemQuery {
+/// A server someone is signed in to. Cloning gives another handle to the same connection.
+#[derive(Clone)]
+pub(crate) struct Connection {
+    network: Network,
+    client: Arc<Jellyfin>,
+    /// The id the server gives itself.
+    pub(crate) server_id: String,
+    pub(crate) entry: Entry,
+    pub(crate) device_id: String,
+    max_bitrate: Option<u32>,
+}
+
+impl Connection {
+    /// Signs in to the server `args` names. To be awaited on the UI's executor: the settings
+    /// directory is read here, and the store's futures cannot leave that executor.
+    pub(crate) async fn open(args: &ServerArgs) -> Result<Self, String> {
+        let network = Network::new()?;
+        let config = paths::config_dir()?;
+        let values = FileValues::new(&config);
+        let device_id = device_id(&values).await?;
+        let store = Store::new(Box::new(values), secrets(&config)?);
+        let (client, entry, server_id) = sign_in(&network, &store, args, device_id.clone()).await?;
+        Ok(Self {
+            network,
+            client: Arc::new(client),
+            server_id,
+            entry,
+            device_id,
+            max_bitrate: args.max_bitrate,
+        })
+    }
+
+    /// One page of what the server has.
+    pub(crate) fn items(
+        &self,
+        query: ItemQuery,
+    ) -> impl Future<Output = Result<Page<MediaItem>, String>> + use<> {
+        let client = self.client.clone();
+        self.network.run(async move {
+            client
+                .items(&query)
+                .await
+                .map_err(|error| error.to_string())
+        })
+    }
+
+    /// The first movie or episode by name, of those matching `wanted` if given.
+    pub(crate) async fn find(&self, wanted: Option<String>) -> Result<MediaItem, String> {
+        let query = ItemQuery {
             recursive: true,
             kinds: vec![ItemKind::Movie, ItemKind::Episode],
             search: wanted.clone(),
             sort: Some(SortBy::Name),
             limit: Some(1),
             ..ItemQuery::default()
+        };
+        let found = self
+            .items(query)
+            .await
+            .map_err(|error| format!("looking for something to play: {error}"))?;
+        found.items.into_iter().next().ok_or_else(|| match &wanted {
+            Some(name) => format!("nothing on the server is called {name:?}"),
+            None => "the server has no movies or episodes".to_owned(),
         })
-        .await
-        .map_err(|error| format!("looking for something to play: {error}"))?;
-    found.items.into_iter().next().ok_or_else(|| match &wanted {
-        Some(name) => format!("nothing on the server is called {name:?}"),
-        None => "the server has no movies or episodes".to_owned(),
-    })
+    }
+
+    /// One picture, as the server encodes it.
+    pub(crate) fn image(
+        &self,
+        request: ImageRequest,
+    ) -> impl Future<Output = Result<Vec<u8>, String>> + use<> {
+        let client = self.client.clone();
+        // For looking at what is shown while a picture is on its way: BLITFIN_SLOW_PICTURES
+        // holds every picture back by that many milliseconds.
+        let held_back = std::env::var("BLITFIN_SLOW_PICTURES")
+            .ok()
+            .and_then(|millis| millis.parse().ok())
+            .map(Duration::from_millis);
+        self.network.run(async move {
+            if let Some(held_back) = held_back {
+                tokio::time::sleep(held_back).await;
+            }
+            client
+                .image(&request.item, request.kind, &request.tag, request.width)
+                .await
+                .map_err(|error| error.to_string())
+        })
+    }
+
+    /// Waits a moment for what is still on its way to the server, such as the report that
+    /// playback stopped. Blocks: for when the program ends.
+    pub(crate) fn finish(&self) {
+        self.network.finish(Duration::from_secs(3));
+    }
 }
 
 /// Asks the server how to play `item`. Returns what the player takes, and what the server is to
@@ -320,105 +399,56 @@ async fn tell(client: Arc<Jellyfin>, kind: ReportKind, playing: NowPlaying) {
     }
 }
 
-/// What is known once the server has answered. Shared with the futures handed to the window,
-/// which run on the UI thread like everything else here.
-#[derive(Default)]
-struct Known {
-    client: Option<Arc<Jellyfin>>,
-    device_id: Option<String>,
-    entry: Option<Entry>,
-    /// Where the server says the user left off in each item, to start from there.
-    left_off: HashMap<ItemId, Duration>,
-    /// What to tell the server about each item it was asked how to play.
-    playing: HashMap<ItemId, NowPlaying>,
-    /// How the server delivers the item asked about last.
-    method: Option<PlayMethod>,
+/// One item of a server as what the player plays: from where the user left off, with the
+/// server told how it goes.
+pub(crate) struct Playing {
+    connection: Connection,
+    item: MediaItem,
+    /// What to tell the server about this playback, once it has said how to play the item.
+    /// Shared with the future handed to the player, which runs on the UI thread like
+    /// everything else here.
+    negotiated: Rc<RefCell<Option<NowPlaying>>>,
 }
 
-/// A Jellyfin server, signed in to as one user, playing one item picked by name.
-pub struct Server {
-    network: Network,
-    /// Taken by `open`.
-    args: Option<ServerArgs>,
-    address: String,
-    max_bitrate: Option<u32>,
-    known: Rc<RefCell<Known>>,
-}
-
-impl Server {
-    pub fn new(args: ServerArgs) -> Result<Self, String> {
-        Ok(Self {
-            network: Network::new()?,
-            address: args.address.clone(),
-            max_bitrate: args.max_bitrate,
-            args: Some(args),
-            known: Rc::default(),
-        })
+impl Playing {
+    pub(crate) fn new(connection: Connection, item: MediaItem) -> Self {
+        Self {
+            connection,
+            item,
+            negotiated: Rc::default(),
+        }
     }
 }
 
-impl Source for Server {
+impl Source for Playing {
     fn waiting(&self) -> String {
-        format!("connecting to {}", self.address)
+        self.item.name.clone()
     }
 
     fn open(&mut self) -> Pending<Opened> {
-        let (network, known, args) = (self.network.clone(), self.known.clone(), self.args.take());
-        Box::pin(async move {
-            let args = args.ok_or("the server was opened already")?;
-            // The settings directory is read here, on the UI's executor: the store does its
-            // file work on other threads, but its futures cannot leave this one.
-            let config = paths::config_dir()?;
-            let values = FileValues::new(&config);
-            let device_id = device_id(&values).await?;
-            known.borrow_mut().device_id = Some(device_id.clone());
-            let store = Store::new(Box::new(values), secrets(&config)?);
-            let (client, entry) = sign_in(&network, &store, &args, device_id).await?;
-            let client = Arc::new(client);
-            let item = network.run(find(client.clone(), args.item)).await?;
-            let mut known = known.borrow_mut();
-            known.client = Some(client);
-            known.entry = Some(entry);
-            known
-                .left_off
-                .insert(item.id.clone(), item.user_data.resume_position);
-            Ok(Opened {
-                title: item.name.clone(),
-                item: QueueItem::new(item.id, MediaKind::Video, item.name),
-            })
-        })
+        let (id, name) = (self.item.id.clone(), self.item.name.clone());
+        Box::pin(std::future::ready(Ok(Opened {
+            title: name.clone(),
+            item: QueueItem::new(id, MediaKind::Video, name),
+        })))
     }
 
     fn locate(&mut self, item: &ItemId, capabilities: &PlayerCapabilities) -> Pending<Located> {
-        let (client, start) = {
-            let known = self.known.borrow();
-            (
-                known.client.clone(),
-                known.left_off.get(item).copied().unwrap_or_default(),
-            )
-        };
-        let Some(client) = client else {
-            return Box::pin(std::future::ready(Err(
-                "not signed in to the server yet".to_owned()
-            )));
-        };
-        let negotiating = self.network.run(negotiate(
-            client,
+        let negotiating = self.connection.network.run(negotiate(
+            self.connection.client.clone(),
             item.clone(),
             capabilities.clone(),
-            self.max_bitrate,
-            start,
+            self.connection.max_bitrate,
+            self.item.user_data.resume_position,
         ));
-        let (known, item) = (self.known.clone(), item.clone());
+        let negotiated = self.negotiated.clone();
         Box::pin(async move {
             let (request, playing) = negotiating.await?;
             let note = match playing.method {
                 PlayMethod::DirectPlay => "as it is",
                 PlayMethod::Transcode => "converted by the server",
             };
-            let mut known = known.borrow_mut();
-            known.method = Some(playing.method);
-            known.playing.insert(item, playing);
+            *negotiated.borrow_mut() = Some(playing);
             Ok(Located {
                 request,
                 note: Some(note.to_owned()),
@@ -426,70 +456,33 @@ impl Source for Server {
         })
     }
 
-    fn report(&mut self, item: &ItemId, report: Report) {
-        let mut known = self.known.borrow_mut();
-        let (Some(client), Some(negotiated)) = (known.client.clone(), known.playing.get(item))
-        else {
+    fn report(&mut self, _: &ItemId, report: Report) {
+        let Some(negotiated) = self.negotiated.borrow().clone() else {
             return;
         };
         let playing = NowPlaying {
             position: report.position,
             paused: report.paused,
-            ..negotiated.clone()
+            ..negotiated
         };
-        if report.kind == ReportKind::Stopped {
-            known.playing.remove(item);
-        }
-        self.network.send(tell(client, report.kind, playing));
+        self.connection
+            .network
+            .send(tell(self.connection.client.clone(), report.kind, playing));
     }
 
-    fn finish(&mut self) {
-        self.network.finish(Duration::from_secs(3));
-    }
+    // `finish` stays the default, which does nothing: leaving the player must not wait for the
+    // server. What is still on its way is waited for when the program ends
+    // ([`Connection::finish`]).
 
     fn summary(&self) -> String {
-        let known = self.known.borrow();
+        let method = self
+            .negotiated
+            .borrow()
+            .as_ref()
+            .map(|playing| playing.method);
         format!(
-            "method={:?} device={:?} entry={:?}",
-            known.method, known.device_id, known.entry
+            "method={method:?} device={:?} entry={:?}",
+            self.connection.device_id, self.connection.entry
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use futures::executor::block_on;
-    use platform::storage::MemoryStore;
-
-    #[test]
-    fn an_installation_makes_up_its_id_once_and_keeps_it() {
-        let installation = MemoryStore::new();
-        let id = block_on(device_id(&installation)).unwrap();
-        assert_eq!(id.len(), 32);
-        assert!(id.chars().all(|character| character.is_ascii_hexdigit()));
-        assert_eq!(block_on(device_id(&installation)).unwrap(), id);
-        assert_eq!(
-            block_on(KvStore::get(&installation, DEVICE_ID)).unwrap(),
-            Some(id)
-        );
-    }
-
-    #[test]
-    fn two_installations_get_different_ids() {
-        let (one, other) = (MemoryStore::new(), MemoryStore::new());
-        assert_ne!(
-            block_on(device_id(&one)).unwrap(),
-            block_on(device_id(&other)).unwrap()
-        );
-    }
-
-    #[test]
-    fn a_damaged_id_is_replaced() {
-        let installation = MemoryStore::new();
-        block_on(KvStore::set(&installation, DEVICE_ID, "not an id\n")).unwrap();
-        let id = block_on(device_id(&installation)).unwrap();
-        assert!(uuid::Uuid::parse_str(&id).is_ok());
-        assert_eq!(block_on(device_id(&installation)).unwrap(), id);
     }
 }

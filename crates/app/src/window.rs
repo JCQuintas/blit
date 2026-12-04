@@ -8,9 +8,9 @@ use crate::{
 use domain::{ItemId, PlayerCapabilities, QueueId};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
-    App, Bounds, Context, Div, Entity, FocusHandle, Keystroke, MouseButton, MouseDownEvent,
-    Subscription, Task, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowOptions, div, point, prelude::*, px, rgb, rgba, size,
+    App, Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Keystroke, MouseButton,
+    MouseDownEvent, Subscription, Task, TitlebarOptions, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowOptions, div, point, prelude::*, px, rgb, rgba, size,
 };
 use player::{
     CommandSource, Instant, LocalAuthority, PlaybackCommand, PlaybackSession, PlaybackState,
@@ -18,11 +18,7 @@ use player::{
     reporting::{Report, ReportKind, ReportSchedule},
 };
 use player_mpv::MpvPlayer;
-use std::{
-    collections::HashMap,
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{collections::HashMap, path::PathBuf, time::Duration};
 
 /// How far the arrow keys go.
 const STEP: Duration = Duration::from_secs(10);
@@ -38,8 +34,23 @@ pub struct Check {
     pub after: Duration,
     /// Where to save a picture of the window just before the end.
     pub shot: Option<PathBuf>,
-    /// Keys pressed halfway through, as if typed.
-    pub keys: Vec<Keystroke>,
+    /// What is done halfway through, in this order.
+    pub steps: Vec<Step>,
+}
+
+/// One thing a scripted run does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Step {
+    /// Presses a key, as if typed.
+    Key(Keystroke),
+    /// Lets time pass before the next step. Written `wait:<seconds>` among the keys.
+    Wait(Duration),
+    /// Closes the window, as its close button does. Written `close`. The program then ends
+    /// the way it does for a user, without a verdict.
+    Close,
+    /// Quits the program with the window still open, as the system's Quit does. Written
+    /// `quit`.
+    Quit,
 }
 
 impl Check {
@@ -68,18 +79,93 @@ impl Check {
         };
         // GPUI parses keys from text that lives as long as the program; this one is given once.
         let keys: &'static str = keys.unwrap_or_default().leak();
-        let keys = keys
+        let steps = keys
             .split_whitespace()
-            .map(|key| Keystroke::parse(key).map_err(|error| format!("--keys: {error}")))
+            .map(|step| match (step, step.strip_prefix("wait:")) {
+                ("close", _) => Ok(Step::Close),
+                ("quit", _) => Ok(Step::Quit),
+                (_, Some(seconds)) => seconds
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|seconds| seconds.is_finite() && *seconds >= 0.)
+                    .map(|seconds| Step::Wait(Duration::from_secs_f64(seconds)))
+                    .ok_or_else(|| format!("--keys: {step:?} needs a number of seconds")),
+                (_, None) => Keystroke::parse(step)
+                    .map(Step::Key)
+                    .map_err(|error| format!("--keys: {error}")),
+            })
             .collect::<Result<_, _>>()?;
         let seconds = seconds
             .parse::<f64>()
             .ok()
             .filter(|seconds| seconds.is_finite() && *seconds > 0.);
         let after = Duration::from_secs_f64(seconds.ok_or("--check needs a number of seconds")?);
-        Ok(Some(Self { after, shot, keys }))
+        Ok(Some(Self { after, shot, steps }))
+    }
+
+    /// Runs the script in `window`: goes through the steps from halfway on and, when the time
+    /// is up (waits among the steps come out of the second half), takes the picture, asks `verdict` what happened, and ends the program: with 0 if
+    /// `verdict` says the run passed. `verdict` also has to shut down what must not be cut
+    /// off, since nothing runs after it.
+    pub fn start(
+        self,
+        window: &Window,
+        cx: &App,
+        verdict: impl FnOnce(&mut Window, &mut App) -> bool + 'static,
+    ) {
+        window
+            .spawn(cx, async move |cx| {
+                let half = self.after / 2;
+                cx.background_executor().timer(half).await;
+                let mut left = self.after - half;
+                for step in self.steps {
+                    match step {
+                        Step::Key(key) => {
+                            cx.update(|window, cx| window.dispatch_keystroke(key, cx))
+                                .ok();
+                        }
+                        Step::Wait(time) => {
+                            cx.background_executor().timer(time).await;
+                            left = left.saturating_sub(time);
+                        }
+                        Step::Close => {
+                            cx.update(|window, _| window.remove_window()).ok();
+                        }
+                        Step::Quit => {
+                            cx.update(|_, cx| cx.quit()).ok();
+                        }
+                    }
+                }
+                cx.background_executor().timer(left).await;
+                let passed = cx.update(|window, cx| {
+                    if let Some(shot) = &self.shot {
+                        match crate::shot::screenshot(window, shot) {
+                            Ok(()) => println!("check: window saved to {}", shot.display()),
+                            Err(problem) => println!("check: no picture of the window: {problem}"),
+                        }
+                    }
+                    verdict(window, cx)
+                });
+                std::process::exit(if passed.unwrap_or(false) { 0 } else { 1 });
+            })
+            .detach();
     }
 }
+
+/// How a [`PlayerView`] is to behave.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PlayerOptions {
+    /// A scripted run: no sound, and the controls stay up for its picture of the window.
+    pub scripted: bool,
+    /// There is somewhere to go back to. A back button is shown and escape goes back; either
+    /// is said with a [`Back`] event, and the view goes on playing until it is dropped.
+    pub can_go_back: bool,
+}
+
+/// The user wants to leave the player.
+pub struct Back;
+
+impl EventEmitter<Back> for PlayerView {}
 
 /// The player as a view: the picture, the controls over it, and the playback behind them.
 /// Dropping it ends playback.
@@ -106,8 +192,7 @@ pub struct PlayerView {
     idle: bool,
     /// Counts down to `idle`.
     hide: Option<Task<()>>,
-    /// A scripted run keeps the controls up, so that its picture of the window shows them.
-    scripted: bool,
+    options: PlayerOptions,
     _seeks: Subscription,
     /// Where the picture goes in this window. Declared after `session` so the player, which
     /// stops the drawing, goes first.
@@ -115,38 +200,18 @@ pub struct PlayerView {
 }
 
 impl PlayerView {
-    /// Starts playing what `source` gives, in `window`. With a `check` it is a scripted run,
-    /// which ends the program when its time is up.
+    /// Starts playing what `source` gives, in `window`.
     pub fn new(
         source: Box<dyn Source>,
-        check: Option<Check>,
+        options: PlayerOptions,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut this = Self::without_player(source, check.is_some(), window, cx);
+        let mut this = Self::without_player(source, options, window, cx);
         // A scripted run makes no sound.
-        match this.start_player(check.is_some(), window, cx) {
+        match this.start_player(options.scripted, window, cx) {
             Ok(()) => this.open(cx),
             Err(problem) => this.problem = Some(problem),
-        }
-        if let Some(check) = check {
-            cx.spawn_in(window, async move |this, cx| {
-                let half = check.after / 2;
-                cx.background_executor().timer(half).await;
-                cx.update(|window, cx| {
-                    for key in check.keys.iter().cloned() {
-                        window.dispatch_keystroke(key, cx);
-                    }
-                })
-                .ok();
-                cx.background_executor().timer(check.after - half).await;
-                let passed = this.update_in(cx, |this, window, _| {
-                    this.check(check.shot.as_deref(), window)
-                });
-                // Playback is shut down in `check`; nothing is left to tear down.
-                std::process::exit(if passed.unwrap_or(false) { 0 } else { 1 });
-            })
-            .detach();
         }
         this
     }
@@ -154,7 +219,7 @@ impl PlayerView {
     /// The window with nothing to play with yet.
     fn without_player(
         source: Box<dyn Source>,
-        scripted: bool,
+        options: PlayerOptions,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -177,7 +242,7 @@ impl PlayerView {
             focus,
             idle: false,
             hide: None,
-            scripted,
+            options,
             _seeks: seeks,
             picture: None,
         };
@@ -190,10 +255,11 @@ impl PlayerView {
     fn with_player(
         player: Box<dyn player::Player>,
         source: Box<dyn Source>,
+        options: PlayerOptions,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut this = Self::without_player(source, false, window, cx);
+        let mut this = Self::without_player(source, options, window, cx);
         this.session = Some(PlaybackSession::new(player, Box::new(LocalAuthority)));
         this.open(cx);
         this
@@ -328,7 +394,8 @@ impl PlayerView {
         if std::mem::take(&mut self.idle) {
             cx.notify();
         }
-        if self.scripted {
+        // A scripted run keeps the controls up, so that its picture of the window shows them.
+        if self.options.scripted {
             return;
         }
         // Replacing the task drops the countdown that was running.
@@ -422,8 +489,9 @@ impl PlayerView {
     }
 
     /// Ends playback. The source is told where it stopped and given a moment to pass that on;
-    /// then the player goes, which stops the drawing before mpv shuts down.
-    fn shut_down(&mut self) {
+    /// then the player goes, which stops the drawing before mpv shuts down. Dropping the view
+    /// does the same; this is for when the view outlives what it played, as at quitting.
+    pub fn stop(&mut self) {
         if let Some(report) = self.reports.finish() {
             self.report(report);
         }
@@ -449,8 +517,23 @@ impl PlayerView {
         }
     }
 
-    /// The top of the window: what plays, and what went wrong if anything did.
-    fn heading(&self) -> Div {
+    /// The top of the window: the way back if there is one, what plays, and what went wrong if
+    /// anything did.
+    fn heading(&self, cx: &mut Context<Self>) -> Div {
+        let back = self.options.can_go_back.then(|| {
+            div()
+                .id("back")
+                .debug_selector(|| "back".to_owned())
+                .p_1()
+                .rounded_md()
+                .bg(rgba(0x111827d9))
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(0x374151)))
+                // A click here is for the button, not for the picture behind it.
+                .occlude()
+                .child(Icon::Back.element().size_5().text_color(rgb(0xf9fafb)))
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(Back)))
+        });
         let plate = || {
             div()
                 .px_2()
@@ -469,7 +552,14 @@ impl PlayerView {
             .flex_col()
             .items_start()
             .gap_1()
-            .child(plate().child(self.status_line()))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .children(back)
+                    .child(plate().child(self.status_line())),
+            )
             .children(
                 self.problem
                     .clone()
@@ -548,8 +638,9 @@ impl PlayerView {
             )
     }
 
-    /// The scripted run's verdict: prints what happened, takes the picture, shuts playback down.
-    fn check(&mut self, shot: Option<&Path>, window: &Window) -> bool {
+    /// A scripted run's verdict: prints what happened and shuts playback down. True if the
+    /// picture moved and nothing went wrong.
+    pub fn check(&mut self) -> bool {
         let (status, position) = match self.session.as_ref().map(PlaybackSession::state) {
             Some(state) => (
                 format!(
@@ -573,13 +664,7 @@ impl PlayerView {
             self.title,
             self.problem
         );
-        if let Some(shot) = shot {
-            match crate::shot::screenshot(window, shot) {
-                Ok(()) => println!("check: window saved to {}", shot.display()),
-                Err(problem) => println!("check: no picture of the window: {problem}"),
-            }
-        }
-        self.shut_down();
+        self.stop();
         // Frames that cannot be counted do not count against it.
         let picture_moved = self.picture.is_some() && frames.is_none_or(|frames| frames > 0);
         self.problem.is_none() && picture_moved && position > Duration::from_secs(1)
@@ -589,7 +674,7 @@ impl PlayerView {
 /// Closing the window ends playback the same way.
 impl Drop for PlayerView {
     fn drop(&mut self) {
-        self.shut_down();
+        self.stop();
     }
 }
 
@@ -599,7 +684,7 @@ impl Render for PlayerView {
             picture.sync(window);
         }
         let shown = self.controls_shown(cx);
-        let heading = shown.then(|| self.heading());
+        let heading = shown.then(|| self.heading(cx));
         let controls = shown.then(|| self.controls(window, cx));
         let picture = self.picture.as_ref();
         // Where the picture is below the window, the window paints nothing over it.
@@ -625,9 +710,11 @@ impl Render for PlayerView {
                 window.toggle_fullscreen();
                 this.wake(cx);
             }))
-            .on_action(cx.listener(|_, _: &keys::LeaveFullscreen, window, _| {
+            .on_action(cx.listener(|this, _: &keys::Back, window, cx| {
                 if window.is_fullscreen() {
                     window.toggle_fullscreen();
+                } else if this.options.can_go_back {
+                    cx.emit(Back);
                 }
             }))
             .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
@@ -647,6 +734,25 @@ impl Render for PlayerView {
             .children(heading)
             .children(controls)
     }
+}
+
+/// Opens a window that plays what `source` gives, and nothing else. With a `check` it is a
+/// scripted run, which ends the program when its time is up.
+pub fn play(name: &'static str, source: Box<dyn Source>, check: Option<Check>) {
+    run(name, move |window, cx| {
+        let options = PlayerOptions {
+            scripted: check.is_some(),
+            can_go_back: false,
+        };
+        if let Some(check) = check {
+            let this = cx.weak_entity();
+            check.start(window, cx, move |_, cx| {
+                this.update(cx, |this: &mut PlayerView, _| this.check())
+                    .unwrap_or(false)
+            });
+        }
+        PlayerView::new(source, options, window, cx)
+    });
 }
 
 /// Opens the program's window with the view `root` makes in it. `name` is the window's title.
@@ -701,6 +807,7 @@ mod tests {
         LoadRequest,
         fake::{Call, FAKE_DURATION, FakeHandle, FakePlayer, fake_url},
     };
+    use std::cell::Cell;
 
     /// One video, which the fake player takes three minutes to play.
     struct OneItem;
@@ -730,10 +837,17 @@ mod tests {
     fn playing(
         cx: &mut TestAppContext,
     ) -> (Entity<PlayerView>, FakeHandle, &mut VisualTestContext) {
+        playing_with(PlayerOptions::default(), cx)
+    }
+
+    fn playing_with(
+        options: PlayerOptions,
+        cx: &mut TestAppContext,
+    ) -> (Entity<PlayerView>, FakeHandle, &mut VisualTestContext) {
         let (player, handle) = FakePlayer::with_handle();
         let (view, cx) = cx.add_window_view(|window, cx| {
             keys::bind(cx);
-            PlayerView::with_player(Box::new(player), Box::new(OneItem), window, cx)
+            PlayerView::with_player(Box::new(player), Box::new(OneItem), options, window, cx)
         });
         hear(&view, &handle, cx);
         handle.clear_calls();
@@ -876,6 +990,44 @@ mod tests {
         assert_eq!(handle.calls(), [Call::SetPaused(false)]);
     }
 
+    /// How often the view asked to be left.
+    fn backs(view: &Entity<PlayerView>, cx: &mut VisualTestContext) -> std::rc::Rc<Cell<u32>> {
+        let count = std::rc::Rc::new(Cell::new(0));
+        let counted = count.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(view, move |_, _: &Back, _| counted.set(counted.get() + 1))
+                .detach();
+        });
+        count
+    }
+
+    #[gpui::test]
+    fn escape_and_the_back_button_ask_to_leave_and_leave_playback_alone(cx: &mut TestAppContext) {
+        let options = PlayerOptions {
+            can_go_back: true,
+            ..PlayerOptions::default()
+        };
+        let (view, handle, cx) = playing_with(options, cx);
+        let backs = backs(&view, cx);
+
+        cx.simulate_keystrokes("escape");
+        assert_eq!(backs.get(), 1);
+        let button = cx.debug_bounds("back").unwrap().center();
+        cx.simulate_click(button, Modifiers::none());
+        assert_eq!(backs.get(), 2);
+        assert_eq!(handle.calls(), []);
+    }
+
+    #[gpui::test]
+    fn a_player_with_nowhere_to_go_back_to_offers_no_way_back(cx: &mut TestAppContext) {
+        let (view, _handle, cx) = playing(cx);
+        let backs = backs(&view, cx);
+
+        cx.simulate_keystrokes("escape");
+        assert_eq!(backs.get(), 0);
+        assert_eq!(cx.debug_bounds("back"), None);
+    }
+
     #[gpui::test]
     fn the_controls_go_away_while_playing_and_come_back(cx: &mut TestAppContext) {
         let (view, handle, cx) = playing(cx);
@@ -919,16 +1071,26 @@ mod tests {
     #[test]
     fn the_check_options_are_taken_out_and_the_rest_is_left() {
         let (check, rest) = take(&[
-            "a.mkv", "--check", "2.5", "--other", "--shot", "out.png", "--keys", "space f",
+            "a.mkv",
+            "--check",
+            "2.5",
+            "--other",
+            "--shot",
+            "out.png",
+            "--keys",
+            "space wait:1.5 f close quit",
         ]);
         assert_eq!(
             check,
             Ok(Some(Check {
                 after: Duration::from_millis(2500),
                 shot: Some("out.png".into()),
-                keys: vec![
-                    Keystroke::parse("space").unwrap(),
-                    Keystroke::parse("f").unwrap()
+                steps: vec![
+                    Step::Key(Keystroke::parse("space").unwrap()),
+                    Step::Wait(Duration::from_millis(1500)),
+                    Step::Key(Keystroke::parse("f").unwrap()),
+                    Step::Close,
+                    Step::Quit
                 ],
             }))
         );
@@ -949,6 +1111,8 @@ mod tests {
             &["--shot", "x.png"],
             &["--keys", "space"],
             &["--check", "2", "--keys", "no-such-modifier-x"],
+            &["--check", "2", "--keys", "wait:soon"],
+            &["--check", "2", "--keys", "wait:-1"],
         ] {
             assert!(take(args).0.is_err(), "{args:?}");
         }

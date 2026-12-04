@@ -41,6 +41,37 @@ fn config_dir_from(env: impl Fn(&str) -> Option<PathBuf>) -> Result<PathBuf, Str
     })
 }
 
+/// The directory for what can be fetched again, such as pictures. `BLITFIN_CACHE_DIR`
+/// overrides the usual place.
+pub fn cache_dir() -> Result<PathBuf, String> {
+    cache_dir_from(|name| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    })
+}
+
+/// Each platform's own convention again: the identifier under Caches on macOS, under the local
+/// profile on Windows, and under `XDG_CACHE_HOME` elsewhere.
+fn cache_dir_from(env: impl Fn(&str) -> Option<PathBuf>) -> Result<PathBuf, String> {
+    if let Some(dir) = env("BLITFIN_CACHE_DIR") {
+        return Ok(dir);
+    }
+    let dir = if cfg!(target_os = "macos") {
+        env("HOME").map(|home| home.join("Library/Caches").join(IDENTIFIER))
+    } else if cfg!(windows) {
+        env("LOCALAPPDATA").map(|local| local.join("Blitfin").join("cache"))
+    } else {
+        env("XDG_CACHE_HOME")
+            .filter(|dir| dir.is_absolute())
+            .or_else(|| env("HOME").map(|home| home.join(".cache")))
+            .map(|cache| cache.join("blitfin"))
+    };
+    dir.ok_or_else(|| {
+        "cannot tell where the cache goes: the environment names no home directory".to_owned()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -51,6 +82,26 @@ mod tests {
                 .find(|(key, _)| *key == name)
                 .map(|(_, value)| PathBuf::from(value))
         })
+    }
+
+    #[test]
+    fn the_cache_has_its_own_place_and_its_own_override() {
+        let cache = |env: &[(&str, &str)]| {
+            cache_dir_from(|name| {
+                env.iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| PathBuf::from(value))
+            })
+        };
+        let home = [("HOME", "/home/someone")];
+        assert_ne!(cache(&home), dir(&home));
+        assert!(cache(&home).is_ok_and(|dir| dir.starts_with("/home/someone")));
+        let moved = [
+            ("BLITFIN_CACHE_DIR", "/elsewhere"),
+            ("HOME", "/home/someone"),
+        ];
+        assert_eq!(cache(&moved), Ok(PathBuf::from("/elsewhere")));
+        assert!(cache(&[]).is_err());
     }
 
     #[test]

@@ -1,12 +1,16 @@
-//! Blitfin: the Jellyfin client. It is Blit's window with a Jellyfin server as the source of
-//! what is played. So far it is told what to play on the command line; see `args::USAGE`.
+//! Blitfin: the Jellyfin client. It signs in to a server, shows what the server has as a grid
+//! of posters, and plays what is picked in Blit's player. See `args::USAGE`.
 //!
 //! `BLITFIN_LOG` sets how much it says on standard error (`warn` by default).
 
 #[cfg(not(target_arch = "wasm32"))]
 mod args;
 #[cfg(not(target_arch = "wasm32"))]
+mod browse;
+#[cfg(not(target_arch = "wasm32"))]
 mod paths;
+#[cfg(not(target_arch = "wasm32"))]
+mod root;
 #[cfg(not(target_arch = "wasm32"))]
 mod server;
 
@@ -18,14 +22,12 @@ fn main() -> std::process::ExitCode {
     app::logging::start(std::env::var("BLITFIN_LOG").ok().as_deref());
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let password = std::env::var("BLITFIN_PASSWORD").ok();
-    let parsed = app::Check::take(&mut args).and_then(|check| {
-        let source = server::Server::new(args::ServerArgs::parse(&args, password)?)?;
-        Ok((source, check))
-    });
+    let parsed = app::Check::take(&mut args)
+        .and_then(|check| Ok((args::ServerArgs::parse(&args, password)?, check)));
     match parsed {
-        Ok((source, check)) => {
+        Ok((server, check)) => {
             app::run("Blitfin", move |window, cx| {
-                app::PlayerView::new(Box::new(source), check, window, cx)
+                root::Root::new(server, check, window, cx)
             });
             std::process::ExitCode::SUCCESS
         }
