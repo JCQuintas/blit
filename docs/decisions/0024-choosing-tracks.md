@@ -41,5 +41,5 @@ what the file itself carries.
 - The lists were opened only in tests; a scripted run has no way to click.
 - Subtitles are drawn at the bottom of the picture, under the control bar while that shows.
 - No choice of video track, no delay or size settings for subtitles.
-- Not run through Blitfin (its test files have one audio track and no subtitles) and not on
-  Linux.
+- Not run through Blitfin (its test files have one audio track and no subtitles). The keys
+  were run on Linux since (`docs/linux-runs.md`).

@@ -62,4 +62,4 @@ Against the local Jellyfin 12.4.0 server:
 - Music is listed and does not play: audio items are refused with a line in the log.
 - The server's folder for playlists is shown although it is empty here; what a playlist looks
   like inside was not tried.
-- Not rerun on Linux. Only keys were used, no click.
+- Run on Linux since (`docs/linux-runs.md`). Only keys were used, no click.

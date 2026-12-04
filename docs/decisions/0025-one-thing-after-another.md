@@ -46,4 +46,4 @@ missing above it.
   mpv tests of ADR 0011 cover the player's side).
 - A play request from another client still plays one item (ADR 0022).
 - No list of what is queued, and nothing to add to it or take from it.
-- Not rerun on Linux.
+- Run on Linux since (`docs/linux-runs.md`).

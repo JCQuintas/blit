@@ -65,4 +65,4 @@ A live test signs in, signs out, and finds the token refused afterwards.
 - An address without `http://` or `https://` is refused as it is, not completed.
 - The message for an unreachable server is long and technical.
 - The password is a plain `String` on its way to the request; it is not wiped from memory.
-- Not run on Linux.
+- Run on Linux since (`docs/linux-runs.md`).

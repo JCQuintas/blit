@@ -59,4 +59,4 @@ Status: accepted (2026-12-04). Plan §6.4: other clients can tell Blitfin what t
 - The reconnecting was not exercised against a server that goes away; its timing is unit-tested
   (ADR 0015).
 - Full screen was not asked for in the real runs.
-- Not rerun on Linux; nothing in it is specific to a platform.
+- Run on Linux since (`docs/linux-runs.md`).
