@@ -17,8 +17,8 @@ use domain::{
     VideoCapabilities, VideoCodec, VideoFormat,
 };
 use jellyfin::{
-    ClientIdentity, Error, Incoming, ItemQuery, Jellyfin, NowPlaying, PlayMethod, PlaybackSource,
-    ServerClock, SocketHandlers, SocketProtocol, SortBy,
+    ClientIdentity, Error, Incoming, ItemQuery, Jellyfin, NowPlaying, PlayMethod, PlayOrder,
+    PlaybackSource, RemoteCommand, ServerClock, SocketHandlers, SocketProtocol, SortBy,
 };
 
 #[tokio::test]
@@ -583,5 +583,142 @@ async fn pictures_come_scaled_down_and_need_no_sign_in() {
     assert_eq!(
         stranger.image(&nothing, ImageKind::Primary, "x", 120).await,
         Err(Error::NotFound)
+    );
+}
+
+/// One client is told what to do by another, through the server: what the server makes of the
+/// requests on their way to the socket is what [`RemoteCommand::read`] has to understand.
+#[tokio::test]
+async fn another_client_can_tell_this_one_what_to_do() {
+    use futures_util::{SinkExt as _, StreamExt as _};
+    use std::time::Duration;
+    use tokio_tungstenite::tungstenite::{
+        Message,
+        client::IntoClientRequest as _,
+        http::{HeaderName, HeaderValue},
+    };
+
+    let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
+        eprintln!("skipped: BLITFIN_TEST_SERVER is not set");
+        return;
+    };
+    let identity = |device_id: &str| ClientIdentity {
+        client: "Blitfin".into(),
+        device: "live test".into(),
+        device_id: device_id.into(),
+        version: "0.1.0".into(),
+    };
+    let device_id = "blitfin-live-remote";
+    let mut client = Jellyfin::new(&server, identity(device_id)).unwrap();
+    client.sign_in("spike", "spike").await.unwrap();
+    client.announce_remote_control().await.unwrap();
+
+    let request = client.socket_request().unwrap();
+    let mut handshake = request.url.as_str().into_client_request().unwrap();
+    for (name, value) in &request.headers {
+        let name = HeaderName::from_bytes(name.as_bytes()).unwrap();
+        handshake
+            .headers_mut()
+            .insert(name, HeaderValue::from_str(value).unwrap());
+    }
+    let (mut socket, _) = tokio_tungstenite::connect_async(handshake).await.unwrap();
+    let mut protocol = SocketProtocol::new();
+    protocol.opened();
+
+    // The server now lists this client as one that can be controlled, and with what.
+    let session = server_view(&server, &client, device_id).await;
+    assert_eq!(session["SupportsRemoteControl"], true, "{session}");
+    assert_eq!(session["SupportsMediaControl"], true, "{session}");
+    assert_eq!(session["PlayableMediaTypes"], serde_json::json!(["Video"]));
+    let commands = session["Capabilities"]["SupportedCommands"].to_string();
+    assert!(
+        commands.contains("SetVolume") && commands.contains("ToggleMute"),
+        "{commands}"
+    );
+    let session_id = session["Id"].as_str().unwrap().to_owned();
+
+    // The other client. It asks the way any client does: over HTTP, with its own sign-in.
+    let mut other = Jellyfin::new(&server, identity("blitfin-live-remote-controller")).unwrap();
+    other.sign_in("spike", "spike").await.unwrap();
+    let authorization = format!(
+        "MediaBrowser Token=\"{}\"",
+        other.session().unwrap().access_token
+    );
+    let found = other
+        .items(&ItemQuery {
+            recursive: true,
+            search: Some("1080p".into()),
+            ..ItemQuery::default()
+        })
+        .await
+        .unwrap();
+    let item = found.items[0].id.clone();
+    let http = reqwest::Client::new();
+    let ask = async |path: &str, query: &[(&str, &str)], body: Option<serde_json::Value>| {
+        let mut request = http
+            .post(format!("{server}/Sessions/{session_id}/{path}"))
+            .query(query)
+            .header("Authorization", &authorization);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let status = request.send().await.unwrap().status();
+        assert!(status.is_success(), "{path}: {status}");
+    };
+    ask("Playing/Pause", &[], None).await;
+    ask("Playing/PlayPause", &[], None).await;
+    ask("Playing/Seek", &[("seekPositionTicks", "900000000")], None).await;
+    let volume = serde_json::json!({ "Name": "SetVolume", "Arguments": { "Volume": "35" } });
+    ask("Command", &[], Some(volume)).await;
+    ask(
+        "Command",
+        &[],
+        Some(serde_json::json!({ "Name": "ToggleMute" })),
+    )
+    .await;
+    let play = [
+        ("playCommand", "PlayNow"),
+        ("itemIds", item.0.as_str()),
+        ("startPositionTicks", "50000000"),
+    ];
+    ask("Playing", &play, None).await;
+
+    // What arrives, in the order it was asked.
+    let mut asked = Vec::new();
+    let mut unread = Vec::new();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while asked.len() < 6 {
+            let frame = socket.next().await.expect("the socket closed").unwrap();
+            let Message::Text(text) = frame else { continue };
+            let received = protocol.received(text.as_str(), jellyfin_instant());
+            for reply in received.replies {
+                socket.send(Message::text(reply)).await.unwrap();
+            }
+            if let Some(message) = received.message {
+                match RemoteCommand::read(&message) {
+                    Some(command) => asked.push(command),
+                    None => unread.push(message),
+                }
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("only {asked:?} within 15 s; not read: {unread:?}"));
+    assert_eq!(
+        asked,
+        [
+            RemoteCommand::Pause,
+            RemoteCommand::TogglePause,
+            RemoteCommand::Seek(Duration::from_secs(90)),
+            RemoteCommand::SetVolume(35),
+            RemoteCommand::ToggleMute,
+            RemoteCommand::Play {
+                items: vec![item],
+                first: 0,
+                start: Duration::from_secs(5),
+                order: PlayOrder::Now,
+            },
+        ],
+        "not read: {unread:?}"
     );
 }

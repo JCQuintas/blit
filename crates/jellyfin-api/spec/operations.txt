@@ -14,3 +14,4 @@ GetUtcTime
 ReportPlaybackStart
 ReportPlaybackProgress
 ReportPlaybackStopped
+PostFullCapabilities

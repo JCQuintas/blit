@@ -21,6 +21,8 @@ pub enum SortBy {
 pub struct ItemQuery {
     /// A library or folder to look in.
     pub parent: Option<ItemId>,
+    /// Only these items; empty means no such limit. The server answers in its own order.
+    pub ids: Vec<ItemId>,
     /// Only these kinds; empty means every kind.
     pub kinds: Vec<ItemKind>,
     /// Look in subfolders too, e.g. all episodes of a series.
@@ -46,6 +48,9 @@ impl Jellyfin {
             .fields(vec![types::ItemFields::Overview]);
         if let Some(parent) = &query.parent {
             request = request.parent_id(parse_id(parent)?);
+        }
+        if !query.ids.is_empty() {
+            request = request.ids(query.ids.iter().map(parse_id).collect::<Result<Vec<_>>>()?);
         }
         let kinds: Vec<types::BaseItemKind> = query
             .kinds
