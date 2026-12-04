@@ -127,6 +127,43 @@ impl Jellyfin {
     }
 }
 
+fn user_data(dto: types::UserItemDataDto) -> UserData {
+    UserData {
+        played: dto.played.unwrap_or(false),
+        favorite: dto.is_favorite.unwrap_or(false),
+        resume_position: dto.playback_position_ticks.map(ticks).unwrap_or_default(),
+    }
+}
+
+impl Jellyfin {
+    /// Marks an item as watched or as not watched, for the signed-in user. A folder takes
+    /// everything in it along. Returns what the server then has for the item.
+    pub async fn set_played(&self, item: &ItemId, played: bool) -> Result<UserData> {
+        let (user, item) = (self.user_id()?, parse_id(item)?);
+        let answer = if played {
+            let marking = self.api.mark_played_item().user_id(user).item_id(item);
+            marking.send().await?.into_inner()
+        } else {
+            let marking = self.api.mark_unplayed_item().user_id(user).item_id(item);
+            marking.send().await?.into_inner()
+        };
+        Ok(user_data(answer))
+    }
+
+    /// Makes an item one of the signed-in user's favourites, or takes it from them.
+    pub async fn set_favorite(&self, item: &ItemId, favorite: bool) -> Result<UserData> {
+        let (user, item) = (self.user_id()?, parse_id(item)?);
+        let answer = if favorite {
+            let marking = self.api.mark_favorite_item().user_id(user).item_id(item);
+            marking.send().await?.into_inner()
+        } else {
+            let marking = self.api.unmark_favorite_item().user_id(user).item_id(item);
+            marking.send().await?.into_inner()
+        };
+        Ok(user_data(answer))
+    }
+}
+
 fn clamp(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
@@ -230,18 +267,7 @@ pub(crate) fn media_item(dto: types::BaseItemDto) -> Option<MediaItem> {
         series_name: dto.series_name,
         index_number: dto.index_number,
         parent_index_number: dto.parent_index_number,
-        user_data: UserData {
-            played: user.as_ref().and_then(|user| user.played).unwrap_or(false),
-            favorite: user
-                .as_ref()
-                .and_then(|user| user.is_favorite)
-                .unwrap_or(false),
-            resume_position: user
-                .as_ref()
-                .and_then(|user| user.playback_position_ticks)
-                .map(ticks)
-                .unwrap_or_default(),
-        },
+        user_data: user.map(user_data).unwrap_or_default(),
         primary_image: image(
             primary_of.unwrap_or_else(|| id.clone()),
             primary,

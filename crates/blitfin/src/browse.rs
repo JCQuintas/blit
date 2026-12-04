@@ -2,9 +2,12 @@
 //! with and the libraries; from there down through whatever opens (a library, a series, a
 //! season) to what plays.
 
-use crate::{paths, server::Connection};
+use crate::{
+    paths,
+    server::{Connection, Mark},
+};
 use app::Icon;
-use domain::{ImageKind, ItemId, ItemImage, ItemKind, MediaItem, MediaKind};
+use domain::{ImageKind, ItemId, ItemImage, ItemKind, MediaItem, MediaKind, UserData};
 use gpui::{
     AnyElement, App, Context, Div, EventEmitter, FocusHandle, Image, ImageFormat, KeyBinding,
     ObjectFit, ScrollHandle, ScrollStrategy, Stateful, Task, UniformListScrollHandle, Window,
@@ -13,9 +16,28 @@ use gpui::{
 use images::{ImageRequest, Images, blurhash};
 use jellyfin::{ItemQuery, SortBy};
 use platform::storage::FileBlobs;
-use std::{collections::HashMap, future::Future, ops::Range, pin::Pin, rc::Rc, sync::Arc};
+use std::{
+    collections::{HashMap, VecDeque},
+    future::Future,
+    ops::Range,
+    pin::Pin,
+    rc::Rc,
+    sync::Arc,
+};
 
-actions!(browse, [MoveLeft, MoveRight, MoveUp, MoveDown, Open, Back]);
+actions!(
+    browse,
+    [
+        MoveLeft,
+        MoveRight,
+        MoveUp,
+        MoveDown,
+        Open,
+        Back,
+        ToggleWatched,
+        ToggleFavourite
+    ]
+);
 
 /// The key context of the grid.
 const CONTEXT: &str = "Browse";
@@ -30,6 +52,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", Open, context),
         KeyBinding::new("escape", Back, context),
         KeyBinding::new("backspace", Back, context),
+        KeyBinding::new("w", ToggleWatched, context),
+        KeyBinding::new("f", ToggleFavourite, context),
     ]);
 }
 
@@ -136,6 +160,19 @@ fn label(item: &MediaItem, home: bool) -> String {
 fn progress(item: &MediaItem) -> Option<f32> {
     let (at, of) = (item.user_data.resume_position, item.runtime?);
     (!at.is_zero() && !of.is_zero()).then(|| (at.as_secs_f32() / of.as_secs_f32()).clamp(0., 1.))
+}
+
+/// What an item's marks are once `mark` is turned on or off, as far as can be known before
+/// the server says: watching to the end, or taking that back, also forgets where one was.
+fn marked(mut data: UserData, mark: Mark, on: bool) -> UserData {
+    match mark {
+        Mark::Watched => {
+            data.played = on;
+            data.resume_position = std::time::Duration::ZERO;
+        }
+        Mark::Favourite => data.favorite = on,
+    }
+    data
 }
 
 /// The picture for an item's card. A wide card takes the backdrop of what has one, a poster
@@ -253,6 +290,11 @@ pub(crate) struct Browse {
     home_loading: Task<()>,
     /// Where home, which is longer than a window, is scrolled to.
     home_scroll: ScrollHandle,
+    /// Marks the user made that the server has not been told yet, oldest first: the item, the
+    /// mark, on or off, and the item's marks before.
+    marks_to_send: VecDeque<(ItemId, Mark, bool, UserData)>,
+    /// One of them is on its way.
+    marking: bool,
     pictures: HashMap<PictureKey, Picture>,
     /// Counts up with every card put on screen.
     shown: u64,
@@ -282,6 +324,8 @@ impl Browse {
             next_up: Vec::new(),
             home_loading: Task::ready(()),
             home_scroll: ScrollHandle::new(),
+            marks_to_send: VecDeque::new(),
+            marking: false,
             pictures: HashMap::new(),
             shown: 0,
             columns: 1,
@@ -439,9 +483,13 @@ impl Browse {
             .values()
             .filter(|picture| picture.loaded.is_some())
             .count();
-        let selected = self
-            .card_item(level.selected)
-            .map(|item| item.name.as_str());
+        let selected = self.card_item(level.selected).map(|item| {
+            let marks = item.user_data;
+            format!(
+                "{} (watched={} favourite={})",
+                item.name, marks.played, marks.favorite
+            )
+        });
         let problem = level.problem.as_deref().or(self.trouble.as_deref());
         let sections: Vec<String> = self
             .sections()
@@ -530,6 +578,76 @@ impl Browse {
             start: items[..index].iter().filter(plays).count(),
             items: items.iter().filter(plays).cloned().collect(),
         }
+    }
+
+    /// Every card's item where the user is, to change the ones that are the same item.
+    fn card_items_mut(&mut self) -> impl Iterator<Item = &mut MediaItem> {
+        let home = self.at_home();
+        let last = self.levels.len() - 1;
+        let (resume, next_up) = (&mut self.resume, &mut self.next_up);
+        resume
+            .iter_mut()
+            .chain(next_up.iter_mut())
+            .filter(move |_| home)
+            .chain(self.levels[last].items.iter_mut())
+    }
+
+    fn set_marks(&mut self, item: &ItemId, data: UserData) {
+        for card in self.card_items_mut().filter(|card| &card.id == item) {
+            card.user_data = data;
+        }
+    }
+
+    /// Turns a mark of the selected item on or off. It shows at once; the server is told, and
+    /// what it answers replaces the guess, or the old marks come back if it refuses.
+    fn toggle(&mut self, mark: Mark, cx: &mut Context<Self>) {
+        let Some(item) = self.card_item(self.level().selected) else {
+            return;
+        };
+        let (id, before) = (item.id.clone(), item.user_data);
+        let on = match mark {
+            Mark::Watched => !before.played,
+            Mark::Favourite => !before.favorite,
+        };
+        self.set_marks(&id, marked(before, mark, on));
+        cx.notify();
+        self.marks_to_send.push_back((id, mark, on, before));
+        if !self.marking {
+            self.send_next_mark(cx);
+        }
+    }
+
+    /// Sends the mark that has waited longest, and the next one when the server has answered.
+    /// One at a time: given two changes to one item at the same moment, a 12.4.0 server keeps
+    /// one and loses the other.
+    fn send_next_mark(&mut self, cx: &mut Context<Self>) {
+        let Some((id, mark, on, before)) = self.marks_to_send.pop_front() else {
+            self.marking = false;
+            return;
+        };
+        self.marking = true;
+        let marking = self.connection.mark(id.clone(), mark, on);
+        cx.spawn(async move |this, cx| {
+            let answer = marking.await;
+            this.update(cx, |this, cx| {
+                // While more is on its way for this item, what shows is ahead of the server.
+                let more_to_come = this.marks_to_send.iter().any(|(next, ..)| next == &id);
+                match answer {
+                    Ok(_) if more_to_come => {}
+                    Ok(data) => this.set_marks(&id, data),
+                    Err(problem) => {
+                        // What was asked after this builds on a mark that did not happen.
+                        this.marks_to_send.retain(|(next, ..)| next != &id);
+                        this.set_marks(&id, before);
+                        this.level_mut().problem = Some(format!("could not be marked: {problem}"));
+                    }
+                }
+                cx.notify();
+                this.send_next_mark(cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Back up one level, unless this is home.
@@ -636,6 +754,7 @@ impl Browse {
         let item = self.card_item(index)?;
         let selected = index == self.level().selected;
         let (progress, played) = (progress(item), item.user_data.played);
+        let favourite = item.user_data.favorite;
         let name = label(item, self.at_home());
         let card = div()
             .id(("card", index))
@@ -683,6 +802,19 @@ impl Browse {
                                 .rounded_full()
                                 .bg(rgb(0x2563eb))
                                 .child(Icon::Check.element().size_3().text_color(rgb(0xffffff))),
+                        )
+                    })
+                    // A favourite: a heart in the other corner.
+                    .when(favourite, |picture| {
+                        picture.child(
+                            div()
+                                .absolute()
+                                .top_1()
+                                .left_1()
+                                .p(px(2.))
+                                .rounded_full()
+                                .bg(rgba(0x00000099))
+                                .child(Icon::Heart.element().size_3().text_color(rgb(0xf87171))),
                         )
                     })
                     // Left in the middle: how far, along the bottom.
@@ -871,6 +1003,12 @@ impl Render for Browse {
                 this.open(this.level().selected, cx);
             }))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
+            .on_action(cx.listener(|this, _: &ToggleWatched, _, cx| {
+                this.toggle(Mark::Watched, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleFavourite, _, cx| {
+                this.toggle(Mark::Favourite, cx);
+            }))
             .child(self.heading(cx))
             .child(cards)
     }
@@ -993,6 +1131,28 @@ mod tests {
         assert_eq!(progress(&movie), Some(1.));
         movie.runtime = None;
         assert_eq!(progress(&movie), None);
+    }
+
+    #[test]
+    fn a_mark_shows_before_the_server_answers() {
+        let halfway = UserData {
+            played: false,
+            favorite: false,
+            resume_position: Duration::from_secs(90),
+        };
+        // Watched to the end: no place to go on from any more. And the same taken back.
+        let watched = marked(halfway, Mark::Watched, true);
+        assert_eq!(
+            (watched.played, watched.resume_position),
+            (true, Duration::ZERO)
+        );
+        assert!(!watched.favorite);
+        assert_eq!(marked(watched, Mark::Watched, false), UserData::default());
+        // A favourite keeps its place.
+        let liked = marked(halfway, Mark::Favourite, true);
+        assert!(liked.favorite && !liked.played);
+        assert_eq!(liked.resume_position, Duration::from_secs(90));
+        assert_eq!(marked(liked, Mark::Favourite, false), halfway);
     }
 
     #[test]

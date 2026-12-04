@@ -17,3 +17,7 @@ ReportPlaybackStopped
 PostFullCapabilities
 GetResumeItems
 GetNextUp
+MarkPlayedItem
+MarkUnplayedItem
+MarkFavoriteItem
+UnmarkFavoriteItem

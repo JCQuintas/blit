@@ -722,3 +722,62 @@ async fn another_client_can_tell_this_one_what_to_do() {
         "not read: {unread:?}"
     );
 }
+
+/// Marks go to the server and come back with the item. Uses the show's last episode, which
+/// nothing else here plays, and leaves it as it found it.
+#[tokio::test]
+async fn watched_and_favourite_are_kept_by_the_server() {
+    let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
+        eprintln!("skipped: BLITFIN_TEST_SERVER is not set");
+        return;
+    };
+    let identity = ClientIdentity {
+        client: "Blitfin".into(),
+        device: "live test".into(),
+        device_id: "blitfin-live-marks".into(),
+        version: "0.1.0".into(),
+    };
+    let mut client = Jellyfin::new(&server, identity).unwrap();
+    client.sign_in("spike", "spike").await.unwrap();
+    let episode = async || {
+        let found = client
+            .items(&ItemQuery {
+                recursive: true,
+                kinds: vec![ItemKind::Episode],
+                search: Some("S02E02".into()),
+                ..ItemQuery::default()
+            })
+            .await
+            .unwrap();
+        found.items.into_iter().next().expect("the last episode")
+    };
+    let item = episode().await.id;
+    let was = episode().await.user_data;
+
+    let marked = client.set_played(&item, true).await.unwrap();
+    assert!(marked.played);
+    assert!(episode().await.user_data.played);
+    let marked = client.set_favorite(&item, true).await.unwrap();
+    assert!(marked.favorite && marked.played);
+    assert!(episode().await.user_data.favorite);
+
+    let cleared = client.set_played(&item, false).await.unwrap();
+    assert!(!cleared.played && cleared.favorite);
+    let cleared = client.set_favorite(&item, false).await.unwrap();
+    assert!(!cleared.played && !cleared.favorite);
+    assert_eq!(episode().await.user_data, domain::UserData::default());
+
+    // As it was found.
+    if was.played {
+        client.set_played(&item, true).await.unwrap();
+    }
+    if was.favorite {
+        client.set_favorite(&item, true).await.unwrap();
+    }
+
+    let nothing = domain::ItemId::from("0123456789abcdef0123456789abcdef");
+    assert_eq!(
+        client.set_played(&nothing, true).await,
+        Err(Error::NotFound)
+    );
+}

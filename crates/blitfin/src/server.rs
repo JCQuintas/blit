@@ -3,7 +3,9 @@
 
 use crate::{args::ServerArgs, paths, remote};
 use app::{Located, Opened, Pending, Source};
-use domain::{ItemId, ItemKind, MediaItem, MediaKind, Page, PlayerCapabilities, QueueItem};
+use domain::{
+    ItemId, ItemKind, MediaItem, MediaKind, Page, PlayerCapabilities, QueueItem, UserData,
+};
 use futures::channel::mpsc;
 use images::ImageRequest;
 use jellyfin::{
@@ -264,6 +266,13 @@ async fn sign_in(
     Ok((client, Entry::Password, server.id))
 }
 
+/// What a user can put on an item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mark {
+    Watched,
+    Favourite,
+}
+
 /// A server someone is signed in to. Cloning gives another handle to the same connection.
 #[derive(Clone)]
 pub(crate) struct Connection {
@@ -325,6 +334,24 @@ impl Connection {
                 resume.map_err(|error| error.to_string())?,
                 next_up.map_err(|error| error.to_string())?,
             ))
+        })
+    }
+
+    /// Marks an item watched or not (`Mark::Watched`), or a favourite or not. Returns what
+    /// the server then has for it.
+    pub(crate) fn mark(
+        &self,
+        item: ItemId,
+        mark: Mark,
+        on: bool,
+    ) -> impl Future<Output = Result<UserData, String>> + use<> {
+        let client = self.client.clone();
+        self.network.run(async move {
+            let marked = match mark {
+                Mark::Watched => client.set_played(&item, on).await,
+                Mark::Favourite => client.set_favorite(&item, on).await,
+            };
+            marked.map_err(|error| error.to_string())
         })
     }
 

@@ -18,6 +18,7 @@ pub enum Icon {
     Subtitles,
     Next,
     Previous,
+    Heart,
 }
 
 const FILES: &[(&str, &str)] = &[
@@ -33,6 +34,7 @@ const FILES: &[(&str, &str)] = &[
     ("subtitles.svg", include_str!("../icons/subtitles.svg")),
     ("next.svg", include_str!("../icons/next.svg")),
     ("previous.svg", include_str!("../icons/previous.svg")),
+    ("heart.svg", include_str!("../icons/heart.svg")),
 ];
 
 impl Icon {
@@ -51,6 +53,7 @@ impl Icon {
             Self::Subtitles => "subtitles.svg",
             Self::Next => "next.svg",
             Self::Previous => "previous.svg",
+            Self::Heart => "heart.svg",
         })
     }
 }
