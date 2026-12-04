@@ -13,6 +13,7 @@ workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 app = { path = "../app" }
 domain.workspace = true
+futures = "0.3"
 gpui = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b7dd64dba7b898dcce325ec5ef79b0d11" }
 images = { path = "../images" }
 jellyfin = { path = "../jellyfin" }
@@ -22,6 +23,9 @@ player = { path = "../player" }
 store = { path = "../store" }
 # The runtime the HTTP client needs; nothing but `server.rs` touches it.
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }
+# The server's socket. TLS for it is separate from the HTTP client's; it trusts what the
+# system trusts.
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
 # v4: random ids, for the id each installation gives itself.
 uuid = { workspace = true, features = ["v4"] }
 

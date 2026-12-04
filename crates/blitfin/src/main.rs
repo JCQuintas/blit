@@ -10,6 +10,8 @@ mod browse;
 #[cfg(not(target_arch = "wasm32"))]
 mod paths;
 #[cfg(not(target_arch = "wasm32"))]
+mod remote;
+#[cfg(not(target_arch = "wasm32"))]
 mod root;
 #[cfg(not(target_arch = "wasm32"))]
 mod server;

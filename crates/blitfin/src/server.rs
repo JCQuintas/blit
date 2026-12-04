@@ -1,11 +1,14 @@
 //! A Jellyfin server as seen from this program: the threads its requests run on, signing in,
 //! what is asked of it, and one of its items as something the player can play.
 
-use crate::{args::ServerArgs, paths};
+use crate::{args::ServerArgs, paths, remote};
 use app::{Located, Opened, Pending, Source};
 use domain::{ItemId, ItemKind, MediaItem, MediaKind, Page, PlayerCapabilities, QueueItem};
+use futures::channel::mpsc;
 use images::ImageRequest;
-use jellyfin::{ClientIdentity, ItemQuery, Jellyfin, NowPlaying, PlayMethod, Session, SortBy};
+use jellyfin::{
+    ClientIdentity, ItemQuery, Jellyfin, NowPlaying, PlayMethod, RemoteCommand, Session, SortBy,
+};
 use platform::storage::{FileSecrets, FileValues, KeychainSecrets, KvStore, SecretStore};
 use player::{
     LoadRequest,
@@ -347,6 +350,18 @@ impl Connection {
                 .await
                 .map_err(|error| error.to_string())
         })
+    }
+
+    /// Starts listening for what other clients ask of this one, and tells the server that it
+    /// can be asked. What they ask comes out of the receiver; dropping it ends the listening.
+    pub(crate) fn listen(&self) -> mpsc::UnboundedReceiver<RemoteCommand> {
+        let (asked, commands) = mpsc::unbounded();
+        // Not among what `finish` waits for: this runs until nobody listens.
+        self.network
+            .0
+            .runtime
+            .spawn(remote::listen(self.client.clone(), asked));
+        commands
     }
 
     /// Waits a moment for what is still on its way to the server, such as the report that

@@ -165,6 +165,17 @@ pub struct PlayerOptions {
 /// The user wants to leave the player.
 pub struct Back;
 
+/// What can be asked of a player from outside its window: by another client, later by the
+/// keyboard's media keys.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Request {
+    Command(PlaybackCommand),
+    /// One step louder, as the up arrow.
+    VolumeUp,
+    VolumeDown,
+    ToggleMute,
+}
+
 impl EventEmitter<Back> for PlayerView {}
 
 /// The player as a view: the picture, the controls over it, and the playback behind them.
@@ -342,12 +353,37 @@ impl PlayerView {
         self.settle(cx);
     }
 
+    /// Something the user did in this window.
     fn press(&mut self, command: PlaybackCommand, cx: &mut Context<Self>) {
+        self.dispatch(command, CommandSource::LocalUi, cx);
+    }
+
+    /// Every change to playback goes through here, and from here to the session, whoever
+    /// asked for it.
+    fn dispatch(
+        &mut self,
+        command: PlaybackCommand,
+        source: CommandSource,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(session) = &mut self.session {
-            session.dispatch(command, CommandSource::LocalUi, Instant::now());
+            session.dispatch(command, source, Instant::now());
         }
         self.wake(cx);
         self.settle(cx);
+    }
+
+    /// Does what was asked from outside the window, in the name of `source`.
+    pub fn request(&mut self, request: Request, source: CommandSource, cx: &mut Context<Self>) {
+        let command = match request {
+            Request::Command(command) => Some(command),
+            Request::VolumeUp => self.volume_step(1.),
+            Request::VolumeDown => self.volume_step(-1.),
+            Request::ToggleMute => self.mute_toggle(),
+        };
+        if let Some(command) = command {
+            self.dispatch(command, source, cx);
+        }
     }
 
     /// What the session knows, while something is loaded.
@@ -370,23 +406,32 @@ impl PlayerView {
         self.press(PlaybackCommand::Seek(target), cx);
     }
 
-    /// One step louder (`1.`) or quieter (`-1.`).
-    fn change_volume(&mut self, steps: f32, cx: &mut Context<Self>) {
-        let Some(session) = &self.session else {
-            return;
-        };
+    /// The command for one step louder (`1.`) or quieter (`-1.`).
+    fn volume_step(&self, steps: f32) -> Option<PlaybackCommand> {
+        let state = self.session.as_ref()?.state();
         // Counted in whole steps, so that going up and down lands on the same values.
-        let steps = (session.state().volume * VOLUME_STEPS).round() + steps;
-        let volume = (steps / VOLUME_STEPS).clamp(0., 1.);
-        self.press(PlaybackCommand::SetVolume(volume), cx);
+        let steps = (state.volume * VOLUME_STEPS).round() + steps;
+        Some(PlaybackCommand::SetVolume(
+            (steps / VOLUME_STEPS).clamp(0., 1.),
+        ))
+    }
+
+    /// The command that mutes if there is sound and unmutes if there is none.
+    fn mute_toggle(&self) -> Option<PlaybackCommand> {
+        let state = self.session.as_ref()?.state();
+        Some(PlaybackCommand::SetMuted(!state.muted))
+    }
+
+    fn change_volume(&mut self, steps: f32, cx: &mut Context<Self>) {
+        if let Some(command) = self.volume_step(steps) {
+            self.press(command, cx);
+        }
     }
 
     fn toggle_mute(&mut self, cx: &mut Context<Self>) {
-        let Some(session) = &self.session else {
-            return;
-        };
-        let muted = session.state().muted;
-        self.press(PlaybackCommand::SetMuted(!muted), cx);
+        if let Some(command) = self.mute_toggle() {
+            self.press(command, cx);
+        }
     }
 
     /// The user did something: the controls come back and stay a while.
@@ -909,6 +954,38 @@ mod tests {
         assert_eq!(
             handle.calls(),
             [
+                Call::SetVolume(0.95),
+                Call::SetVolume(0.9),
+                Call::SetVolume(0.95),
+                Call::SetMuted(true),
+                Call::SetMuted(false)
+            ]
+        );
+    }
+
+    #[gpui::test]
+    fn what_is_asked_from_outside_reaches_the_player_too(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+        let mut ask = |request: Request| {
+            view.update(cx, |this, cx| {
+                this.request(request, CommandSource::RemoteSession, cx);
+            });
+        };
+
+        ask(Request::Command(PlaybackCommand::Pause));
+        ask(Request::Command(PlaybackCommand::Seek(
+            Duration::from_secs(90),
+        )));
+        ask(Request::VolumeDown);
+        ask(Request::VolumeDown);
+        ask(Request::VolumeUp);
+        ask(Request::ToggleMute);
+        ask(Request::ToggleMute);
+        assert_eq!(
+            handle.calls(),
+            [
+                Call::SetPaused(true),
+                Call::Seek(Duration::from_secs(90)),
                 Call::SetVolume(0.95),
                 Call::SetVolume(0.9),
                 Call::SetVolume(0.95),

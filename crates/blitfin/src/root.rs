@@ -6,9 +6,13 @@ use crate::{
     browse::{self, Browse, Play},
     server::{Connection, Playing},
 };
-use app::{Back, Check, PlayerOptions, PlayerView};
-use domain::MediaItem;
-use gpui::{App, Context, Entity, Subscription, Window, div, prelude::*, rgb};
+use app::{Back, Check, PlayerOptions, PlayerView, Request};
+use domain::{ItemId, MediaItem};
+use futures::StreamExt as _;
+use gpui::{App, Context, Entity, Subscription, Task, Window, div, prelude::*, rgb};
+use jellyfin::{ItemQuery, PlayOrder, RemoteCommand};
+use player::{CommandSource, PlaybackCommand};
+use std::time::Duration;
 
 enum Screen {
     Connecting,
@@ -33,6 +37,8 @@ pub(crate) struct Root {
     scripted: bool,
     /// Waits for the last word to the server when the program ends.
     _on_quit: Option<Subscription>,
+    /// Hears what other clients ask of this one. Dropping it ends the listening.
+    _remote: Option<Task<()>>,
 }
 
 impl Root {
@@ -61,7 +67,7 @@ impl Root {
             this.update_in(cx, |this, window, cx| {
                 match (connection, wanted) {
                     (Ok(connection), wanted) => {
-                        this.connected(connection, cx);
+                        this.connected(connection, window, cx);
                         match wanted {
                             Some(Ok(item)) => this.play(item, window, cx),
                             Some(Err(problem)) => this.screen = Screen::Failed(problem),
@@ -82,10 +88,20 @@ impl Root {
             browse: None,
             scripted,
             _on_quit: None,
+            _remote: None,
         }
     }
 
-    fn connected(&mut self, connection: Connection, cx: &mut Context<Self>) {
+    fn connected(&mut self, connection: Connection, window: &mut Window, cx: &mut Context<Self>) {
+        let mut asked = connection.listen();
+        self._remote = Some(cx.spawn_in(window, async move |this, cx| {
+            while let Some(command) = asked.next().await {
+                let heard = this.update_in(cx, |this, window, cx| this.remote(command, window, cx));
+                if heard.is_err() {
+                    break;
+                }
+            }
+        }));
         // A player that goes tells the server so on its way out; this waits for that to have
         // been sent. It is the program's observer, not this view's: when the window was
         // closed, the view is gone by now and the player has said its piece already. When the
@@ -134,18 +150,98 @@ impl Root {
         let source = Box::new(Playing::new(connection, item));
         let player = cx.new(|cx| PlayerView::new(source, options, window, cx));
         let left = cx.subscribe_in(&player, window, |this, _, _: &Back, window, cx| {
-            // Dropping the player ends playback and tells the server where it stopped.
-            this.browse(window, cx);
-            // Where the user left off has just changed.
-            if let Some((browse, _)) = &this.browse {
-                browse.update(cx, |browse, cx| browse.reload(cx));
-            }
+            this.leave_player(window, cx);
         });
         self.screen = Screen::Playing {
             player,
             _left: left,
         };
         cx.notify();
+    }
+
+    /// Back from the player to the grid.
+    fn leave_player(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Dropping the player ends playback and tells the server where it stopped.
+        self.browse(window, cx);
+        // Where the user left off has just changed.
+        if let Some((browse, _)) = &self.browse {
+            browse.update(cx, |browse, cx| browse.reload(cx));
+        }
+    }
+
+    /// Does what another client asked for. What only makes sense while something plays is
+    /// dropped when nothing does.
+    fn remote(&mut self, command: RemoteCommand, window: &mut Window, cx: &mut Context<Self>) {
+        use PlaybackCommand as To;
+        use RemoteCommand as Asked;
+        let playing = matches!(self.screen, Screen::Playing { .. });
+        let request = match command {
+            Asked::ToggleFullscreen => return window.toggle_fullscreen(),
+            Asked::Stop if playing => return self.leave_player(window, cx),
+            Asked::Stop => return,
+            Asked::Play {
+                items,
+                first,
+                start,
+                order,
+            } => return self.play_sent(items, first, start, order, window, cx),
+            Asked::Pause => Request::Command(To::Pause),
+            Asked::Unpause => Request::Command(To::Play),
+            Asked::TogglePause => Request::Command(To::TogglePause),
+            Asked::Seek(to) => Request::Command(To::Seek(to)),
+            Asked::Next => Request::Command(To::Next),
+            Asked::Previous => Request::Command(To::Previous),
+            Asked::SetVolume(percent) => Request::Command(To::SetVolume(f32::from(percent) / 100.)),
+            Asked::Mute => Request::Command(To::SetMuted(true)),
+            Asked::Unmute => Request::Command(To::SetMuted(false)),
+            Asked::VolumeUp => Request::VolumeUp,
+            Asked::VolumeDown => Request::VolumeDown,
+            Asked::ToggleMute => Request::ToggleMute,
+        };
+        if let Screen::Playing { player, .. } = &self.screen {
+            player.update(cx, |player, cx| {
+                player.request(request, CommandSource::RemoteSession, cx);
+            });
+        }
+    }
+
+    /// Plays what another client sent: the one item it said to start with, from where it said.
+    // ponytail: one item at a time. The others that were sent, and "next" or "last" while
+    // something plays, need a queue that outlives a player view; there is none yet.
+    fn play_sent(
+        &mut self,
+        items: Vec<ItemId>,
+        first: usize,
+        start: Duration,
+        order: PlayOrder,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if order != PlayOrder::Now && matches!(self.screen, Screen::Playing { .. }) {
+            log::warn!("asked to queue something while something plays; there is no queue yet");
+            return;
+        }
+        let (Some(connection), Some(wanted)) = (self.connection.clone(), items.get(first)) else {
+            return;
+        };
+        let asking = connection.items(ItemQuery {
+            ids: vec![wanted.clone()],
+            ..ItemQuery::default()
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let found = asking.await.map(|page| page.items.into_iter().next());
+            this.update_in(cx, |this, window, cx| match found {
+                Ok(Some(mut item)) => {
+                    // From where the other client said, not from where the user left off.
+                    item.user_data.resume_position = start;
+                    this.play(item, window, cx);
+                }
+                Ok(None) => log::warn!("asked to play something the server does not list"),
+                Err(problem) => log::warn!("asked to play something, but: {problem}"),
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// A scripted run's verdict: prints what the window shows and how that is going. True if

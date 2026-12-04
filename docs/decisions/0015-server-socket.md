@@ -45,9 +45,10 @@ Asked of a real 12.4.0 server with a hand-made handshake:
 
 ## Not done
 
-- The app opens no socket yet. That needs a WebSocket client in `app` (native) and in the web
-  entry point, driving `SocketProtocol`; the retry timing above has only run in unit tests.
+- (Done since for the desktop, ADR 0022.) The app opens no socket yet. That needs a WebSocket
+  client in `app` (native) and in the web entry point, driving `SocketProtocol`; the retry
+  timing above has only run in unit tests.
 - The address with `ApiKey` for browsers.
-- Telling the server what this client can be asked to do (`POST /Sessions/Capabilities/Full` in
-  the spec). What exactly the server needs before it offers a client as a remote-control target
+- (Done since, ADR 0022.) Telling the server what this client can be asked to do
+  (`POST /Sessions/Capabilities/Full` in the spec). What exactly the server needs before it offers a client as a remote-control target
   has not been looked into.
