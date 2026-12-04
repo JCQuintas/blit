@@ -1,5 +1,6 @@
-//! Blitfin: the Jellyfin client. It signs in to a server, shows what the server has as a grid
-//! of posters, and plays what is picked in Blit's player. See `args::USAGE`.
+//! Blitfin: the Jellyfin client. It signs in to a server (the one of last time, or one asked
+//! for in a form), shows what the server has as grids of pictures, and plays what is picked
+//! in Blit's player. See `args::USAGE`.
 //!
 //! `BLITFIN_LOG` sets how much it says on standard error (`warn` by default).
 
@@ -15,6 +16,8 @@ mod remote;
 mod root;
 #[cfg(not(target_arch = "wasm32"))]
 mod server;
+#[cfg(not(target_arch = "wasm32"))]
+mod sign_in;
 
 #[cfg(target_arch = "wasm32")]
 fn main() {}

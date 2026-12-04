@@ -272,16 +272,21 @@ pub(crate) enum Mark {
 }
 
 /// The server signed in to most recently from here, and the user who did: its address and
-/// their name.
-async fn last_time(store: &Store) -> Result<(String, String), String> {
+/// their name, the name empty when nobody is signed in to it any more. `None` when no server
+/// is known at all.
+async fn last_time(store: &Store) -> Result<Option<(String, String)>, String> {
     let servers = store.servers().await.map_err(|error| error.to_string())?;
-    let server = servers
-        .first()
-        .ok_or("no server is known yet; start with --server <address> --user <name> once")?;
-    let user = server.users.first().ok_or(
-        "nobody is signed in to the server of last time; start with --server and --user again",
-    )?;
-    Ok((server.address.clone(), user.name.clone()))
+    Ok(servers.first().map(|server| {
+        let user = server.users.first().map(|user| user.name.clone());
+        (server.address.clone(), user.unwrap_or_default())
+    }))
+}
+
+/// Why there is no connection: who it was tried as, as far as that got, and what went wrong.
+/// With no problem, nothing was tried: there is nobody to try as, and the user has to say.
+pub(crate) struct Refused {
+    pub(crate) who: Option<(String, String)>,
+    pub(crate) problem: Option<String>,
 }
 
 /// A server someone is signed in to. Cloning gives another handle to the same connection.
@@ -299,15 +304,34 @@ pub(crate) struct Connection {
 impl Connection {
     /// Signs in to the server `args` names. To be awaited on the UI's executor: the settings
     /// directory is read here, and the store's futures cannot leave that executor.
-    pub(crate) async fn open(args: &ServerArgs) -> Result<Self, String> {
+    pub(crate) async fn open(args: &ServerArgs) -> Result<Self, Refused> {
+        let mut who = args.who.clone();
+        match Self::open_as(args, &mut who).await {
+            Ok(Some(connection)) => Ok(connection),
+            Ok(None) => Err(Refused { who, problem: None }),
+            Err(problem) => Err(Refused {
+                who,
+                problem: Some(problem),
+            }),
+        }
+    }
+
+    /// `who` is filled in with who it is tried as, once that is known. `Ok(None)` when there
+    /// is nobody to try as.
+    async fn open_as(
+        args: &ServerArgs,
+        who: &mut Option<(String, String)>,
+    ) -> Result<Option<Self>, String> {
         let network = Network::new()?;
         let config = paths::config_dir()?;
         let values = FileValues::new(&config);
         let device_id = device_id(&values).await?;
         let store = Store::new(Box::new(values), secrets(&config)?);
-        let (address, user) = match &args.who {
-            Some(who) => who.clone(),
-            None => last_time(&store).await?,
+        if who.is_none() {
+            *who = last_time(&store).await?;
+        }
+        let Some((address, user)) = who.clone().filter(|(_, user)| !user.is_empty()) else {
+            return Ok(None);
         };
         let (client, entry, server_id) = sign_in(
             &network,
@@ -317,14 +341,14 @@ impl Connection {
             device_id.clone(),
         )
         .await?;
-        Ok(Self {
+        Ok(Some(Self {
             network,
             client: Arc::new(client),
             server_id,
             entry,
             device_id,
             max_bitrate: args.max_bitrate,
-        })
+        }))
     }
 
     /// One page of what the server has.

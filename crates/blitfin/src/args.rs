@@ -1,5 +1,5 @@
 pub const USAGE: &str = "usage: blitfin [--server <address> --user <name>] [--item <part of its name>] [--max-bitrate <bits per second>]
-    without --server and --user, the server and the user of last time
+    without --server and --user, the server and the user of last time, or a form to sign in
     without --item, what the server has is shown to pick from; with it, that is played at once
     the password is read from the environment variable BLITFIN_PASSWORD; it is needed the
     first time, after which the sign-in is kept

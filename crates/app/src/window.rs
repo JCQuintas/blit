@@ -46,6 +46,8 @@ pub enum Step {
     Key(Keystroke),
     /// Lets time pass before the next step. Written `wait:<seconds>` among the keys.
     Wait(Duration),
+    /// Types text, one key a character. Written `type:<text>`; the text has no spaces in it.
+    Type(String),
     /// Closes the window, as its close button does. Written `close`. The program then ends
     /// the way it does for a user, without a verdict.
     Close,
@@ -84,6 +86,7 @@ impl Check {
             .split_whitespace()
             .map(|step| match (step, step.strip_prefix("wait:")) {
                 ("close", _) => Ok(Step::Close),
+                _ if step.starts_with("type:") => Ok(Step::Type(step["type:".len()..].to_owned())),
                 ("quit", _) => Ok(Step::Quit),
                 (_, Some(seconds)) => seconds
                     .parse::<f64>()
@@ -128,6 +131,17 @@ impl Check {
                         Step::Wait(time) => {
                             cx.background_executor().timer(time).await;
                             left = left.saturating_sub(time);
+                        }
+                        Step::Type(text) => {
+                            for character in text.chars() {
+                                let key = Keystroke {
+                                    modifiers: gpui::Modifiers::default(),
+                                    key: character.to_string(),
+                                    key_char: Some(character.to_string()),
+                                };
+                                cx.update(|window, cx| window.dispatch_keystroke(key, cx))
+                                    .ok();
+                            }
                         }
                         Step::Close => {
                             cx.update(|window, _| window.remove_window()).ok();
@@ -1486,7 +1500,7 @@ mod tests {
             "--shot",
             "out.png",
             "--keys",
-            "space wait:1.5 f close quit",
+            "space wait:1.5 f type:a/B close quit",
         ]);
         assert_eq!(
             check,
@@ -1497,6 +1511,7 @@ mod tests {
                     Step::Key(Keystroke::parse("space").unwrap()),
                     Step::Wait(Duration::from_millis(1500)),
                     Step::Key(Keystroke::parse("f").unwrap()),
+                    Step::Type("a/B".to_owned()),
                     Step::Close,
                     Step::Quit
                 ],

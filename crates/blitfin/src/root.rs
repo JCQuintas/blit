@@ -4,7 +4,8 @@
 use crate::{
     args::ServerArgs,
     browse::{self, Browse, Play},
-    server::{Connection, Playing},
+    server::{Connection, Playing, Refused},
+    sign_in::{self, Filled, SignInForm},
 };
 use app::{Back, Check, Finished, PlayerOptions, PlayerView, Request};
 use domain::{ItemId, MediaItem};
@@ -16,6 +17,12 @@ use std::time::Duration;
 
 enum Screen {
     Connecting,
+    /// Nobody is signed in, or the server would not have them: the form asks.
+    SigningIn {
+        form: Entity<SignInForm>,
+        /// The ear for the form being sent off.
+        _filled: Subscription,
+    },
     /// Nothing can go on; this says why.
     Failed(String),
     Browsing,
@@ -35,6 +42,9 @@ pub(crate) struct Root {
     browse: Option<(Entity<Browse>, Subscription)>,
     /// A scripted run: what plays makes no sound.
     scripted: bool,
+    /// What the command line asked to be played at once, by part of its name.
+    wanted: Option<String>,
+    max_bitrate: Option<u32>,
     /// Waits for the last word to the server when the program ends.
     _on_quit: Option<Subscription>,
     /// Hears what other clients ask of this one. Dropping it ends the listening.
@@ -49,6 +59,7 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> Self {
         browse::bind_keys(cx);
+        sign_in::bind_keys(cx);
         let scripted = check.is_some();
         if let Some(check) = check {
             let this = cx.weak_entity();
@@ -57,6 +68,24 @@ impl Root {
             });
         }
         let address = args.who.as_ref().map(|(address, _)| address.clone());
+        let mut this = Self {
+            screen: Screen::Connecting,
+            address,
+            connection: None,
+            browse: None,
+            scripted,
+            wanted: args.item.clone(),
+            max_bitrate: args.max_bitrate,
+            _on_quit: None,
+            _remote: None,
+        };
+        this.connect(args, window, cx);
+        this
+    }
+
+    /// Signs in as `args` say and goes on from there: to what the command line asked to be
+    /// played, else to the grid; or to the form, when it did not work.
+    fn connect(&mut self, args: ServerArgs, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             let connection = Connection::open(&args).await;
             // With a name on the command line, that is played; the grid is one step back.
@@ -74,22 +103,46 @@ impl Root {
                             None => this.browse(window, cx),
                         }
                     }
-                    (Err(problem), _) => this.screen = Screen::Failed(problem),
+                    (Err(refused), _) => this.ask(refused, window, cx),
                 }
                 cx.notify();
             })
             .ok();
         })
         .detach();
-        Self {
-            screen: Screen::Connecting,
-            address,
-            connection: None,
-            browse: None,
-            scripted,
-            _on_quit: None,
-            _remote: None,
+    }
+
+    /// Shows the form, with what was tried filled in and what went wrong said; or, if it is
+    /// showing, hands it back to the user with what went wrong this time.
+    fn ask(&mut self, refused: Refused, window: &mut Window, cx: &mut Context<Self>) {
+        if let Screen::SigningIn { form, .. } = &self.screen {
+            let problem = refused.problem.unwrap_or_default();
+            form.update(cx, |form, cx| form.refused(problem, cx));
+            return;
         }
+        let (address, user) = refused.who.unwrap_or_default();
+        let form = cx.new(|cx| {
+            let mut form = SignInForm::new(&address, &user, cx);
+            if let Some(problem) = refused.problem {
+                form.refused(problem, cx);
+            }
+            form
+        });
+        let filled = cx.subscribe_in(&form, window, |this, _, filled: &Filled, window, cx| {
+            let args = ServerArgs {
+                who: Some((filled.address.clone(), filled.user.clone())),
+                password: Some(filled.password.clone()),
+                item: this.wanted.clone(),
+                max_bitrate: this.max_bitrate,
+            };
+            this.connect(args, window, cx);
+        });
+        let keyboard = form.read(cx).focus_handle();
+        window.focus(&keyboard, cx);
+        self.screen = Screen::SigningIn {
+            form,
+            _filled: filled,
+        };
     }
 
     fn connected(&mut self, connection: Connection, window: &mut Window, cx: &mut Context<Self>) {
@@ -267,6 +320,10 @@ impl Root {
                 println!("check: screen=failed problem={problem:?}");
                 false
             }
+            Screen::SigningIn { form, .. } => {
+                println!("check: screen=sign-in {}", form.read(cx).summary());
+                false
+            }
             Screen::Browsing => self
                 .browse
                 .as_ref()
@@ -304,6 +361,7 @@ impl Render for Root {
                 line(line_of_text, 0x9ca3af).into_any_element()
             }
             Screen::Failed(problem) => line(problem.clone(), 0xfca5a5).into_any_element(),
+            Screen::SigningIn { form, .. } => form.clone().into_any_element(),
             Screen::Browsing => match &self.browse {
                 Some((browse, _)) => browse.clone().into_any_element(),
                 None => line(String::new(), 0x9ca3af).into_any_element(),
