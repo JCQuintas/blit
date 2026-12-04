@@ -24,7 +24,9 @@ fn main() -> std::process::ExitCode {
     });
     match parsed {
         Ok((source, check)) => {
-            app::run("Blitfin", Box::new(source), check);
+            app::run("Blitfin", move |window, cx| {
+                app::PlayerView::new(Box::new(source), check, window, cx)
+            });
             std::process::ExitCode::SUCCESS
         }
         Err(problem) => {

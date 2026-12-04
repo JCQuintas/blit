@@ -81,7 +81,9 @@ impl Check {
     }
 }
 
-struct PlayerWindow {
+/// The player as a view: the picture, the controls over it, and the playback behind them.
+/// Dropping it ends playback.
+pub struct PlayerView {
     /// `None` when starting failed (`problem` says why) and once playback is shut down.
     session: Option<PlaybackSession>,
     /// Where what is played comes from.
@@ -112,8 +114,10 @@ struct PlayerWindow {
     picture: Option<Picture>,
 }
 
-impl PlayerWindow {
-    fn new(
+impl PlayerView {
+    /// Starts playing what `source` gives, in `window`. With a `check` it is a scripted run,
+    /// which ends the program when its time is up.
+    pub fn new(
         source: Box<dyn Source>,
         check: Option<Check>,
         window: &mut Window,
@@ -136,7 +140,9 @@ impl PlayerWindow {
                 })
                 .ok();
                 cx.background_executor().timer(check.after - half).await;
-                let passed = this.update(cx, |this, _| this.check(check.shot.as_deref()));
+                let passed = this.update_in(cx, |this, window, _| {
+                    this.check(check.shot.as_deref(), window)
+                });
                 // Playback is shut down in `check`; nothing is left to tear down.
                 std::process::exit(if passed.unwrap_or(false) { 0 } else { 1 });
             })
@@ -543,7 +549,7 @@ impl PlayerWindow {
     }
 
     /// The scripted run's verdict: prints what happened, takes the picture, shuts playback down.
-    fn check(&mut self, shot: Option<&Path>) -> bool {
+    fn check(&mut self, shot: Option<&Path>, window: &Window) -> bool {
         let (status, position) = match self.session.as_ref().map(PlaybackSession::state) {
             Some(state) => (
                 format!(
@@ -568,11 +574,7 @@ impl PlayerWindow {
             self.problem
         );
         if let Some(shot) = shot {
-            let saved = match &self.picture {
-                Some(picture) => picture.screenshot(shot),
-                None => Err("there is no picture".to_owned()),
-            };
-            match saved {
+            match crate::shot::screenshot(window, shot) {
                 Ok(()) => println!("check: window saved to {}", shot.display()),
                 Err(problem) => println!("check: no picture of the window: {problem}"),
             }
@@ -585,13 +587,13 @@ impl PlayerWindow {
 }
 
 /// Closing the window ends playback the same way.
-impl Drop for PlayerWindow {
+impl Drop for PlayerView {
     fn drop(&mut self) {
         self.shut_down();
     }
 }
 
-impl Render for PlayerWindow {
+impl Render for PlayerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(picture) = &self.picture {
             picture.sync(window);
@@ -647,9 +649,12 @@ impl Render for PlayerWindow {
     }
 }
 
-/// Opens the program's window and plays what `source` gives. `name` is the window's title.
+/// Opens the program's window with the view `root` makes in it. `name` is the window's title.
 /// Returns when the program is to end, if the platform lets it return at all.
-pub fn run(name: &'static str, source: Box<dyn Source>, check: Option<Check>) {
+pub fn run<V: Render>(
+    name: &'static str,
+    root: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
+) {
     let application = gpui_platform::application().with_assets(Icons);
     application.run(move |cx: &mut App| {
         keys::bind(cx);
@@ -677,9 +682,7 @@ pub fn run(name: &'static str, source: Box<dyn Source>, check: Option<Check>) {
             }
         })
         .detach();
-        let opened = cx.open_window(options, |window, cx| {
-            cx.new(|cx| PlayerWindow::new(source, check, window, cx))
-        });
+        let opened = cx.open_window(options, |window, cx| cx.new(|cx| root(window, cx)));
         if let Err(error) = opened {
             log::error!("could not open a window: {error}");
             cx.quit();
@@ -726,11 +729,11 @@ mod tests {
     /// A window that plays [`OneItem`] on a fake player.
     fn playing(
         cx: &mut TestAppContext,
-    ) -> (Entity<PlayerWindow>, FakeHandle, &mut VisualTestContext) {
+    ) -> (Entity<PlayerView>, FakeHandle, &mut VisualTestContext) {
         let (player, handle) = FakePlayer::with_handle();
         let (view, cx) = cx.add_window_view(|window, cx| {
             keys::bind(cx);
-            PlayerWindow::with_player(Box::new(player), Box::new(OneItem), window, cx)
+            PlayerView::with_player(Box::new(player), Box::new(OneItem), window, cx)
         });
         hear(&view, &handle, cx);
         handle.clear_calls();
@@ -738,7 +741,7 @@ mod tests {
     }
 
     /// Passes on what the fake player said, which the player's own thread does otherwise.
-    fn hear(view: &Entity<PlayerWindow>, handle: &FakeHandle, cx: &mut VisualTestContext) {
+    fn hear(view: &Entity<PlayerView>, handle: &FakeHandle, cx: &mut VisualTestContext) {
         cx.run_until_parked();
         let events = handle.take_events();
         view.update(cx, |this, cx| {

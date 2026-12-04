@@ -4,7 +4,6 @@
 
 use gpui::{AnyElement, App, Window};
 use player_mpv::MpvPlayer;
-use std::path::Path;
 
 /// Whether windows have to be opened transparent for the picture to be seen. On Wayland the
 /// picture is below the window; elsewhere the setting changes nothing that matters.
@@ -14,7 +13,7 @@ pub(crate) use platform::Picture;
 
 #[cfg(target_os = "macos")]
 mod platform {
-    use super::{AnyElement, App, MpvPlayer, Path, Window};
+    use super::{AnyElement, App, MpvPlayer, Window};
     use gpui::{NativeView, div, prelude::*};
     use player::{Player as _, VideoSurface};
 
@@ -71,37 +70,12 @@ mod platform {
         pub(crate) fn frames_drawn(&self) -> Option<u64> {
             Some(self.view.frames_drawn())
         }
-
-        /// Saves a picture of this window only, also when another one covers it.
-        pub(crate) fn screenshot(&self, to: &Path) -> Result<(), String> {
-            use objc2::{msg_send, runtime::AnyObject};
-            // SAFETY: `ns_view` is a live `NSView`; `window` returns its `NSWindow` or nil, and
-            // `windowNumber` an integer.
-            let number: isize = unsafe {
-                let view: *mut AnyObject = self.view.ns_view().as_ptr().cast();
-                let ns_window: *mut AnyObject = msg_send![view, window];
-                if ns_window.is_null() {
-                    return Err("the view is in no window".to_owned());
-                }
-                msg_send![ns_window, windowNumber]
-            };
-            let status = std::process::Command::new("screencapture")
-                .args(["-x", "-o", "-l", &number.to_string()])
-                .arg(to)
-                .status()
-                .map_err(|error| format!("screencapture: {error}"))?;
-            if status.success() {
-                Ok(())
-            } else {
-                Err(format!("screencapture: {status}"))
-            }
-        }
     }
 }
 
 #[cfg(target_os = "linux")]
 mod platform {
-    use super::{AnyElement, App, MpvPlayer, Path, Window};
+    use super::{AnyElement, App, MpvPlayer, Window};
     use player::{Player as _, VideoSurface};
     use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 
@@ -199,26 +173,12 @@ mod platform {
                 Self::X11 => None,
             }
         }
-
-        /// Saves a picture of the screen. A Wayland client cannot know where its window is, so
-        /// this is everything the compositor shows.
-        pub(crate) fn screenshot(&self, to: &Path) -> Result<(), String> {
-            let status = std::process::Command::new("grim")
-                .arg(to)
-                .status()
-                .map_err(|error| format!("grim: {error}"))?;
-            if status.success() {
-                Ok(())
-            } else {
-                Err(format!("grim: {status}"))
-            }
-        }
     }
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod platform {
-    use super::{AnyElement, App, MpvPlayer, Path, Window};
+    use super::{AnyElement, App, MpvPlayer, Window};
 
     /// No video output is built for this platform yet (docs/decisions/0005).
     pub(crate) struct Picture;
@@ -244,10 +204,6 @@ mod platform {
 
         pub(crate) fn frames_drawn(&self) -> Option<u64> {
             None
-        }
-
-        pub(crate) fn screenshot(&self, _: &Path) -> Result<(), String> {
-            Err("not built for this platform yet".to_owned())
         }
     }
 }

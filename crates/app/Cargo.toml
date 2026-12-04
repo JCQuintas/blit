@@ -24,6 +24,9 @@ gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b
 log.workspace = true
 player = { path = "../player" }
 player-mpv = { path = "../player-mpv" }
+# For the window's native handles: the picture is attached to them, and a scripted run's
+# picture of the window is taken through them.
+raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
@@ -33,7 +36,3 @@ objc2 = "0.6"
 gpui = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b7dd64dba7b898dcce325ec5ef79b0d11", features = [
     "test-support",
 ] }
-
-# For the window's Wayland or X11 handles, which the picture is attached to.
-[target.'cfg(target_os = "linux")'.dependencies]
-raw-window-handle = "0.6"

@@ -11,8 +11,10 @@ mod keys;
 pub mod logging;
 mod picture;
 mod seek_bar;
+mod shot;
 mod source;
 mod window;
 
+pub use shot::screenshot;
 pub use source::{Located, Opened, Pending, Source};
-pub use window::{Check, run};
+pub use window::{Check, PlayerView, run};
