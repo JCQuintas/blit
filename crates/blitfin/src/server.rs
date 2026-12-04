@@ -3,8 +3,8 @@
 use crate::{args::ServerArgs, paths};
 use app::{Located, Opened, Pending, Source};
 use domain::{ItemId, ItemKind, MediaItem, MediaKind, PlayerCapabilities, QueueItem};
-use jellyfin::{ClientIdentity, ItemQuery, Jellyfin, NowPlaying, PlayMethod, SortBy};
-use platform::storage::{FileValues, KvStore};
+use jellyfin::{ClientIdentity, ItemQuery, Jellyfin, NowPlaying, PlayMethod, Session, SortBy};
+use platform::storage::{FileSecrets, FileValues, KeychainSecrets, KvStore, SecretStore};
 use player::{
     LoadRequest,
     reporting::{Report, ReportKind},
@@ -12,10 +12,12 @@ use player::{
 use std::{
     cell::RefCell,
     collections::HashMap,
+    path::Path,
     rc::Rc,
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
+use store::{SignIn, Store};
 use tokio::task::JoinHandle;
 
 /// Where network requests run. The HTTP client needs a tokio runtime, and GPUI's executors are
@@ -127,37 +129,152 @@ fn identity(device_id: String) -> ClientIdentity {
     }
 }
 
-/// Signs in and picks what to play.
-async fn connect(
-    args: ServerArgs,
+/// Where access tokens are kept: the system's keychain, or plain files in the settings
+/// directory when `BLITFIN_SECRETS=file` asks for that (no keychain, or a scripted run).
+fn secrets(config: &Path) -> Result<Box<dyn SecretStore>, String> {
+    match std::env::var("BLITFIN_SECRETS").ok().as_deref() {
+        None | Some("keychain") => Ok(Box::new(KeychainSecrets::new(paths::IDENTIFIER))),
+        Some("file") => Ok(Box::new(FileSecrets::new(config.join("secrets")))),
+        Some(other) => Err(format!(
+            "BLITFIN_SECRETS is {other:?}; it can be \"keychain\" or \"file\""
+        )),
+    }
+}
+
+/// How the user got in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Entry {
+    /// With the sign-in kept from an earlier run.
+    Kept,
+    Password,
+}
+
+/// The sign-in kept for a user of that name on that server, if there is one.
+async fn kept(
+    store: &Store,
+    server_id: &str,
+    user: &str,
+) -> platform::storage::Result<Option<Session>> {
+    let servers = store.servers().await?;
+    // The name as it was typed then. Whether a server tells "Ana" from "ana" is its business;
+    // a name that does not match exactly just means signing in with the password once more.
+    let saved = servers
+        .iter()
+        .filter(|server| server.id == server_id)
+        .flat_map(|server| &server.users)
+        .find(|saved| saved.name == user);
+    let Some(saved) = saved else {
+        return Ok(None);
+    };
+    let token = store.token(server_id, &saved.id).await?;
+    Ok(token.map(|access_token| Session {
+        user_id: saved.id.clone(),
+        user_name: saved.name.clone(),
+        server_id: server_id.to_owned(),
+        access_token,
+    }))
+}
+
+/// Gets in: with the kept sign-in while the server takes it, with the password otherwise, and
+/// then that sign-in is kept. Runs where it is called, on the UI's executor, because the store's
+/// futures cannot leave it; each request is handed to the network threads.
+async fn sign_in(
+    network: &Network,
+    store: &Store,
+    args: &ServerArgs,
     device_id: String,
-) -> Result<(Arc<Jellyfin>, MediaItem), String> {
-    let mut client =
-        Jellyfin::new(&args.address, identity(device_id)).map_err(|error| error.to_string())?;
-    client
-        .sign_in(&args.user, &args.password)
+) -> Result<(Jellyfin, Entry), String> {
+    let fresh = || {
+        Jellyfin::new(&args.address, identity(device_id.clone())).map_err(|error| error.to_string())
+    };
+    let client = fresh()?;
+    let (mut client, server) = network
+        .run(async move {
+            let server = client
+                .server_info()
+                .await
+                .map_err(|error| format!("asking the server who it is: {error}"))?;
+            Ok((client, server))
+        })
+        .await?;
+
+    let saved = kept(store, &server.id, &args.user)
         .await
-        .map_err(|error| format!("signing in: {error}"))?;
+        .unwrap_or_else(|error| {
+            log::warn!("the kept sign-in could not be read: {error}");
+            None
+        });
+    let refused = saved.is_some();
+    if let Some(session) = saved {
+        let user_id = session.user_id.clone();
+        let accepted = network
+            .run(async move {
+                client.resume(session).map_err(|error| error.to_string())?;
+                match client.check_session().await {
+                    Ok(()) => Ok(Some(client)),
+                    Err(jellyfin::Error::Unauthorized) => Ok(None),
+                    Err(error) => Err(format!("checking the kept sign-in: {error}")),
+                }
+            })
+            .await?;
+        if let Some(client) = accepted {
+            return Ok((client, Entry::Kept));
+        }
+        if let Err(error) = store.forget(&server.id, &user_id).await {
+            log::warn!("the refused sign-in could not be removed: {error}");
+        }
+        // The next request must not carry the token that was just refused.
+        client = fresh()?;
+    }
+
+    let password = args.password.clone().ok_or(if refused {
+        "the server no longer takes the kept sign-in; the password goes in BLITFIN_PASSWORD"
+    } else {
+        "no sign-in is kept for this user; the password goes in BLITFIN_PASSWORD"
+    })?;
+    let user = args.user.clone();
+    let client = network
+        .run(async move {
+            client
+                .sign_in(&user, &password)
+                .await
+                .map_err(|error| format!("signing in: {error}"))?;
+            Ok(client)
+        })
+        .await?;
+    if let Some(session) = client.session() {
+        let keeping = SignIn {
+            server_id: server.id,
+            address: args.address.clone(),
+            server_name: server.name,
+            user_id: session.user_id.clone(),
+            user_name: session.user_name.clone(),
+            token: session.access_token.clone(),
+        };
+        if let Err(error) = store.remember(&keeping).await {
+            log::warn!("the sign-in could not be kept, so the password is needed again: {error}");
+        }
+    }
+    Ok((client, Entry::Password))
+}
+
+/// Picks what to play: the first movie or episode by name, of those matching `wanted` if given.
+async fn find(client: Arc<Jellyfin>, wanted: Option<String>) -> Result<MediaItem, String> {
     let found = client
         .items(&ItemQuery {
             recursive: true,
             kinds: vec![ItemKind::Movie, ItemKind::Episode],
-            search: args.item.clone(),
+            search: wanted.clone(),
             sort: Some(SortBy::Name),
             limit: Some(1),
             ..ItemQuery::default()
         })
         .await
         .map_err(|error| format!("looking for something to play: {error}"))?;
-    let item = found
-        .items
-        .into_iter()
-        .next()
-        .ok_or_else(|| match &args.item {
-            Some(name) => format!("nothing on the server is called {name:?}"),
-            None => "the server has no movies or episodes".to_owned(),
-        })?;
-    Ok((Arc::new(client), item))
+    found.items.into_iter().next().ok_or_else(|| match &wanted {
+        Some(name) => format!("nothing on the server is called {name:?}"),
+        None => "the server has no movies or episodes".to_owned(),
+    })
 }
 
 /// Asks the server how to play `item`. Returns what the player takes, and what the server is to
@@ -209,6 +326,7 @@ async fn tell(client: Arc<Jellyfin>, kind: ReportKind, playing: NowPlaying) {
 struct Known {
     client: Option<Arc<Jellyfin>>,
     device_id: Option<String>,
+    entry: Option<Entry>,
     /// Where the server says the user left off in each item, to start from there.
     left_off: HashMap<ItemId, Duration>,
     /// What to tell the server about each item it was asked how to play.
@@ -250,11 +368,17 @@ impl Source for Server {
             let args = args.ok_or("the server was opened already")?;
             // The settings directory is read here, on the UI's executor: the store does its
             // file work on other threads, but its futures cannot leave this one.
-            let device_id = device_id(&FileValues::new(paths::config_dir()?)).await?;
+            let config = paths::config_dir()?;
+            let values = FileValues::new(&config);
+            let device_id = device_id(&values).await?;
             known.borrow_mut().device_id = Some(device_id.clone());
-            let (client, item) = network.run(connect(args, device_id)).await?;
+            let store = Store::new(Box::new(values), secrets(&config)?);
+            let (client, entry) = sign_in(&network, &store, &args, device_id).await?;
+            let client = Arc::new(client);
+            let item = network.run(find(client.clone(), args.item)).await?;
             let mut known = known.borrow_mut();
             known.client = Some(client);
+            known.entry = Some(entry);
             known
                 .left_off
                 .insert(item.id.clone(), item.user_data.resume_position);
@@ -325,7 +449,10 @@ impl Source for Server {
 
     fn summary(&self) -> String {
         let known = self.known.borrow();
-        format!("method={:?} device={:?}", known.method, known.device_id)
+        format!(
+            "method={:?} device={:?} entry={:?}",
+            known.method, known.device_id, known.entry
+        )
     }
 }
 

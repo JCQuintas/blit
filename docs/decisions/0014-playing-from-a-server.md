@@ -56,11 +56,10 @@ Against the disposable 12.4.0 server, on macOS, with the scripted check:
 
 ## Not done
 
-- No stored token: every start signs in with the password. A second sign-in from the same device
-  id makes the 12.4.0 server drop that device's earlier token (tried: the first token then
-  answers 401), so two running copies of one installation still sign the first one out. Reusing
-  a stored token instead of signing in again ends that; it belongs with the sign-in screen and
-  the store of servers and users.
+- (Done since, ADR 0019.) No stored token: every start signs in with the password. A second
+  sign-in from the same device id makes the 12.4.0 server drop that device's earlier token
+  (tried: the first token then answers 401), so two running copies of one installation still
+  sign the first one out. Reusing a stored token instead of signing in again ends that.
 - No report on a seek (the next periodic one covers it within ten seconds), none while paused,
   and no keep-alive for a paused conversion.
 - Whether the end report makes the server stop a running conversion was not observed.

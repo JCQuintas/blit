@@ -11,7 +11,7 @@ mod native;
 
 pub use memory::MemoryStore;
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{FileBlobs, FileValues, KeychainSecrets};
+pub use native::{FileBlobs, FileSecrets, FileValues, KeychainSecrets};
 use std::{fmt, future::Future, pin::Pin};
 
 #[derive(Clone, Debug, PartialEq, Eq)]

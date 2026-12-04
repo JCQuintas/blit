@@ -1,5 +1,6 @@
 pub const USAGE: &str = "usage: blitfin --server <address> --user <name> [--item <part of its name>] [--max-bitrate <bits per second>]
-    the password is read from the environment variable BLITFIN_PASSWORD
+    the password is read from the environment variable BLITFIN_PASSWORD; it is needed the
+    first time, after which the sign-in is kept
 for a scripted run: --check <seconds> [--shot <png>] [--keys \"<keys>\"]
 to play a file or an address without a server, use blit";
 
@@ -8,7 +9,8 @@ to play a file or an address without a server, use blit";
 pub struct ServerArgs {
     pub address: String,
     pub user: String,
-    pub password: String,
+    /// Only needed while no sign-in is kept for this user, or the kept one is refused.
+    pub password: Option<String>,
     /// Part of the name of what to play. Without it, the first movie or episode by name.
     pub item: Option<String>,
     pub max_bitrate: Option<u32>,
@@ -44,7 +46,7 @@ impl ServerArgs {
         Ok(Self {
             address: address.ok_or("which server? give --server")?,
             user: user.ok_or("--server needs --user")?,
-            password: password.ok_or("the password goes in BLITFIN_PASSWORD")?,
+            password,
             item,
             max_bitrate,
         })
@@ -61,7 +63,7 @@ mod tests {
     }
 
     #[test]
-    fn a_server_needs_a_user_and_a_password_from_the_environment() {
+    fn a_server_needs_a_user_and_takes_the_password_from_the_environment() {
         let server = ["--server", "http://127.0.0.1:8096", "--user", "someone"];
         let all = [&server[..], &["--item", "4K", "--max-bitrate", "1000000"]].concat();
         assert_eq!(
@@ -69,12 +71,13 @@ mod tests {
             Ok(ServerArgs {
                 address: "http://127.0.0.1:8096".into(),
                 user: "someone".into(),
-                password: "secret".into(),
+                password: Some("secret".into()),
                 item: Some("4K".into()),
                 max_bitrate: Some(1_000_000),
             })
         );
-        assert!(parse(&server, None).is_err_and(|problem| problem.contains("BLITFIN_PASSWORD")));
+        // Without one it is up to a kept sign-in.
+        assert_eq!(parse(&server, None).map(|args| args.password), Ok(None));
         assert!(
             parse(&server[..2], Some("secret")).is_err_and(|problem| problem.contains("--user"))
         );

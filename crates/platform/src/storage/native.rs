@@ -110,8 +110,9 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>> {
 /// Replaces a file as a whole: the new content goes to a temporary neighbour, which is then
 /// renamed over the old file. A crash at any point leaves the old content or the new. With
 /// `durable`, the content is also on the disk before the rename, so the same holds for a power
-/// cut.
-fn write(dir: &Path, name: &str, bytes: &[u8], durable: bool) -> Result<()> {
+/// cut. With `private`, the directory and the file are for their owner alone, where the system
+/// knows such a thing (Unix; on Windows a user's own directories already are).
+fn write(dir: &Path, name: &str, bytes: &[u8], durable: bool, private: bool) -> Result<()> {
     static WRITES: AtomicU64 = AtomicU64::new(0);
     // `~` is never produced by `file_name`, so a temporary file cannot be taken for a value.
     let unique = format!(
@@ -122,7 +123,17 @@ fn write(dir: &Path, name: &str, bytes: &[u8], durable: bool) -> Result<()> {
     let (target, temporary) = (dir.join(name), dir.join(format!("{name}~{unique}")));
     let written = (|| {
         fs::create_dir_all(dir)?;
-        let mut file = fs::File::create(&temporary)?;
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        if private {
+            use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+            options.mode(0o600);
+        }
+        #[cfg(not(unix))]
+        let _ = private;
+        let mut file = options.open(&temporary)?;
         file.write_all(bytes)?;
         if durable {
             file.sync_all()?;
@@ -172,12 +183,44 @@ impl KvStore for FileValues {
 
     fn set<'a>(&'a self, key: &'a str, value: &'a str) -> Stored<'a, ()> {
         let (dir, name, value) = (self.dir.clone(), file_name(key), value.to_owned());
-        Box::pin(unblock(move || write(&dir, &name?, value.as_bytes(), true)))
+        Box::pin(unblock(move || {
+            write(&dir, &name?, value.as_bytes(), true, false)
+        }))
     }
 
     fn delete<'a>(&'a self, key: &'a str) -> Stored<'a, ()> {
         let (dir, name) = (self.dir.clone(), file_name(key));
         Box::pin(unblock(move || delete(&dir.join(name?))))
+    }
+}
+
+/// Secrets in plain files, one per key, for where there is no keychain to ask: a machine
+/// without a desktop session, a scripted run. Nothing is encrypted. The directory and the files
+/// are made for their owner alone, and whoever can read them anyway can read the secrets, so a
+/// program uses this only when it was asked to.
+pub struct FileSecrets(FileValues);
+
+impl FileSecrets {
+    /// `dir` should hold nothing else: it is closed to everyone but its owner.
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self(FileValues::new(dir))
+    }
+}
+
+impl SecretStore for FileSecrets {
+    fn get<'a>(&'a self, key: &'a str) -> Stored<'a, Option<String>> {
+        KvStore::get(&self.0, key)
+    }
+
+    fn set<'a>(&'a self, key: &'a str, secret: &'a str) -> Stored<'a, ()> {
+        let (dir, name, secret) = (self.0.dir.clone(), file_name(key), secret.to_owned());
+        Box::pin(unblock(move || {
+            write(&dir, &name?, secret.as_bytes(), true, true)
+        }))
+    }
+
+    fn delete<'a>(&'a self, key: &'a str) -> Stored<'a, ()> {
+        KvStore::delete(&self.0, key)
     }
 }
 
@@ -202,7 +245,7 @@ impl BlobCache for FileBlobs {
 
     fn put<'a>(&'a self, key: &'a str, bytes: Vec<u8>) -> Stored<'a, ()> {
         let (dir, name) = (self.dir.clone(), file_name(key));
-        Box::pin(unblock(move || write(&dir, &name?, &bytes, false)))
+        Box::pin(unblock(move || write(&dir, &name?, &bytes, false, false)))
     }
 }
 

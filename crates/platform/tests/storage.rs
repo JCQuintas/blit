@@ -5,7 +5,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use platform::storage::{
-    BlobCache, FileBlobs, FileValues, KeychainSecrets, KvStore, MemoryStore, SecretStore,
+    BlobCache, FileBlobs, FileSecrets, FileValues, KeychainSecrets, KvStore, MemoryStore,
+    SecretStore,
 };
 use std::{
     path::{Path, PathBuf},
@@ -170,6 +171,25 @@ async fn values_survive_a_restart() {
             .as_deref(),
         Some("[\"a\"]")
     );
+}
+
+#[tokio::test]
+async fn files_hold_secrets_for_their_owner_alone() {
+    let scratch = Scratch::new();
+    let dir = scratch.0.join("secrets");
+    let store = FileSecrets::new(&dir);
+    secrets_behave(&store, "token:server:user").await;
+    store.set("token:server:user", "s3cr3t").await.unwrap();
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = |path: &std::path::Path| path.metadata().unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir), 0o700);
+        let files: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
+        assert_eq!(files.len(), 1);
+        assert_eq!(mode(&files[0].as_ref().unwrap().path()), 0o600);
+    }
 }
 
 #[tokio::test]

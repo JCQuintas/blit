@@ -1,0 +1,20 @@
+[package]
+name = "store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# What the app remembers between runs. It knows no server protocol and no UI; where things are
+# kept is behind the storage traits of `platform`, so it is the same code in a browser.
+[dependencies]
+log.workspace = true
+platform = { path = "../platform" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+futures = "0.3"
