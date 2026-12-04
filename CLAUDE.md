@@ -25,6 +25,8 @@ Jellyfin client on GPUI (desktop + web).
   picture covers the controls; docs/decisions/0017).
 - For either, `--check 5 --shot out.png` plays for five seconds without sound, prints what
   happened, saves a picture of the window, and exits with 0 only if the picture moved.
+- `--keys "space right"` with `--check` presses those keys halfway through. The keys are in
+  `crates/app/src/keys.rs` (docs/decisions/0018).
 - `BLIT_LOG=info` or `BLITFIN_LOG=info` makes a program say more on standard error (default
   `warn`), including what mpv itself reports, such as the decoder it picked. `debug` adds a
   great deal from the graphics stack. Blitfin's settings live under the identifier `dev.jcquintas.blitfin`;

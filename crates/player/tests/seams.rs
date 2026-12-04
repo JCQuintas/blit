@@ -540,3 +540,37 @@ fn an_item_that_starts_in_the_middle_is_there_from_the_first_moment() {
     assert_eq!(f.session.state().status, Status::Loaded);
     assert_eq!(f.session.state().position, Duration::from_secs(90));
 }
+
+#[test]
+fn a_seek_is_where_playback_is_before_the_player_says_so() {
+    let mut f = Fixture::playing(1, Box::new(LocalAuthority));
+    let mark = f.mark();
+    let now = f.now;
+    let step = |f: &mut Fixture| {
+        let target = f.session.state().position + Duration::from_secs(10);
+        f.session
+            .dispatch(PlaybackCommand::Seek(target), CommandSource::LocalUi, now);
+    };
+
+    // Two steps before the player has answered the first.
+    step(&mut f);
+    assert!(
+        f.session
+            .take_events()
+            .contains(&SessionEvent::PositionChanged)
+    );
+    step(&mut f);
+
+    assert_eq!(f.session.state().position, Duration::from_secs(20));
+    // Nobody sampled that position; nothing may be extrapolated from it.
+    assert_eq!(f.session.state().position_at, None);
+    assert_eq!(
+        f.calls_since(mark),
+        [
+            Call::Seek(Duration::from_secs(10)),
+            Call::Seek(Duration::from_secs(20))
+        ]
+    );
+    f.settle();
+    assert_eq!(f.session.state().position, Duration::from_secs(20));
+}

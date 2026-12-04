@@ -1,0 +1,53 @@
+//! The few pictures the controls need, built into the program.
+
+use gpui::{AssetSource, SharedString, Svg, svg};
+use std::borrow::Cow;
+
+#[derive(Clone, Copy)]
+pub(crate) enum Icon {
+    Play,
+    Pause,
+    Volume,
+    Muted,
+    Fullscreen,
+    Windowed,
+}
+
+const FILES: &[(&str, &str)] = &[
+    ("play.svg", include_str!("../icons/play.svg")),
+    ("pause.svg", include_str!("../icons/pause.svg")),
+    ("volume.svg", include_str!("../icons/volume.svg")),
+    ("muted.svg", include_str!("../icons/muted.svg")),
+    ("fullscreen.svg", include_str!("../icons/fullscreen.svg")),
+    ("windowed.svg", include_str!("../icons/windowed.svg")),
+];
+
+impl Icon {
+    /// The icon as an element. It takes the text colour; the caller gives it a size.
+    pub(crate) fn element(self) -> Svg {
+        svg().path(match self {
+            Self::Play => "play.svg",
+            Self::Pause => "pause.svg",
+            Self::Volume => "volume.svg",
+            Self::Muted => "muted.svg",
+            Self::Fullscreen => "fullscreen.svg",
+            Self::Windowed => "windowed.svg",
+        })
+    }
+}
+
+/// Where GPUI finds the icons.
+pub(crate) struct Icons;
+
+impl AssetSource for Icons {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        Ok(FILES
+            .iter()
+            .find(|(name, _)| *name == path)
+            .map(|(_, picture)| Cow::Borrowed(picture.as_bytes())))
+    }
+
+    fn list(&self, _: &str) -> gpui::Result<Vec<SharedString>> {
+        Ok(FILES.iter().map(|(name, _)| (*name).into()).collect())
+    }
+}

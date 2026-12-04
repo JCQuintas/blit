@@ -1,16 +1,20 @@
 use crate::{
+    icons::{Icon, Icons},
+    keys,
     picture::{Picture, TRANSPARENT_WINDOW},
+    seek_bar::{SeekBar, SeekTo},
     source::{Located, Opened, Source},
 };
 use domain::{ItemId, PlayerCapabilities, QueueId};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
-    App, Bounds, Context, MouseButton, TitlebarOptions, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowOptions, div, point, prelude::*, px, rgb, size,
+    App, Bounds, Context, Div, Entity, FocusHandle, Keystroke, MouseButton, MouseDownEvent,
+    Subscription, Task, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowOptions, div, point, prelude::*, px, rgb, rgba, size,
 };
 use player::{
-    CommandSource, Instant, LocalAuthority, PlaybackCommand, PlaybackSession, Player as _,
-    PlayerEvent, SessionEvent, Status,
+    CommandSource, Instant, LocalAuthority, PlaybackCommand, PlaybackSession, PlaybackState,
+    Player as _, PlayerEvent, SessionEvent, Status,
     reporting::{Report, ReportKind, ReportSchedule},
 };
 use player_mpv::MpvPlayer;
@@ -20,6 +24,13 @@ use std::{
     time::Duration,
 };
 
+/// How far the arrow keys go.
+const STEP: Duration = Duration::from_secs(10);
+/// How many key presses it takes from silent to full volume.
+const VOLUME_STEPS: f32 = 20.;
+/// How long the controls stay after the last sign of life from the user.
+const HIDE_AFTER: Duration = Duration::from_secs(3);
+
 /// A scripted run: play for a while without sound, print what happened, and exit with 0 only
 /// if frames were drawn and the position moved.
 #[derive(Debug, PartialEq)]
@@ -27,11 +38,13 @@ pub struct Check {
     pub after: Duration,
     /// Where to save a picture of the window just before the end.
     pub shot: Option<PathBuf>,
+    /// Keys pressed halfway through, as if typed.
+    pub keys: Vec<Keystroke>,
 }
 
 impl Check {
-    /// Takes `--check <seconds>` and `--shot <png>` out of a program's arguments, so each
-    /// program only parses its own.
+    /// Takes `--check <seconds>`, `--shot <png>` and `--keys "<keys>"` out of a program's
+    /// arguments, so each program only parses its own.
     pub fn take(args: &mut Vec<String>) -> Result<Option<Self>, String> {
         let mut value_of = |option: &str, what: &str| -> Result<Option<String>, String> {
             let Some(at) = args.iter().position(|arg| arg == option) else {
@@ -45,19 +58,26 @@ impl Check {
         };
         let seconds = value_of("--check", "a number of seconds")?;
         let shot = value_of("--shot", "a file name")?.map(PathBuf::from);
+        let keys = value_of("--keys", "keys to press, such as \"space right\"")?;
         let Some(seconds) = seconds else {
-            return if shot.is_some() {
-                Err("--shot needs --check".to_owned())
+            return if shot.is_some() || keys.is_some() {
+                Err("--shot and --keys need --check".to_owned())
             } else {
                 Ok(None)
             };
         };
+        // GPUI parses keys from text that lives as long as the program; this one is given once.
+        let keys: &'static str = keys.unwrap_or_default().leak();
+        let keys = keys
+            .split_whitespace()
+            .map(|key| Keystroke::parse(key).map_err(|error| format!("--keys: {error}")))
+            .collect::<Result<_, _>>()?;
         let seconds = seconds
             .parse::<f64>()
             .ok()
             .filter(|seconds| seconds.is_finite() && *seconds > 0.);
         let after = Duration::from_secs_f64(seconds.ok_or("--check needs a number of seconds")?);
-        Ok(Some(Self { after, shot }))
+        Ok(Some(Self { after, shot, keys }))
     }
 }
 
@@ -76,6 +96,17 @@ struct PlayerWindow {
     /// Which item each queue entry the session asked about is, for the reports.
     items: HashMap<QueueId, ItemId>,
     problem: Option<String>,
+    seek_bar: Entity<SeekBar>,
+    /// What the keys go to.
+    focus: FocusHandle,
+    /// Nothing was pressed or moved for a while. The controls are out of the way then, as long
+    /// as something plays.
+    idle: bool,
+    /// Counts down to `idle`.
+    hide: Option<Task<()>>,
+    /// A scripted run keeps the controls up, so that its picture of the window shows them.
+    scripted: bool,
+    _seeks: Subscription,
     /// Where the picture goes in this window. Declared after `session` so the player, which
     /// stops the drawing, goes first.
     picture: Option<Picture>,
@@ -88,6 +119,45 @@ impl PlayerWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let mut this = Self::without_player(source, check.is_some(), window, cx);
+        // A scripted run makes no sound.
+        match this.start_player(check.is_some(), window, cx) {
+            Ok(()) => this.open(cx),
+            Err(problem) => this.problem = Some(problem),
+        }
+        if let Some(check) = check {
+            cx.spawn_in(window, async move |this, cx| {
+                let half = check.after / 2;
+                cx.background_executor().timer(half).await;
+                cx.update(|window, cx| {
+                    for key in check.keys.iter().cloned() {
+                        window.dispatch_keystroke(key, cx);
+                    }
+                })
+                .ok();
+                cx.background_executor().timer(check.after - half).await;
+                let passed = this.update(cx, |this, _| this.check(check.shot.as_deref()));
+                // Playback is shut down in `check`; nothing is left to tear down.
+                std::process::exit(if passed.unwrap_or(false) { 0 } else { 1 });
+            })
+            .detach();
+        }
+        this
+    }
+
+    /// The window with nothing to play with yet.
+    fn without_player(
+        source: Box<dyn Source>,
+        scripted: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let seek_bar = cx.new(|_| SeekBar::new());
+        let seeks = cx.subscribe(&seek_bar, |this, _, SeekTo(target), cx| {
+            this.press(PlaybackCommand::Seek(*target), cx);
+        });
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         let mut this = Self {
             session: None,
             title: source.waiting(),
@@ -97,22 +167,29 @@ impl PlayerWindow {
             reports: ReportSchedule::new(),
             items: HashMap::new(),
             problem: None,
+            seek_bar,
+            focus,
+            idle: false,
+            hide: None,
+            scripted,
+            _seeks: seeks,
             picture: None,
         };
-        // A scripted run makes no sound.
-        match this.start_player(check.is_some(), window, cx) {
-            Ok(()) => this.open(cx),
-            Err(problem) => this.problem = Some(problem),
-        }
-        if let Some(check) = check {
-            cx.spawn_in(window, async move |this, cx| {
-                cx.background_executor().timer(check.after).await;
-                let passed = this.update(cx, |this, _| this.check(check.shot.as_deref()));
-                // Playback is shut down in `check`; nothing is left to tear down.
-                std::process::exit(if passed.unwrap_or(false) { 0 } else { 1 });
-            })
-            .detach();
-        }
+        this.wake(cx);
+        this
+    }
+
+    /// The window around a player that is not mpv, with no picture.
+    #[cfg(test)]
+    fn with_player(
+        player: Box<dyn player::Player>,
+        source: Box<dyn Source>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut this = Self::without_player(source, false, window, cx);
+        this.session = Some(PlaybackSession::new(player, Box::new(LocalAuthority)));
+        this.open(cx);
         this
     }
 
@@ -197,7 +274,72 @@ impl PlayerWindow {
         if let Some(session) = &mut self.session {
             session.dispatch(command, CommandSource::LocalUi, Instant::now());
         }
+        self.wake(cx);
         self.settle(cx);
+    }
+
+    /// What the session knows, while something is loaded.
+    fn loaded(&self) -> Option<&PlaybackState> {
+        let state = self.session.as_ref()?.state();
+        (state.status == Status::Loaded).then_some(state)
+    }
+
+    /// Goes [`STEP`] forward or back, and no further than either end.
+    fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some(state) = self.loaded() else {
+            return;
+        };
+        let target = if forward {
+            state.position + STEP
+        } else {
+            state.position.saturating_sub(STEP)
+        };
+        let target = state.duration.map_or(target, |length| target.min(length));
+        self.press(PlaybackCommand::Seek(target), cx);
+    }
+
+    /// One step louder (`1.`) or quieter (`-1.`).
+    fn change_volume(&mut self, steps: f32, cx: &mut Context<Self>) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        // Counted in whole steps, so that going up and down lands on the same values.
+        let steps = (session.state().volume * VOLUME_STEPS).round() + steps;
+        let volume = (steps / VOLUME_STEPS).clamp(0., 1.);
+        self.press(PlaybackCommand::SetVolume(volume), cx);
+    }
+
+    fn toggle_mute(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        let muted = session.state().muted;
+        self.press(PlaybackCommand::SetMuted(!muted), cx);
+    }
+
+    /// The user did something: the controls come back and stay a while.
+    fn wake(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.idle) {
+            cx.notify();
+        }
+        if self.scripted {
+            return;
+        }
+        // Replacing the task drops the countdown that was running.
+        self.hide = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HIDE_AFTER).await;
+            this.update(cx, |this, cx| {
+                this.idle = true;
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// The controls go out of the way only while something plays undisturbed.
+    fn controls_shown(&self, cx: &App) -> bool {
+        let playing = self.loaded().is_some_and(|state| !state.paused);
+        !(self.idle && playing) || self.problem.is_some() || self.seek_bar.read(cx).dragging()
     }
 
     /// Answers what the session asks for until it asks for nothing more, then tells the source
@@ -230,6 +372,11 @@ impl PlayerWindow {
         };
         for report in due {
             self.report(report);
+        }
+        if let Some(session) = &self.session {
+            let (position, duration) = (session.state().position, session.state().duration);
+            self.seek_bar
+                .update(cx, |bar, cx| bar.set(position, duration, cx));
         }
         cx.notify();
     }
@@ -278,38 +425,132 @@ impl PlayerWindow {
         self.session = None;
     }
 
+    /// What plays and how, in a line.
     fn status_line(&self) -> String {
-        if let Some(problem) = &self.problem {
-            return problem.clone();
-        }
-        let Some(session) = &self.session else {
-            return "stopped".to_owned();
-        };
-        let state = session.state();
-        let what = match state.status {
-            Status::Idle => "idle",
-            Status::Loading => "loading",
-            Status::Loaded if state.buffering => "buffering",
-            Status::Loaded if state.paused => "paused",
-            Status::Loaded => "playing",
-        };
-        let clock = |time: Duration| format!("{}:{:02}", time.as_secs() / 60, time.as_secs() % 60);
-        let time = match state.duration {
-            Some(duration) => format!("{} / {}", clock(state.position), clock(duration)),
-            None => clock(state.position),
+        let what = match self.session.as_ref().map(PlaybackSession::state) {
+            None => "stopped",
+            Some(state) => match state.status {
+                Status::Idle => "idle",
+                Status::Loading => "loading",
+                Status::Loaded if state.buffering => "buffering",
+                Status::Loaded if state.paused => "paused",
+                Status::Loaded => "playing",
+            },
         };
         match &self.note {
-            Some(note) => format!("{}  ·  {what}  {time}  ·  {note}", self.title),
-            None => format!("{}  ·  {what}  {time}", self.title),
+            Some(note) => format!("{}  ·  {what}  ·  {note}", self.title),
+            None => format!("{}  ·  {what}", self.title),
         }
+    }
+
+    /// The top of the window: what plays, and what went wrong if anything did.
+    fn heading(&self) -> Div {
+        let plate = || {
+            div()
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .bg(rgba(0x111827d9))
+                .text_color(rgb(0xf9fafb))
+                .text_sm()
+        };
+        div()
+            .absolute()
+            .top_3()
+            .left_3()
+            .right_3()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap_1()
+            .child(plate().child(self.status_line()))
+            .children(
+                self.problem
+                    .clone()
+                    .map(|problem| plate().text_color(rgb(0xfca5a5)).child(problem)),
+            )
+    }
+
+    /// The bottom of the window: pause, the seek bar, sound, full screen.
+    fn controls(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let state = self.session.as_ref().map(PlaybackSession::state);
+        let playing = self.loaded().is_some_and(|state| !state.paused);
+        let (volume, muted) = state.map_or((1., false), |state| (state.volume, state.muted));
+        let button = |name: &'static str, icon: Icon| {
+            div()
+                .id(name)
+                .debug_selector(|| name.to_owned())
+                .flex_none()
+                .p_1()
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|style| style.bg(rgba(0xffffff26)))
+                .child(icon.element().size_5().text_color(rgb(0xf9fafb)))
+        };
+        div()
+            .absolute()
+            .left_3()
+            .right_3()
+            .bottom_3()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .rounded_lg()
+            .bg(rgba(0x111827d9))
+            .text_color(rgb(0xf9fafb))
+            // A click here is for the controls, not for what is behind them.
+            .occlude()
+            .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
+            .child(
+                button("pause", if playing { Icon::Pause } else { Icon::Play }).on_click(
+                    cx.listener(|this, _, _, cx| this.press(PlaybackCommand::TogglePause, cx)),
+                ),
+            )
+            .child(self.seek_bar.clone())
+            .children((volume < 1.).then(|| {
+                div()
+                    .flex_none()
+                    .text_sm()
+                    .child(format!("{:.0}%", volume * 100.))
+            }))
+            .child(
+                button(
+                    "mute",
+                    if muted || volume <= 0. {
+                        Icon::Muted
+                    } else {
+                        Icon::Volume
+                    },
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx))),
+            )
+            .child(
+                button(
+                    "fullscreen",
+                    if window.is_fullscreen() {
+                        Icon::Windowed
+                    } else {
+                        Icon::Fullscreen
+                    },
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    window.toggle_fullscreen();
+                    this.wake(cx);
+                })),
+            )
     }
 
     /// The scripted run's verdict: prints what happened, takes the picture, shuts playback down.
     fn check(&mut self, shot: Option<&Path>) -> bool {
-        let (status, position) = match &self.session {
-            Some(session) => (
-                format!("{:?}", session.state().status),
-                session.state().position,
+        let (status, position) = match self.session.as_ref().map(PlaybackSession::state) {
+            Some(state) => (
+                format!(
+                    "{:?} paused={} volume={:.2} muted={}",
+                    state.status, state.paused, state.volume, state.muted
+                ),
+                state.position,
             ),
             None => ("no session".to_owned(), Duration::ZERO),
         };
@@ -355,39 +596,63 @@ impl Render for PlayerWindow {
         if let Some(picture) = &self.picture {
             picture.sync(window);
         }
+        let shown = self.controls_shown(cx);
+        let heading = shown.then(|| self.heading());
+        let controls = shown.then(|| self.controls(window, cx));
         let picture = self.picture.as_ref();
         // Where the picture is below the window, the window paints nothing over it.
         let see_through = picture.is_some_and(Picture::shows_through_the_window);
         div()
             .size_full()
             .relative()
+            .track_focus(&self.focus)
+            .key_context(keys::CONTEXT)
+            .on_action(cx.listener(|this, _: &keys::TogglePause, _, cx| {
+                this.press(PlaybackCommand::TogglePause, cx);
+            }))
+            .on_action(cx.listener(|this, _: &keys::StepBack, _, cx| this.step(false, cx)))
+            .on_action(cx.listener(|this, _: &keys::StepForward, _, cx| this.step(true, cx)))
+            .on_action(cx.listener(|this, _: &keys::VolumeUp, _, cx| {
+                this.change_volume(1., cx);
+            }))
+            .on_action(cx.listener(|this, _: &keys::VolumeDown, _, cx| {
+                this.change_volume(-1., cx);
+            }))
+            .on_action(cx.listener(|this, _: &keys::ToggleMute, _, cx| this.toggle_mute(cx)))
+            .on_action(cx.listener(|this, _: &keys::ToggleFullscreen, window, cx| {
+                window.toggle_fullscreen();
+                this.wake(cx);
+            }))
+            .on_action(cx.listener(|_, _: &keys::LeaveFullscreen, window, _| {
+                if window.is_fullscreen() {
+                    window.toggle_fullscreen();
+                }
+            }))
+            .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    // A double click is two clicks, so the pause it toggled is back where it was.
+                    if event.click_count == 2 {
+                        window.toggle_fullscreen();
+                    }
+                    this.press(PlaybackCommand::TogglePause, cx);
+                }),
+            )
             .when(!see_through, |root| root.bg(gpui::black()))
             .children(picture.and_then(Picture::element))
             // Drawn after the video and above it: the controls are GPUI's.
-            .child(
-                div()
-                    .absolute()
-                    .left_3()
-                    .bottom_3()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .bg(rgb(0x111827))
-                    .text_color(rgb(0xf9fafb))
-                    .text_sm()
-                    .child(self.status_line()),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| this.press(PlaybackCommand::TogglePause, cx)),
-            )
+            .children(heading)
+            .children(controls)
     }
 }
 
 /// Opens the program's window and plays what `source` gives. `name` is the window's title.
 /// Returns when the program is to end, if the platform lets it return at all.
 pub fn run(name: &'static str, source: Box<dyn Source>, check: Option<Check>) {
-    gpui_platform::application().run(move |cx: &mut App| {
+    let application = gpui_platform::application().with_assets(Icons);
+    application.run(move |cx: &mut App| {
+        keys::bind(cx);
         let bounds = Bounds {
             origin: point(px(80.), px(80.)),
             size: size(px(960.), px(540.)),
@@ -426,6 +691,222 @@ pub fn run(name: &'static str, source: Box<dyn Source>, check: Option<Check>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::source::Pending;
+    use domain::{MediaKind, QueueItem};
+    use gpui::{Modifiers, Pixels, Point, TestAppContext, VisualTestContext};
+    use player::{
+        LoadRequest,
+        fake::{Call, FAKE_DURATION, FakeHandle, FakePlayer, fake_url},
+    };
+
+    /// One video, which the fake player takes three minutes to play.
+    struct OneItem;
+
+    impl Source for OneItem {
+        fn open(&mut self) -> Pending<Opened> {
+            Box::pin(async {
+                Ok(Opened {
+                    item: QueueItem::new("item", MediaKind::Video, "Item"),
+                    title: "Item".to_owned(),
+                })
+            })
+        }
+
+        fn locate(&mut self, item: &ItemId, _: &PlayerCapabilities) -> Pending<Located> {
+            let request = LoadRequest::new(fake_url(item), MediaKind::Video);
+            Box::pin(async {
+                Ok(Located {
+                    request,
+                    note: None,
+                })
+            })
+        }
+    }
+
+    /// A window that plays [`OneItem`] on a fake player.
+    fn playing(
+        cx: &mut TestAppContext,
+    ) -> (Entity<PlayerWindow>, FakeHandle, &mut VisualTestContext) {
+        let (player, handle) = FakePlayer::with_handle();
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            keys::bind(cx);
+            PlayerWindow::with_player(Box::new(player), Box::new(OneItem), window, cx)
+        });
+        hear(&view, &handle, cx);
+        handle.clear_calls();
+        (view, handle, cx)
+    }
+
+    /// Passes on what the fake player said, which the player's own thread does otherwise.
+    fn hear(view: &Entity<PlayerWindow>, handle: &FakeHandle, cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        let events = handle.take_events();
+        view.update(cx, |this, cx| {
+            for event in events {
+                this.on_player_event(event, cx);
+            }
+        });
+        cx.run_until_parked();
+    }
+
+    /// A point on the seek bar, `along` of the way from its left end.
+    fn on_the_seek_bar(along: f32, cx: &mut VisualTestContext) -> Point<Pixels> {
+        let bar = cx.debug_bounds("seek-track").unwrap();
+        point(bar.origin.x + bar.size.width * along, bar.center().y)
+    }
+
+    fn seeks(handle: &FakeHandle) -> Vec<Duration> {
+        handle
+            .calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::Seek(target) => Some(target),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn close_to(time: Duration, seconds: u64) -> bool {
+        time.abs_diff(Duration::from_secs(seconds)) < Duration::from_secs(1)
+    }
+
+    #[gpui::test]
+    fn keys_reach_the_player(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+
+        cx.simulate_keystrokes("space");
+        assert_eq!(handle.calls(), [Call::SetPaused(true)]);
+        handle.clear_calls();
+
+        // Three steps forward before the player has answered any of them, then one back.
+        cx.simulate_keystrokes("right right right left");
+        let seconds = |seconds| Call::Seek(Duration::from_secs(seconds));
+        assert_eq!(
+            handle.calls(),
+            [seconds(10), seconds(20), seconds(30), seconds(20)]
+        );
+        hear(&view, &handle, cx);
+        handle.clear_calls();
+
+        cx.simulate_keystrokes("down down up m m");
+        assert_eq!(
+            handle.calls(),
+            [
+                Call::SetVolume(0.95),
+                Call::SetVolume(0.9),
+                Call::SetVolume(0.95),
+                Call::SetMuted(true),
+                Call::SetMuted(false)
+            ]
+        );
+    }
+
+    #[gpui::test]
+    fn steps_stop_at_both_ends(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+
+        cx.simulate_keystrokes("left");
+        assert_eq!(seeks(&handle), [Duration::ZERO]);
+        handle.clear_calls();
+
+        view.update(cx, |this, cx| {
+            this.press(
+                PlaybackCommand::Seek(FAKE_DURATION - Duration::from_secs(4)),
+                cx,
+            );
+        });
+        handle.clear_calls();
+        cx.simulate_keystrokes("right");
+        assert_eq!(seeks(&handle), [FAKE_DURATION]);
+    }
+
+    #[gpui::test]
+    fn a_click_on_the_seek_bar_goes_there_and_does_not_pause(cx: &mut TestAppContext) {
+        let (_view, handle, cx) = playing(cx);
+
+        let quarter = on_the_seek_bar(0.25, cx);
+        cx.simulate_mouse_down(quarter, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(quarter, MouseButton::Left, Modifiers::none());
+
+        let calls = handle.calls();
+        assert!(
+            matches!(calls[..], [Call::Seek(target)] if close_to(target, 45)),
+            "{calls:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn a_drag_seeks_once_where_it_is_let_go(cx: &mut TestAppContext) {
+        let (_view, handle, cx) = playing(cx);
+
+        let start = on_the_seek_bar(0.1, cx);
+        let middle = on_the_seek_bar(0.5, cx);
+        // Let go below the bar and past its right end: still a seek, to the end.
+        let end = on_the_seek_bar(1., cx) + point(px(40.), px(-200.));
+        cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(middle, MouseButton::Left, Modifiers::none());
+        assert_eq!(handle.calls(), []);
+        cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+
+        assert_eq!(handle.calls(), [Call::Seek(FAKE_DURATION)]);
+    }
+
+    #[gpui::test]
+    fn a_click_on_the_picture_pauses_and_one_on_a_button_does_only_its_own(
+        cx: &mut TestAppContext,
+    ) {
+        let (view, handle, cx) = playing(cx);
+
+        cx.simulate_click(point(px(200.), px(200.)), Modifiers::none());
+        assert_eq!(handle.calls(), [Call::SetPaused(true)]);
+        hear(&view, &handle, cx);
+        handle.clear_calls();
+
+        let mute = cx.debug_bounds("mute").unwrap().center();
+        cx.simulate_click(mute, Modifiers::none());
+        assert_eq!(handle.calls(), [Call::SetMuted(true)]);
+        handle.clear_calls();
+
+        // The keys still work after a click on a button.
+        cx.simulate_keystrokes("space");
+        assert_eq!(handle.calls(), [Call::SetPaused(false)]);
+    }
+
+    #[gpui::test]
+    fn the_controls_go_away_while_playing_and_come_back(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+        let shown = |cx: &mut VisualTestContext| cx.debug_bounds("seek-track").is_some();
+        let wait = |cx: &mut VisualTestContext| {
+            cx.executor()
+                .advance_clock(HIDE_AFTER + Duration::from_millis(100));
+            cx.run_until_parked();
+        };
+        assert!(shown(cx));
+
+        wait(cx);
+        assert!(!shown(cx));
+
+        cx.simulate_mouse_move(point(px(200.), px(200.)), None, Modifiers::none());
+        assert!(shown(cx));
+
+        // Movement keeps them: two thirds of the wait, twice, with a move in between.
+        for _ in 0..2 {
+            cx.executor().advance_clock(HIDE_AFTER * 2 / 3);
+            cx.run_until_parked();
+            assert!(shown(cx));
+            cx.simulate_mouse_move(point(px(210.), px(200.)), None, Modifiers::none());
+        }
+
+        // A key brings them back too, and while paused they stay.
+        wait(cx);
+        assert!(!shown(cx));
+        cx.simulate_keystrokes("space");
+        hear(&view, &handle, cx);
+        assert!(shown(cx));
+        wait(cx);
+        assert!(shown(cx));
+    }
 
     fn take(args: &[&str]) -> (Result<Option<Check>, String>, Vec<String>) {
         let mut args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
@@ -434,12 +915,18 @@ mod tests {
 
     #[test]
     fn the_check_options_are_taken_out_and_the_rest_is_left() {
-        let (check, rest) = take(&["a.mkv", "--check", "2.5", "--other", "--shot", "out.png"]);
+        let (check, rest) = take(&[
+            "a.mkv", "--check", "2.5", "--other", "--shot", "out.png", "--keys", "space f",
+        ]);
         assert_eq!(
             check,
             Ok(Some(Check {
                 after: Duration::from_millis(2500),
-                shot: Some("out.png".into())
+                shot: Some("out.png".into()),
+                keys: vec![
+                    Keystroke::parse("space").unwrap(),
+                    Keystroke::parse("f").unwrap()
+                ],
             }))
         );
         assert_eq!(rest, ["a.mkv", "--other"]);
@@ -457,6 +944,8 @@ mod tests {
             &["--check", "0"],
             &["--check", "2", "--shot"],
             &["--shot", "x.png"],
+            &["--keys", "space"],
+            &["--check", "2", "--keys", "no-such-modifier-x"],
         ] {
             assert!(take(args).0.is_err(), "{args:?}");
         }

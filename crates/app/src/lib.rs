@@ -6,8 +6,11 @@
 // Desktop only. On wasm the crate is empty, so workspace-wide commands still work there.
 #![cfg(not(target_arch = "wasm32"))]
 
+mod icons;
+mod keys;
 pub mod logging;
 mod picture;
+mod seek_bar;
 mod source;
 mod window;
 

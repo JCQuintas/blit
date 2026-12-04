@@ -264,7 +264,14 @@ impl PlaybackSession {
             PlaybackCommand::Play => self.set_paused(false),
             PlaybackCommand::Pause => self.set_paused(true),
             PlaybackCommand::TogglePause => self.set_paused(!self.state.paused),
-            PlaybackCommand::Seek(position) => self.player.seek(SeekTarget(position)),
+            PlaybackCommand::Seek(position) => {
+                self.player.seek(SeekTarget(position));
+                // Known before the player says so: a step pressed twice in a row counts from
+                // where the first one went, and nothing shown jumps back in between.
+                self.state.position = position;
+                self.state.position_at = None;
+                self.events.push(SessionEvent::PositionChanged);
+            }
             PlaybackCommand::Stop => {
                 self.player.stop();
                 self.go_idle();

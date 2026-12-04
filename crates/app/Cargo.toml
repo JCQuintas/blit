@@ -28,6 +28,12 @@ player-mpv = { path = "../player-mpv" }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 
+# The window is driven in tests through GPUI's own test window, with a fake player.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+gpui = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b7dd64dba7b898dcce325ec5ef79b0d11", features = [
+    "test-support",
+] }
+
 # For the window's Wayland or X11 handles, which the picture is attached to.
 [target.'cfg(target_os = "linux")'.dependencies]
 raw-window-handle = "0.6"

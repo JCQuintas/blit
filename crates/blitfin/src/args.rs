@@ -1,6 +1,6 @@
 pub const USAGE: &str = "usage: blitfin --server <address> --user <name> [--item <part of its name>] [--max-bitrate <bits per second>]
     the password is read from the environment variable BLITFIN_PASSWORD
-for a scripted run: --check <seconds> [--shot <png>]
+for a scripted run: --check <seconds> [--shot <png>] [--keys \"<keys>\"]
 to play a file or an address without a server, use blit";
 
 /// Which server, as whom, and what to play from it.
