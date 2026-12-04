@@ -189,12 +189,12 @@ async fn kept(
 async fn sign_in(
     network: &Network,
     store: &Store,
-    args: &ServerArgs,
+    (address, user): (&str, &str),
+    password: Option<&String>,
     device_id: String,
 ) -> Result<(Jellyfin, Entry, String), String> {
-    let fresh = || {
-        Jellyfin::new(&args.address, identity(device_id.clone())).map_err(|error| error.to_string())
-    };
+    let fresh =
+        || Jellyfin::new(address, identity(device_id.clone())).map_err(|error| error.to_string());
     let client = fresh()?;
     let (mut client, server) = network
         .run(async move {
@@ -206,12 +206,10 @@ async fn sign_in(
         })
         .await?;
 
-    let saved = kept(store, &server.id, &args.user)
-        .await
-        .unwrap_or_else(|error| {
-            log::warn!("the kept sign-in could not be read: {error}");
-            None
-        });
+    let saved = kept(store, &server.id, user).await.unwrap_or_else(|error| {
+        log::warn!("the kept sign-in could not be read: {error}");
+        None
+    });
     let refused = saved.is_some();
     if let Some(session) = saved {
         let user_id = session.user_id.clone();
@@ -235,12 +233,12 @@ async fn sign_in(
         client = fresh()?;
     }
 
-    let password = args.password.clone().ok_or(if refused {
+    let password = password.cloned().ok_or(if refused {
         "the server no longer takes the kept sign-in; the password goes in BLITFIN_PASSWORD"
     } else {
         "no sign-in is kept for this user; the password goes in BLITFIN_PASSWORD"
     })?;
-    let user = args.user.clone();
+    let user = user.to_owned();
     let client = network
         .run(async move {
             client
@@ -253,7 +251,7 @@ async fn sign_in(
     if let Some(session) = client.session() {
         let keeping = SignIn {
             server_id: server.id.clone(),
-            address: args.address.clone(),
+            address: address.to_owned(),
             server_name: server.name,
             user_id: session.user_id.clone(),
             user_name: session.user_name.clone(),
@@ -271,6 +269,19 @@ async fn sign_in(
 pub(crate) enum Mark {
     Watched,
     Favourite,
+}
+
+/// The server signed in to most recently from here, and the user who did: its address and
+/// their name.
+async fn last_time(store: &Store) -> Result<(String, String), String> {
+    let servers = store.servers().await.map_err(|error| error.to_string())?;
+    let server = servers
+        .first()
+        .ok_or("no server is known yet; start with --server <address> --user <name> once")?;
+    let user = server.users.first().ok_or(
+        "nobody is signed in to the server of last time; start with --server and --user again",
+    )?;
+    Ok((server.address.clone(), user.name.clone()))
 }
 
 /// A server someone is signed in to. Cloning gives another handle to the same connection.
@@ -294,7 +305,18 @@ impl Connection {
         let values = FileValues::new(&config);
         let device_id = device_id(&values).await?;
         let store = Store::new(Box::new(values), secrets(&config)?);
-        let (client, entry, server_id) = sign_in(&network, &store, args, device_id.clone()).await?;
+        let (address, user) = match &args.who {
+            Some(who) => who.clone(),
+            None => last_time(&store).await?,
+        };
+        let (client, entry, server_id) = sign_in(
+            &network,
+            &store,
+            (&address, &user),
+            args.password.as_ref(),
+            device_id.clone(),
+        )
+        .await?;
         Ok(Self {
             network,
             client: Arc::new(client),

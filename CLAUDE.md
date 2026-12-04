@@ -21,8 +21,8 @@ Jellyfin client on GPUI (desktop + web).
 - libmpv has to be installed (`brew install mpv`; `libmpv-dev` on Debian and Ubuntu).
 - Two programs (docs/decisions/0016). Blit, the player: `cargo run -p blit -- <file or address>`.
   Blitfin, the Jellyfin client: `cargo run -p blitfin -- --server <address> --user <name>`, with
-  the password in `BLITFIN_PASSWORD` the first time; after that the sign-in is kept
-  (docs/decisions/0019). It shows what the server has to pick from; `--item <part of a name>`
+  the password in `BLITFIN_PASSWORD` the first time; after that the sign-in is kept and
+  `cargo run -p blitfin` alone goes back to that server (docs/decisions/0019). It shows what the server has to pick from; `--item <part of a name>`
   plays that at once (docs/decisions/0021, 0023, 0026). Video output exists for macOS and Linux (on X11 the picture covers the
   controls; docs/decisions/0017).
 - For either, `--check 5 --shot out.png` runs for five seconds without sound, prints what

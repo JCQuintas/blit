@@ -1,4 +1,5 @@
-pub const USAGE: &str = "usage: blitfin --server <address> --user <name> [--item <part of its name>] [--max-bitrate <bits per second>]
+pub const USAGE: &str = "usage: blitfin [--server <address> --user <name>] [--item <part of its name>] [--max-bitrate <bits per second>]
+    without --server and --user, the server and the user of last time
     without --item, what the server has is shown to pick from; with it, that is played at once
     the password is read from the environment variable BLITFIN_PASSWORD; it is needed the
     first time, after which the sign-in is kept
@@ -8,8 +9,8 @@ to play a file or an address without a server, use blit";
 /// Which server, as whom, and what to play from it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ServerArgs {
-    pub address: String,
-    pub user: String,
+    /// The server's address and the user's name. Without them, those of last time.
+    pub who: Option<(String, String)>,
     /// Only needed while no sign-in is kept for this user, or the kept one is refused.
     pub password: Option<String>,
     /// Part of the name of what to play at once. Without it, the grid is shown.
@@ -44,9 +45,14 @@ impl ServerArgs {
                 _ => return Err(format!("unexpected argument {arg:?}")),
             }
         }
+        let who = match (address, user) {
+            (Some(address), Some(user)) => Some((address, user)),
+            (None, None) => None,
+            (Some(_), None) => return Err("--server needs --user".to_owned()),
+            (None, Some(_)) => return Err("--user needs --server".to_owned()),
+        };
         Ok(Self {
-            address: address.ok_or("which server? give --server")?,
-            user: user.ok_or("--server needs --user")?,
+            who,
             password,
             item,
             max_bitrate,
@@ -70,8 +76,7 @@ mod tests {
         assert_eq!(
             parse(&all, Some("secret")),
             Ok(ServerArgs {
-                address: "http://127.0.0.1:8096".into(),
-                user: "someone".into(),
+                who: Some(("http://127.0.0.1:8096".into(), "someone".into())),
                 password: Some("secret".into()),
                 item: Some("4K".into()),
                 max_bitrate: Some(1_000_000),
@@ -82,7 +87,13 @@ mod tests {
         assert!(
             parse(&server[..2], Some("secret")).is_err_and(|problem| problem.contains("--user"))
         );
-        assert!(parse(&[], Some("secret")).is_err_and(|problem| problem.contains("--server")));
+        assert!(parse(&server[2..], None).is_err_and(|problem| problem.contains("--server")));
+        // Neither: the server and the user of last time.
+        assert_eq!(parse(&[], None).map(|args| args.who), Ok(None));
+        assert_eq!(
+            parse(&["--item", "4K"], None).map(|args| (args.who, args.item)),
+            Ok((None, Some("4K".into())))
+        );
     }
 
     #[test]

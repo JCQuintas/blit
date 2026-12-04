@@ -28,8 +28,8 @@ enum Screen {
 
 pub(crate) struct Root {
     screen: Screen,
-    /// For the line shown while signing in.
-    address: String,
+    /// For the line shown while signing in, when the command line named the server.
+    address: Option<String>,
     connection: Option<Connection>,
     /// Kept while something plays, so that coming back finds the grid where it was.
     browse: Option<(Entity<Browse>, Subscription)>,
@@ -56,7 +56,7 @@ impl Root {
                 this.update(cx, |this, cx| this.check(cx)).unwrap_or(false)
             });
         }
-        let address = args.address.clone();
+        let address = args.who.as_ref().map(|(address, _)| address.clone());
         cx.spawn_in(window, async move |this, cx| {
             let connection = Connection::open(&args).await;
             // With a name on the command line, that is played; the grid is one step back.
@@ -297,7 +297,11 @@ impl Render for Root {
         // the picture shows through the window.
         let screen = match &self.screen {
             Screen::Connecting => {
-                line(format!("connecting to {}", self.address), 0x9ca3af).into_any_element()
+                let line_of_text = match &self.address {
+                    Some(address) => format!("connecting to {address}"),
+                    None => "connecting to the server of last time".to_owned(),
+                };
+                line(line_of_text, 0x9ca3af).into_any_element()
             }
             Screen::Failed(problem) => line(problem.clone(), 0xfca5a5).into_any_element(),
             Screen::Browsing => match &self.browse {

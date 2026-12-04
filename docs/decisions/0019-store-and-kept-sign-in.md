@@ -20,6 +20,12 @@ needed now, and closes the first gap of ADR 0014.
   still takes the token. If so, no password is needed and none is read. If the server refuses
   it, the token and the user are removed and the password is used. After a password sign-in the
   new token is kept. `BLITFIN_PASSWORD` is therefore only needed the first time.
+- **With no server named, it is the one of last time** (added later the same day): Blitfin
+  started without `--server` and `--user` takes the first server of the list and the first user
+  of that server, which are the most recent, and signs in as above. With nothing in the list
+  it says how to start. Tried: no arguments after earlier runs opens home on the kept sign-in;
+  no arguments with fresh settings says so; one of the two options without the other is
+  refused.
 - **User names are matched exactly as typed before.** Whether a server tells "Ana" from "ana"
   was not checked; a miss only costs one more password sign-in.
 - **Tokens go to the system's keychain**, under the service `dev.jcquintas.blitfin`.
@@ -55,7 +61,8 @@ needed now, and closes the first gap of ADR 0014.
   a rebuilt development binary may be asked for permission to read an entry an earlier build
   wrote.
 - No settings, no remembered track choices, no "last used" beyond the order of the list.
-- Nothing shows the list yet; there is no sign-in screen and no signing out.
+- Nothing shows the list yet; there is no sign-in screen and no signing out. The first
+  sign-in to a server still needs the command line and `BLITFIN_PASSWORD`.
 - Two programs signing in at the same moment can lose one of the two list entries (not its
   token): the list is read, changed and written without a lock.
 - A kept sign-in that the server refuses for a reason other than "unauthorized" (a network
