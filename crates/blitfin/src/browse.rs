@@ -35,7 +35,8 @@ actions!(
         Open,
         Back,
         ToggleWatched,
-        ToggleFavourite
+        ToggleFavourite,
+        SignOut
     ]
 );
 
@@ -54,6 +55,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("backspace", Back, context),
         KeyBinding::new("w", ToggleWatched, context),
         KeyBinding::new("f", ToggleFavourite, context),
+        KeyBinding::new("ctrl-shift-o", SignOut, context),
     ]);
 }
 
@@ -273,6 +275,11 @@ pub(crate) struct Play {
 }
 
 impl EventEmitter<Play> for Browse {}
+
+/// The user wants out: to sign in as someone else, or to leave nothing signed in.
+pub(crate) struct Leave;
+
+impl EventEmitter<Leave> for Browse {}
 
 pub(crate) struct Browse {
     connection: Connection,
@@ -942,6 +949,21 @@ impl Browse {
                 .child(Icon::Back.element().size_5().text_color(rgb(0xf9fafb)))
                 .on_click(cx.listener(|this, _, _, cx| this.back(cx)))
         });
+        // At home, at the far end of the line: the way out.
+        let leave = self.at_home().then(|| {
+            div()
+                .id("sign-out")
+                .debug_selector(|| "sign-out".to_owned())
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .text_sm()
+                .text_color(rgb(0x9ca3af))
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(0x1f2937)))
+                .child("Sign out")
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(Leave)))
+        });
         let (status, wrong) = self.status();
         div()
             .flex_none()
@@ -954,10 +976,12 @@ impl Browse {
             .child(div().child(self.path()))
             .child(
                 div()
+                    .flex_1()
                     .text_sm()
                     .text_color(if wrong { rgb(0xfca5a5) } else { rgb(0x9ca3af) })
                     .child(status),
             )
+            .children(leave)
     }
 }
 
@@ -1003,6 +1027,7 @@ impl Render for Browse {
                 this.open(this.level().selected, cx);
             }))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
+            .on_action(cx.listener(|_, _: &SignOut, _, cx| cx.emit(Leave)))
             .on_action(cx.listener(|this, _: &ToggleWatched, _, cx| {
                 this.toggle(Mark::Watched, cx);
             }))

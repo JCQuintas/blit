@@ -781,3 +781,25 @@ async fn watched_and_favourite_are_kept_by_the_server() {
         Err(Error::NotFound)
     );
 }
+
+#[tokio::test]
+async fn signing_out_ends_the_sign_in_on_the_server() {
+    let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
+        eprintln!("skipped: BLITFIN_TEST_SERVER is not set");
+        return;
+    };
+    let identity = ClientIdentity {
+        client: "Blitfin".into(),
+        device: "live test".into(),
+        device_id: "blitfin-live-sign-out".into(),
+        version: "0.1.0".into(),
+    };
+    let mut client = Jellyfin::new(&server, identity).unwrap();
+    client.sign_in("spike", "spike").await.unwrap();
+    client.check_session().await.unwrap();
+
+    client.sign_out().await.unwrap();
+    assert_eq!(client.check_session().await, Err(Error::Unauthorized));
+    // Once is enough: the token is no good for saying it again.
+    assert_eq!(client.sign_out().await, Err(Error::Unauthorized));
+}

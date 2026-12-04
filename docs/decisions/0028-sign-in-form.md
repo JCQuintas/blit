@@ -24,6 +24,11 @@ Status: accepted (2026-12-04). With it Blitfin starts without a command line: pl
   fields, never the password, and counts as failed: a scripted run that ends on the form did
   not get anywhere.
 
+- **Signing out** (added later the same day): "Sign out" at the end of home's top line, or
+  ctrl-shift-o there. The server is told (`POST /Sessions/Logout`), which makes it forget the
+  token; the kept token and the user are removed from the store, the server staying in the
+  list; then the form comes back with the address and the name filled in.
+
 ## Verified
 
 - Tests, in GPUI's test window: typing goes to the fields in turn, backspace, both directions
@@ -41,6 +46,11 @@ Status: accepted (2026-12-04). With it Blitfin starts without a command line: pl
 | then the right password | home |
 | start again, typing nothing | home, on the kept sign-in |
 | an address nothing answers on | "could not reach the server", with the address tried |
+| sign in through the form, then ctrl-shift-o | the form again, address and name filled in; no token kept, the server still listed |
+| start again after that | the form, with the address filled in |
+| sign in, sign out, sign in again in one run | home |
+
+A live test signs in, signs out, and finds the token refused afterwards.
 
 ## Not done, not verified
 
@@ -48,7 +58,9 @@ Status: accepted (2026-12-04). With it Blitfin starts without a command line: pl
   a real keyboard's characters arrive the same way on each platform was not tried.
 - No cursor movement, no selection, no undo, no input methods or dead keys, no way to see
   the password.
-- No list of the servers and users already known, no switching between them, no signing out.
+- No list of the servers and users already known, and no switching between them other than
+  signing out and in.
+- The "Sign out" button was not clicked, only its key pressed.
 - No finding servers on the network and no Quick Connect.
 - An address without `http://` or `https://` is refused as it is, not completed.
 - The message for an unreachable server is long and technical.

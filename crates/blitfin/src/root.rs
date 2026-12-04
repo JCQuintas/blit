@@ -3,7 +3,7 @@
 
 use crate::{
     args::ServerArgs,
-    browse::{self, Browse, Play},
+    browse::{self, Browse, Leave, Play},
     server::{Connection, Playing, Refused},
     sign_in::{self, Filled, SignInForm},
 };
@@ -23,6 +23,8 @@ enum Screen {
         /// The ear for the form being sent off.
         _filled: Subscription,
     },
+    /// On the way out: the server is being told.
+    SigningOut,
     /// Nothing can go on; this says why.
     Failed(String),
     Browsing,
@@ -39,7 +41,7 @@ pub(crate) struct Root {
     address: Option<String>,
     connection: Option<Connection>,
     /// Kept while something plays, so that coming back finds the grid where it was.
-    browse: Option<(Entity<Browse>, Subscription)>,
+    browse: Option<(Entity<Browse>, [Subscription; 2])>,
     /// A scripted run: what plays makes no sound.
     scripted: bool,
     /// What the command line asked to be played at once, by part of its name.
@@ -184,12 +186,39 @@ impl Root {
             let picked = cx.subscribe_in(&browse, window, |this, _, picked: &Play, window, cx| {
                 this.play(picked.items.clone(), picked.start, window, cx);
             });
-            (browse, picked)
+            let leaving = cx.subscribe_in(&browse, window, |this, _, _: &Leave, window, cx| {
+                this.sign_out(window, cx);
+            });
+            (browse, [picked, leaving])
         });
         let keyboard = browse.read(cx).focus_handle();
         window.focus(&keyboard, cx);
         self.screen = Screen::Browsing;
         cx.notify();
+    }
+
+    /// Ends the sign-in, here and on the server, and offers the form to sign in again.
+    fn sign_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(connection) = self.connection.take() else {
+            return;
+        };
+        // Nothing of the old sign-in stays: not the grid, not the ear for other clients.
+        (self.browse, self._remote, self._on_quit) = (None, None, None);
+        self.screen = Screen::SigningOut;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let who = connection.sign_out().await;
+            this.update_in(cx, |this, window, cx| {
+                let nobody = Refused {
+                    who: Some(who),
+                    problem: None,
+                };
+                this.ask(nobody, window, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Plays `items` one after the other, starting with `items[start]`.
@@ -320,6 +349,10 @@ impl Root {
                 println!("check: screen=failed problem={problem:?}");
                 false
             }
+            Screen::SigningOut => {
+                println!("check: screen=signing-out");
+                false
+            }
             Screen::SigningIn { form, .. } => {
                 println!("check: screen=sign-in {}", form.read(cx).summary());
                 false
@@ -361,6 +394,7 @@ impl Render for Root {
                 line(line_of_text, 0x9ca3af).into_any_element()
             }
             Screen::Failed(problem) => line(problem.clone(), 0xfca5a5).into_any_element(),
+            Screen::SigningOut => line("signing out".to_owned(), 0x9ca3af).into_any_element(),
             Screen::SigningIn { form, .. } => form.clone().into_any_element(),
             Screen::Browsing => match &self.browse {
                 Some((browse, _)) => browse.clone().into_any_element(),

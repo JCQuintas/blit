@@ -130,6 +130,14 @@ impl Jellyfin {
         Ok(self.session.insert(session))
     }
 
+    /// Tells the server that this sign-in is over, which makes it forget the token. Nothing
+    /// that needs a signed-in user works on this client afterwards.
+    pub async fn sign_out(&self) -> Result<()> {
+        self.user_id()?;
+        self.api.report_session_ended().send().await?;
+        Ok(())
+    }
+
     /// Asks the server whether the current token is still good. `Err(Unauthorized)` means it is not.
     pub async fn check_session(&self) -> Result<()> {
         self.user_id()?;

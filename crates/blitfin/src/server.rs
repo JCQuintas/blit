@@ -444,6 +444,34 @@ impl Connection {
         })
     }
 
+    /// Ends this sign-in: the server is told, and what was kept of it here is forgotten. To be
+    /// awaited on the UI's executor. Gives back the server's address and the user's name, for
+    /// offering to sign in again.
+    pub(crate) async fn sign_out(&self) -> (String, String) {
+        let session = self.client.session().cloned();
+        let client = self.client.clone();
+        let told = self
+            .network
+            .run(async move { client.sign_out().await.map_err(|error| error.to_string()) });
+        if let Err(problem) = told.await {
+            log::warn!("the server could not be told about signing out: {problem}");
+        }
+        let forgotten = async {
+            let config = paths::config_dir()?;
+            let store = Store::new(Box::new(FileValues::new(&config)), secrets(&config)?);
+            let user = session.as_ref().map(|session| session.user_id.as_str());
+            store
+                .forget(&self.server_id, user.unwrap_or_default())
+                .await
+                .map_err(|error| error.to_string())
+        };
+        if let Err(problem) = forgotten.await {
+            log::warn!("the kept sign-in could not be removed: {problem}");
+        }
+        let user = session.map(|session| session.user_name);
+        (self.client.base_url().to_owned(), user.unwrap_or_default())
+    }
+
     /// Starts listening for what other clients ask of this one, and tells the server that it
     /// can be asked. What they ask comes out of the receiver; dropping it ends the listening.
     pub(crate) fn listen(&self) -> mpsc::UnboundedReceiver<RemoteCommand> {

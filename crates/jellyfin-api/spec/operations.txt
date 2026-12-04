@@ -21,3 +21,4 @@ MarkPlayedItem
 MarkUnplayedItem
 MarkFavoriteItem
 UnmarkFavoriteItem
+ReportSessionEnded
