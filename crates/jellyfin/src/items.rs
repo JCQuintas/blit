@@ -95,6 +95,38 @@ impl Jellyfin {
     }
 }
 
+impl Jellyfin {
+    /// The videos the user left in the middle, the most recently watched first: the server's
+    /// "continue watching".
+    pub async fn resume_items(&self, limit: usize) -> Result<Vec<MediaItem>> {
+        let answer = self
+            .api
+            .get_resume_items()
+            .user_id(self.user_id()?)
+            .media_types(vec![types::MediaType::Video])
+            .limit(clamp(limit))
+            .send()
+            .await?
+            .into_inner();
+        Ok(answer.items.into_iter().filter_map(media_item).collect())
+    }
+
+    /// For each series the user is part of the way through, the episode that comes next.
+    pub async fn next_up(&self, limit: usize) -> Result<Vec<MediaItem>> {
+        let answer = self
+            .api
+            .get_next_up()
+            .user_id(self.user_id()?)
+            // What was left in the middle is in the other list.
+            .enable_resumable(false)
+            .limit(clamp(limit))
+            .send()
+            .await?
+            .into_inner();
+        Ok(answer.items.into_iter().filter_map(media_item).collect())
+    }
+}
+
 fn clamp(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }

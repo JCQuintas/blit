@@ -302,6 +302,49 @@ async fn what_opens_and_what_plays_is_told_apart_all_the_way_down() {
 }
 
 #[tokio::test]
+async fn a_home_screen_has_what_was_left_in_the_middle_and_what_comes_next() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/UserItems/Resume"))
+        .and(query_param("userId", hyphenated(&user_id())))
+        .and(query_param("mediaTypes", "Video"))
+        .and(query_param("limit", "12"))
+        .respond_with(recorded("resume_items"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/Shows/NextUp"))
+        .and(query_param("userId", hyphenated(&user_id())))
+        .and(query_param("enableResumable", "false"))
+        .and(query_param("limit", "12"))
+        .respond_with(recorded("next_up"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = signed_in(&server).await;
+
+    // The long clip, 90 s in.
+    let resume = client.resume_items(12).await.unwrap();
+    assert_eq!(resume.len(), 1);
+    assert_eq!(resume[0].name, "Spike Long 480p (2026)");
+    assert_eq!(resume[0].user_data.resume_position, Duration::from_secs(90));
+    assert_eq!(resume[0].playable, Some(MediaKind::Video));
+
+    // The first episode was watched, so the second is next.
+    let next = client.next_up(12).await.unwrap();
+    assert_eq!(next.len(), 1);
+    let episode = &next[0];
+    assert_eq!(episode.kind, ItemKind::Episode);
+    assert_eq!(episode.series_name.as_deref(), Some("Spike Show"));
+    assert_eq!(
+        (episode.parent_index_number, episode.index_number),
+        (Some(1), Some(2))
+    );
+    assert!(!episode.user_data.played);
+}
+
+#[tokio::test]
 async fn an_item_without_pictures_or_blur_hashes_has_none() {
     let server = MockServer::start().await;
     let mut answer = fixture("items_movies");

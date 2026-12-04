@@ -52,7 +52,8 @@ Against the local Jellyfin 12.4.0 server:
 
 ## Not done, not verified
 
-- No home screen in the plan's sense: no "continue watching", "next up" or "latest".
+- (The first two came with ADR 0026.) No home screen in the plan's sense: no "continue
+  watching", "next up" or "latest".
 - No detail page: a movie or an episode plays at once, with no overview, cast or choices first.
 - No search, sort or filter; everything is by name. A series is not offered "play next
   unwatched".

@@ -82,7 +82,14 @@ save("items_top", top)
 shows = next(item for item in top["Items"] if item["Name"] == "Shows")
 seasons = children(children(shows["Id"])["Items"][0]["Id"])
 save("items_seasons", seasons)
-save("items_episodes", children(seasons["Items"][0]["Id"]))
+episodes = children(seasons["Items"][0]["Id"])
+save("items_episodes", episodes)
+
+# A home screen's two lists. The long clip is in the middle already; watching the show's first
+# episode makes its second the one that comes next.
+call("POST", f"/UserPlayedItems/{episodes['Items'][0]['Id']}", query={"userId": user_id})
+save("resume_items", call("GET", "/UserItems/Resume", query={"userId": user_id, "mediaTypes": ["Video"], "limit": 12}))
+save("next_up", call("GET", "/Shows/NextUp", query={"userId": user_id, "enableResumable": "false", "limit": 12}))
 save("utc_time", call("GET", "/GetUtcTime"))
 
 # Playback negotiation for the 1080p H.264 clip, with profiles shaped like the ones the client

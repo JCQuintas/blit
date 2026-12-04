@@ -15,3 +15,5 @@ ReportPlaybackStart
 ReportPlaybackProgress
 ReportPlaybackStopped
 PostFullCapabilities
+GetResumeItems
+GetNextUp

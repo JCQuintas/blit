@@ -267,16 +267,10 @@ impl Root {
                 println!("check: screen=failed problem={problem:?}");
                 false
             }
-            Screen::Browsing => {
-                let summary = self.browse.as_ref().map(|(browse, _)| {
-                    let (at, items, pictures, selected, problem) = browse.read(cx).summary();
-                    println!(
-                        "check: screen=browse at={at:?} items={items} pictures={pictures} selected={selected:?} problem={problem:?}"
-                    );
-                    items > 0 && problem.is_none()
-                });
-                summary.unwrap_or(false)
-            }
+            Screen::Browsing => self
+                .browse
+                .as_ref()
+                .is_some_and(|(browse, _)| browse.read(cx).check()),
             Screen::Playing { player, .. } => player.update(cx, |player, _| player.check()),
         };
         // Nothing runs after this: what is on its way to the server is waited for here.

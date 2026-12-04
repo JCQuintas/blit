@@ -1,13 +1,14 @@
-//! What the server has, as grids of pictures to walk through: the libraries at the top, and
-//! down through whatever opens (a library, a series, a season) to what plays.
+//! What the server has, as grids of pictures to walk through: at home, what there is to go on
+//! with and the libraries; from there down through whatever opens (a library, a series, a
+//! season) to what plays.
 
 use crate::{paths, server::Connection};
 use app::Icon;
-use domain::{ImageKind, ItemId, ItemKind, MediaItem, MediaKind};
+use domain::{ImageKind, ItemId, ItemImage, ItemKind, MediaItem, MediaKind};
 use gpui::{
-    App, Context, Div, EventEmitter, FocusHandle, Image, ImageFormat, KeyBinding, ObjectFit,
-    ScrollStrategy, Stateful, Task, UniformListScrollHandle, Window, actions, div, img, prelude::*,
-    px, relative, rgb, rgba, uniform_list,
+    AnyElement, App, Context, Div, EventEmitter, FocusHandle, Image, ImageFormat, KeyBinding,
+    ObjectFit, ScrollHandle, ScrollStrategy, Stateful, Task, UniformListScrollHandle, Window,
+    actions, div, img, prelude::*, px, relative, rgb, rgba, uniform_list,
 };
 use images::{ImageRequest, Images, blurhash};
 use jellyfin::{ItemQuery, SortBy};
@@ -44,18 +45,17 @@ const POSTER: Shape = Shape {
     width: 150.,
     height: 225.,
 };
-/// Sixteen to nine, as stills from an episode and a library's picture are.
+/// Sixteen to nine, as stills from an episode, backdrops and a library's picture are.
 const WIDE: Shape = Shape {
     width: 240.,
     height: 135.,
 };
 
 impl Shape {
-    /// The shape that suits what a level holds, going by its first item.
-    fn of(items: &[MediaItem], top: bool) -> Self {
+    /// The shape that suits what a folder holds, going by its first item.
+    fn of(items: &[MediaItem]) -> Self {
         match items.first() {
             Some(item) if item.kind == ItemKind::Episode => WIDE,
-            Some(_) if top => WIDE,
             _ => POSTER,
         }
     }
@@ -114,10 +114,20 @@ fn format(picture: &[u8]) -> Option<ImageFormat> {
     }
 }
 
-/// What a card says under its picture.
-fn label(item: &MediaItem) -> String {
-    match (item.kind, item.index_number) {
-        (ItemKind::Episode, Some(number)) => format!("{number}. {}", item.name),
+/// What a card says under its picture. Inside its season an episode goes by its number; away
+/// from it (`home`), by its series and where in it the episode is.
+fn label(item: &MediaItem, home: bool) -> String {
+    let number = |number: Option<i32>| number.map_or_else(|| "?".to_owned(), |n| n.to_string());
+    match (item.kind, &item.series_name) {
+        (ItemKind::Episode, Some(series)) if home => format!(
+            "{series}\nS{}:E{} · {}",
+            number(item.parent_index_number),
+            number(item.index_number),
+            item.name
+        ),
+        (ItemKind::Episode, _) if item.index_number.is_some() => {
+            format!("{}. {}", number(item.index_number), item.name)
+        }
         _ => item.name.clone(),
     }
 }
@@ -128,12 +138,52 @@ fn progress(item: &MediaItem) -> Option<f32> {
     (!at.is_zero() && !of.is_zero()).then(|| (at.as_secs_f32() / of.as_secs_f32()).clamp(0., 1.))
 }
 
+/// The picture for an item's card. A wide card takes the backdrop of what has one, a poster
+/// being the wrong shape for it; a still from an episode is wide already.
+fn picture_of(item: &MediaItem, shape: Shape) -> Option<(&ItemImage, ImageKind)> {
+    let backdrop = item
+        .backdrop_image
+        .as_ref()
+        .filter(|_| shape == WIDE && item.kind != ItemKind::Episode);
+    backdrop
+        .map(|backdrop| (backdrop, ImageKind::Backdrop))
+        .or(item
+            .primary_image
+            .as_ref()
+            .map(|primary| (primary, ImageKind::Primary)))
+}
+
+/// The cards as they are laid out: each section's in rows of `columns`. Sections are given by
+/// how many cards they have; what comes back is which cards each row holds.
+fn rows(sections: &[usize], columns: usize) -> Vec<Range<usize>> {
+    let mut rows = Vec::new();
+    let mut first = 0;
+    for count in sections {
+        let end = first + count;
+        while first < end {
+            let next = (first + columns).min(end);
+            rows.push(first..next);
+            first = next;
+        }
+    }
+    rows
+}
+
+/// Where up or down from `selected` lands: in the same column of the row above or below, or
+/// on that row's last card if it is shorter. `None` at the edge.
+fn vertical(rows: &[Range<usize>], selected: usize, down: bool) -> Option<usize> {
+    let row = rows.iter().position(|row| row.contains(&selected))?;
+    let column = selected - rows[row].start;
+    let target = rows.get(if down { row + 1 } else { row.checked_sub(1)? })?;
+    Some((target.start + column).min(target.end - 1))
+}
+
 type Fetching = Pin<Box<dyn Future<Output = Result<Vec<u8>, String>>>>;
 type Fetch = Box<dyn Fn(ImageRequest) -> Fetching>;
 
-/// Which picture: the item it belongs to, and its tag. Two seasons showing their series'
-/// picture show the same one.
-type PictureKey = (ItemId, String);
+/// Which picture: the item it belongs to, which of its pictures, and its tag. Two seasons
+/// showing their series' picture show the same one.
+type PictureKey = (ItemId, ImageKind, String);
 
 /// A card's picture, in its two stages.
 struct Picture {
@@ -150,12 +200,13 @@ struct Picture {
 struct Level {
     /// What it goes by in the path at the top.
     name: String,
-    /// The folder whose contents these are. `None` at the top, where the libraries are.
+    /// The folder whose contents these are. `None` at home, where the libraries are.
     parent: Option<ItemId>,
     items: Vec<MediaItem>,
     /// How many the server says there are; `None` until it has answered.
     total: Option<usize>,
     problem: Option<String>,
+    /// Which card is selected, counting all the level's cards as they are laid out.
     selected: usize,
     scroll: UniformListScrollHandle,
     /// Dropped with the level, which stops asking for what nobody looks at any more.
@@ -192,8 +243,16 @@ pub(crate) struct Browse {
     images: Option<Rc<Images<Fetch>>>,
     /// Something wrong that is not about one level.
     trouble: Option<String>,
-    /// From the top down to where the user is. Never empty.
+    /// From home down to where the user is. Never empty.
     levels: Vec<Level>,
+    /// At home, before the libraries: what the user left in the middle.
+    resume: Vec<MediaItem>,
+    /// And the episodes that come next in the series they are watching.
+    next_up: Vec<MediaItem>,
+    /// Replaced when home is asked for again.
+    home_loading: Task<()>,
+    /// Where home, which is longer than a window, is scrolled to.
+    home_scroll: ScrollHandle,
     pictures: HashMap<PictureKey, Picture>,
     /// Counts up with every card put on screen.
     shown: u64,
@@ -219,6 +278,10 @@ impl Browse {
             images,
             trouble,
             levels: vec![Level::new("Home".to_owned(), None)],
+            resume: Vec::new(),
+            next_up: Vec::new(),
+            home_loading: Task::ready(()),
+            home_scroll: ScrollHandle::new(),
             pictures: HashMap::new(),
             shown: 0,
             columns: 1,
@@ -230,13 +293,52 @@ impl Browse {
 
     /// Where the user is.
     fn level(&self) -> &Level {
-        // There is always the top.
+        // There is always home.
         &self.levels[self.levels.len() - 1]
     }
 
     fn level_mut(&mut self) -> &mut Level {
         let last = self.levels.len() - 1;
         &mut self.levels[last]
+    }
+
+    fn at_home(&self) -> bool {
+        self.levels.len() == 1
+    }
+
+    /// The sections of where the user is, by name and by how many cards each has, in the
+    /// order they are laid out. Below home there is one, without a name.
+    fn sections(&self) -> Vec<(&'static str, usize)> {
+        let items = self.level().items.len();
+        if !self.at_home() {
+            return vec![("", items)];
+        }
+        [
+            ("Continue watching", self.resume.len()),
+            ("Next up", self.next_up.len()),
+            ("Libraries", items),
+        ]
+        .into_iter()
+        .filter(|(_, count)| *count > 0)
+        .collect()
+    }
+
+    fn card_count(&self) -> usize {
+        self.sections().iter().map(|(_, count)| count).sum()
+    }
+
+    /// The item of the card at `index`, counting all cards as they are laid out.
+    fn card_item(&self, index: usize) -> Option<&MediaItem> {
+        let items = &self.level().items;
+        if self.at_home() {
+            self.resume
+                .iter()
+                .chain(&self.next_up)
+                .chain(items)
+                .nth(index)
+        } else {
+            items.get(index)
+        }
     }
 
     /// Asks the server again for what is where the user is, page by page. What is shown stays
@@ -247,6 +349,22 @@ impl Browse {
         let connection = self.connection.clone();
         let depth = self.levels.len() - 1;
         let parent = self.level().parent.clone();
+        if self.at_home() {
+            let asking = connection.home();
+            self.home_loading = cx.spawn(async move |this, cx| {
+                let answer = asking.await;
+                this.update(cx, |this, cx| match answer {
+                    Ok((resume, next_up)) => {
+                        (this.resume, this.next_up) = (resume, next_up);
+                        this.keep_selection_in_range();
+                        cx.notify();
+                    }
+                    // Home still has its libraries.
+                    Err(problem) => log::warn!("what to go on with could not be listed: {problem}"),
+                })
+                .ok();
+            });
+        }
         self.level_mut().loading = cx.spawn(async move |this, cx| {
             let mut start = 0;
             loop {
@@ -263,7 +381,7 @@ impl Browse {
                     // The level this was asked for; it is dropped with its task otherwise.
                     let level = this.levels.get_mut(depth)?;
                     cx.notify();
-                    match page {
+                    let more = match page {
                         Ok(page) => {
                             if start == 0 {
                                 level.items.clear();
@@ -272,15 +390,15 @@ impl Browse {
                             let got = page.items.len();
                             level.items.extend(page.items);
                             level.total = Some(page.total);
-                            let last = level.items.len().saturating_sub(1);
-                            level.selected = level.selected.min(last);
                             Some(got > 0 && level.items.len() < page.total)
                         }
                         Err(problem) => {
                             level.problem = Some(problem);
                             None
                         }
-                    }
+                    };
+                    this.keep_selection_in_range();
+                    more
                 });
                 // Also when the grid itself is gone.
                 if !matches!(more, Ok(Some(true))) {
@@ -291,12 +409,18 @@ impl Browse {
         });
     }
 
+    fn keep_selection_in_range(&mut self) {
+        let last = self.card_count().saturating_sub(1);
+        let level = self.level_mut();
+        level.selected = level.selected.min(last);
+    }
+
     /// What to give the keyboard to for the grid to have it.
     pub(crate) fn focus_handle(&self) -> FocusHandle {
         self.focus.clone()
     }
 
-    /// The names of the levels from the top to here.
+    /// The names of the levels from home to here.
     fn path(&self) -> String {
         let names: Vec<&str> = self
             .levels
@@ -306,50 +430,77 @@ impl Browse {
         names.join("  ›  ")
     }
 
-    /// For a scripted run: where the user is, how many items there are, how many of their
-    /// pictures have arrived, which item is selected, and what went wrong if anything did.
-    pub(crate) fn summary(&self) -> (String, usize, usize, Option<&str>, Option<&str>) {
+    /// A scripted run's verdict on the grid: prints where the user is and what is there, and
+    /// says whether there is something and nothing went wrong.
+    pub(crate) fn check(&self) -> bool {
         let level = self.level();
-        let pictures = level
-            .items
-            .iter()
-            .filter_map(|item| item.primary_image.as_ref())
-            .filter(|image| {
-                let key = (image.item.clone(), image.tag.clone());
-                self.pictures
-                    .get(&key)
-                    .is_some_and(|picture| picture.loaded.is_some())
-            })
+        let pictures = self
+            .pictures
+            .values()
+            .filter(|picture| picture.loaded.is_some())
             .count();
-        let selected = level
-            .items
-            .get(level.selected)
+        let selected = self
+            .card_item(level.selected)
             .map(|item| item.name.as_str());
         let problem = level.problem.as_deref().or(self.trouble.as_deref());
-        (self.path(), level.items.len(), pictures, selected, problem)
+        let sections: Vec<String> = self
+            .sections()
+            .iter()
+            .filter(|(name, _)| !name.is_empty())
+            .map(|(name, count)| format!("{name}: {count}"))
+            .collect();
+        println!(
+            "check: screen=browse at={:?} items={} sections={sections:?} pictures={pictures} selected={selected:?} problem={problem:?}",
+            self.path(),
+            level.items.len()
+        );
+        self.card_count() > 0 && problem.is_none()
     }
 
     fn select(&mut self, index: usize, cx: &mut Context<Self>) {
         let columns = self.columns;
-        let level = self.level_mut();
-        level.selected = index.min(level.items.len().saturating_sub(1));
-        level
-            .scroll
-            .scroll_to_item(level.selected / columns, ScrollStrategy::Nearest);
+        let last = self.card_count().saturating_sub(1);
+        let selected = index.min(last);
+        self.level_mut().selected = selected;
+        if self.at_home() {
+            // Home is laid out as a name and a block of cards per section; bring the block
+            // with the selected card into view.
+            let mut end = 0;
+            let section = self.sections().iter().position(|(_, count)| {
+                end += count;
+                selected < end
+            });
+            if let Some(section) = section {
+                self.home_scroll.scroll_to_item(2 * section + 1);
+            }
+        } else {
+            self.level()
+                .scroll
+                .scroll_to_item(selected / columns, ScrollStrategy::Nearest);
+        }
         cx.notify();
     }
 
-    /// Moves the selection by `by` cards, staying where it is at either end.
-    fn step(&mut self, by: isize, cx: &mut Context<Self>) {
+    /// Moves the selection one card left or right, staying where it is at either end.
+    fn sideways(&mut self, by: isize, cx: &mut Context<Self>) {
         let target = self.level().selected.saturating_add_signed(by);
-        if target < self.level().items.len() {
+        if target < self.card_count() {
+            self.select(target, cx);
+        }
+    }
+
+    /// Moves the selection a row up or down, staying where it is at the edge.
+    fn updown(&mut self, down: bool, cx: &mut Context<Self>) {
+        let counts: Vec<usize> = self.sections().iter().map(|(_, count)| *count).collect();
+        let rows = rows(&counts, self.columns);
+        if let Some(target) = vertical(&rows, self.level().selected, down) {
             self.select(target, cx);
         }
     }
 
     /// Goes into what opens, plays what plays.
     fn open(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(item) = self.level().items.get(index).cloned() else {
+        let Some(item) = self.card_item(index).cloned() else {
             return;
         };
         self.level_mut().selected = index;
@@ -358,19 +509,19 @@ impl Browse {
             self.reload(cx);
             cx.notify();
         } else if item.playable == Some(MediaKind::Video) {
-            cx.emit(self.run_from(index));
+            cx.emit(self.run_from(index, item));
         } else {
             log::warn!("{:?} neither opens nor plays as video", item.name);
         }
     }
 
-    /// What picking the item at `index` plays. An episode brings its season along, so that the
-    /// next one follows; anything else plays alone.
-    fn run_from(&self, index: usize) -> Play {
+    /// What picking `item`, the card at `index`, plays. An episode picked in its season
+    /// brings the season along, so that the next one follows; anything else plays alone.
+    fn run_from(&self, index: usize, item: MediaItem) -> Play {
         let items = &self.level().items;
-        if items[index].kind != ItemKind::Episode {
+        if self.at_home() || item.kind != ItemKind::Episode {
             return Play {
-                items: vec![items[index].clone()],
+                items: vec![item],
                 start: 0,
             };
         }
@@ -381,7 +532,7 @@ impl Browse {
         }
     }
 
-    /// Back up one level, unless this is the top.
+    /// Back up one level, unless this is home.
     fn back(&mut self, cx: &mut Context<Self>) {
         if self.levels.len() > 1 {
             self.levels.pop();
@@ -391,7 +542,7 @@ impl Browse {
         }
     }
 
-    /// Makes sure the picture of the item at `index` is there or on its way, and notes that
+    /// Makes sure the picture for the card at `index` is there or on its way, and notes that
     /// it is on screen now. Returns which picture that is, if the item has one.
     fn want_picture(
         &mut self,
@@ -401,8 +552,9 @@ impl Browse {
         cx: &mut Context<Self>,
     ) -> Option<PictureKey> {
         self.shown += 1;
-        let image = self.level().items[index].primary_image.clone()?;
-        let key = (image.item.clone(), image.tag.clone());
+        let (image, kind) = picture_of(self.card_item(index)?, shape)?;
+        let image = image.clone();
+        let key = (image.item.clone(), kind, image.tag.clone());
         if let Some(picture) = self.pictures.get_mut(&key) {
             picture.shown = self.shown;
             return Some(key);
@@ -415,7 +567,7 @@ impl Browse {
             .and_then(|hash| blurhash::bmp(hash, 16, 16))
             .map(|file| Arc::new(Image::from_bytes(ImageFormat::Bmp, file)));
         let width = (shape.width * window.scale_factor()).ceil() as u32;
-        let request = ImageRequest::new(image.item, ImageKind::Primary, image.tag, width);
+        let request = ImageRequest::new(image.item, kind, image.tag, width);
         let fetched_key = key.clone();
         let fetching = cx.spawn(async move |this, cx| {
             let fetched = images.get(&request).await.and_then(|picture| {
@@ -475,18 +627,17 @@ impl Browse {
         shape: Shape,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> Option<Stateful<Div>> {
         let picture = self
             .want_picture(index, shape, window, cx)
             .and_then(|key| self.pictures.get(&key));
         let blur = picture.and_then(|picture| picture.blur.clone());
         let loaded = picture.and_then(|picture| picture.loaded.clone());
-        let level = self.level();
-        let item = &level.items[index];
-        let selected = index == level.selected;
+        let item = self.card_item(index)?;
+        let selected = index == self.level().selected;
         let (progress, played) = (progress(item), item.user_data.played);
-        let name = label(item);
-        div()
+        let name = label(item, self.at_home());
+        let card = div()
             .id(("card", index))
             .debug_selector(|| format!("card-{index}"))
             .w(px(shape.width))
@@ -557,10 +708,12 @@ impl Browse {
                         rgb(0xd1d5db)
                     })
                     .child(name),
-            )
+            );
+        Some(card)
     }
 
-    fn rows(
+    /// Some rows of a folder's grid, which only builds the ones on screen.
+    fn grid_rows(
         &mut self,
         rows: Range<usize>,
         shape: Shape,
@@ -568,10 +721,11 @@ impl Browse {
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
         let columns = self.columns;
+        let count = self.card_count();
         let rows = rows
             .map(|row| {
-                let cards = (row * columns..self.level().items.len().min((row + 1) * columns))
-                    .map(|index| self.card(index, shape, window, cx));
+                let cards = (row * columns..count.min((row + 1) * columns))
+                    .filter_map(|index| self.card(index, shape, window, cx));
                 div()
                     .h(px(shape.row_height()))
                     .px(px(EDGE))
@@ -584,6 +738,45 @@ impl Browse {
         rows
     }
 
+    /// Home: its sections one under the other, each under its name. All of it is built; there
+    /// is not much.
+    fn home(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mut page = div()
+            .id("home")
+            .flex_1()
+            .overflow_y_scroll()
+            .track_scroll(&self.home_scroll)
+            .flex()
+            .flex_col();
+        let mut first = 0;
+        for (name, count) in self.sections() {
+            let cards: Vec<_> = (first..first + count)
+                .filter_map(|index| self.card(index, WIDE, window, cx))
+                .collect();
+            first += count;
+            page = page
+                .child(
+                    div()
+                        .px(px(EDGE))
+                        .pb_2()
+                        .text_sm()
+                        .text_color(rgb(0x9ca3af))
+                        .child(name),
+                )
+                .child(
+                    div()
+                        .px(px(EDGE))
+                        .pb(px(GAP))
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(GAP))
+                        .children(cards),
+                );
+        }
+        self.forget_old_pictures(window, cx);
+        page
+    }
+
     /// What is said about where the user is: a problem (`true`), or how much there is.
     fn status(&self) -> (String, bool) {
         let level = self.level();
@@ -592,6 +785,8 @@ impl Browse {
         }
         let status = match level.total {
             None => "asking the server".to_owned(),
+            // Home says what it has section by section.
+            Some(_) if self.at_home() => String::new(),
             Some(0) => "nothing here".to_owned(),
             Some(total) if level.items.len() < total => {
                 format!("{} of {total}", level.items.len())
@@ -604,7 +799,7 @@ impl Browse {
 
     /// The line at the top: the way back if there is one, where the user is, and the status.
     fn heading(&self, cx: &mut Context<Self>) -> Div {
-        let back = (self.levels.len() > 1).then(|| {
+        let back = (!self.at_home()).then(|| {
             div()
                 .id("back")
                 .debug_selector(|| "back".to_owned())
@@ -637,10 +832,29 @@ impl Browse {
 impl Render for Browse {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let depth = self.levels.len() - 1;
-        let shape = Shape::of(&self.level().items, depth == 0);
+        let shape = if self.at_home() {
+            WIDE
+        } else {
+            Shape::of(&self.level().items)
+        };
         self.columns = shape.columns(f32::from(window.viewport_size().width));
-        let rows = self.level().items.len().div_ceil(self.columns);
-        let scroll = self.level().scroll.clone();
+        let cards: AnyElement = if self.at_home() {
+            self.home(window, cx).into_any_element()
+        } else {
+            let rows = self.card_count().div_ceil(self.columns);
+            // A list of its own per level: rows differ in height between levels, and each
+            // level keeps its own place.
+            uniform_list(
+                ("grid", depth),
+                rows,
+                cx.processor(move |this, rows: Range<usize>, window, cx| {
+                    this.grid_rows(rows, shape, window, cx)
+                }),
+            )
+            .track_scroll(&self.level().scroll)
+            .flex_1()
+            .into_any_element()
+        };
         div()
             .size_full()
             .flex()
@@ -649,32 +863,16 @@ impl Render for Browse {
             .text_color(rgb(0xf9fafb))
             .track_focus(&self.focus)
             .key_context(CONTEXT)
-            .on_action(cx.listener(|this, _: &MoveLeft, _, cx| this.step(-1, cx)))
-            .on_action(cx.listener(|this, _: &MoveRight, _, cx| this.step(1, cx)))
-            .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
-                this.step(-(this.columns as isize), cx);
-            }))
-            .on_action(cx.listener(|this, _: &MoveDown, _, cx| {
-                this.step(this.columns as isize, cx);
-            }))
+            .on_action(cx.listener(|this, _: &MoveLeft, _, cx| this.sideways(-1, cx)))
+            .on_action(cx.listener(|this, _: &MoveRight, _, cx| this.sideways(1, cx)))
+            .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.updown(false, cx)))
+            .on_action(cx.listener(|this, _: &MoveDown, _, cx| this.updown(true, cx)))
             .on_action(cx.listener(|this, _: &Open, _, cx| {
                 this.open(this.level().selected, cx);
             }))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
             .child(self.heading(cx))
-            .child(
-                // A list of its own per level: rows differ in height between levels, and each
-                // level keeps its own place.
-                uniform_list(
-                    ("grid", depth),
-                    rows,
-                    cx.processor(move |this, rows: Range<usize>, window, cx| {
-                        this.rows(rows, shape, window, cx)
-                    }),
-                )
-                .track_scroll(&scroll)
-                .flex_1(),
-            )
+            .child(cards)
     }
 }
 
@@ -703,6 +901,14 @@ mod tests {
         }
     }
 
+    fn image(tag: &str) -> ItemImage {
+        ItemImage {
+            item: ItemId::from("owner"),
+            tag: tag.to_owned(),
+            blurhash: None,
+        }
+    }
+
     #[test]
     fn as_many_cards_as_fit_and_never_none() {
         // 960 wide: 24 at either edge leaves 912, which five posters of 150 and four gaps of
@@ -717,27 +923,62 @@ mod tests {
     }
 
     #[test]
-    fn episodes_and_libraries_get_wide_cards() {
-        let movies = [item(ItemKind::Movie, "a")];
-        let episodes = [item(ItemKind::Episode, "a")];
-        let libraries = [item(ItemKind::Folder, "Movies")];
-        assert_eq!(Shape::of(&movies, false), POSTER);
-        assert_eq!(Shape::of(&episodes, false), WIDE);
-        assert_eq!(Shape::of(&libraries, true), WIDE);
-        // A folder further down is a folder of posters until shown otherwise.
-        assert_eq!(Shape::of(&libraries, false), POSTER);
-        assert_eq!(Shape::of(&[], true), POSTER);
+    fn episodes_get_wide_cards() {
+        assert_eq!(Shape::of(&[item(ItemKind::Movie, "a")]), POSTER);
+        assert_eq!(Shape::of(&[item(ItemKind::Episode, "a")]), WIDE);
+        assert_eq!(Shape::of(&[item(ItemKind::Season, "a")]), POSTER);
+        assert_eq!(Shape::of(&[]), POSTER);
     }
 
     #[test]
-    fn an_episode_is_labelled_with_its_number() {
+    fn a_wide_card_takes_a_backdrop_and_an_episode_its_still() {
+        let mut movie = item(ItemKind::Movie, "a");
+        assert_eq!(picture_of(&movie, WIDE), None);
+        movie.primary_image = Some(image("poster"));
+        let tag_and_kind = |item: &MediaItem, shape| {
+            picture_of(item, shape).map(|(image, kind)| (image.tag.clone(), kind))
+        };
+        // No backdrop: the poster has to do.
+        assert_eq!(
+            tag_and_kind(&movie, WIDE),
+            Some(("poster".to_owned(), ImageKind::Primary))
+        );
+        movie.backdrop_image = Some(image("backdrop"));
+        assert_eq!(
+            tag_and_kind(&movie, WIDE),
+            Some(("backdrop".to_owned(), ImageKind::Backdrop))
+        );
+        assert_eq!(
+            tag_and_kind(&movie, POSTER),
+            Some(("poster".to_owned(), ImageKind::Primary))
+        );
+
+        let mut episode = item(ItemKind::Episode, "a");
+        episode.primary_image = Some(image("still"));
+        episode.backdrop_image = Some(image("of the series"));
+        assert_eq!(
+            tag_and_kind(&episode, WIDE),
+            Some(("still".to_owned(), ImageKind::Primary))
+        );
+    }
+
+    #[test]
+    fn an_episode_is_labelled_by_where_it_is_shown() {
         let mut episode = item(ItemKind::Episode, "The One");
-        assert_eq!(label(&episode), "The One");
+        assert_eq!(label(&episode, false), "The One");
         episode.index_number = Some(3);
-        assert_eq!(label(&episode), "3. The One");
+        assert_eq!(label(&episode, false), "3. The One");
+        // Away from its season it needs its series; without one it stays as it is.
+        assert_eq!(label(&episode, true), "3. The One");
+        episode.series_name = Some("Some Show".to_owned());
+        episode.parent_index_number = Some(2);
+        assert_eq!(label(&episode, true), "Some Show\nS2:E3 · The One");
+        assert_eq!(label(&episode, false), "3. The One");
+
         let mut season = item(ItemKind::Season, "Season 2");
         season.index_number = Some(2);
-        assert_eq!(label(&season), "Season 2");
+        assert_eq!(label(&season, false), "Season 2");
+        assert_eq!(label(&item(ItemKind::Movie, "A Film"), true), "A Film");
     }
 
     #[test]
@@ -752,6 +993,33 @@ mod tests {
         assert_eq!(progress(&movie), Some(1.));
         movie.runtime = None;
         assert_eq!(progress(&movie), None);
+    }
+
+    #[test]
+    fn rows_do_not_run_across_sections() {
+        // Two cards, then five, then one, three to a row.
+        let laid_out = rows(&[2, 5, 1], 3);
+        assert_eq!(laid_out, [0..2, 2..5, 5..7, 7..8]);
+        assert_eq!(rows(&[4], 2), [0..2, 2..4]);
+        // An empty section takes no row.
+        assert_eq!(rows(&[0, 3], 2), [0..2, 2..3]);
+        assert_eq!(rows(&[], 3), [0..0; 0]);
+    }
+
+    #[test]
+    fn up_and_down_keep_the_column_where_the_next_row_has_it() {
+        let laid_out = rows(&[2, 5, 1], 3);
+        // Down the middle column: 1, then 3, then 6; the last row has one card.
+        assert_eq!(vertical(&laid_out, 1, true), Some(3));
+        assert_eq!(vertical(&laid_out, 3, true), Some(6));
+        assert_eq!(vertical(&laid_out, 6, true), Some(7));
+        assert_eq!(vertical(&laid_out, 7, true), None);
+        // And back up: from the lone card to the first of the row above.
+        assert_eq!(vertical(&laid_out, 7, false), Some(5));
+        // From the third column to a row of two: its last.
+        assert_eq!(vertical(&laid_out, 4, false), Some(1));
+        assert_eq!(vertical(&laid_out, 0, false), None);
+        assert_eq!(vertical(&laid_out, 99, true), None);
     }
 
     #[test]

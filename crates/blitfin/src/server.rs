@@ -310,6 +310,24 @@ impl Connection {
         })
     }
 
+    /// What a home screen starts with: what the user left in the middle, and the episodes
+    /// that come next in the series they are watching.
+    pub(crate) fn home(
+        &self,
+    ) -> impl Future<Output = Result<(Vec<MediaItem>, Vec<MediaItem>), String>> + use<> {
+        /// As many as fit in a row or two.
+        const SHELF: usize = 12;
+        let client = self.client.clone();
+        self.network.run(async move {
+            let resume = client.resume_items(SHELF).await;
+            let next_up = client.next_up(SHELF).await;
+            Ok((
+                resume.map_err(|error| error.to_string())?,
+                next_up.map_err(|error| error.to_string())?,
+            ))
+        })
+    }
+
     /// The first movie or episode by name, of those matching `wanted` if given.
     pub(crate) async fn find(&self, wanted: Option<String>) -> Result<MediaItem, String> {
         let query = ItemQuery {
