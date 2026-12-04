@@ -258,9 +258,9 @@ impl Root {
             }
             Screen::Browsing => {
                 let summary = self.browse.as_ref().map(|(browse, _)| {
-                    let (items, posters, selected, problem) = browse.read(cx).summary();
+                    let (at, items, pictures, selected, problem) = browse.read(cx).summary();
                     println!(
-                        "check: screen=browse items={items} posters={posters} selected={selected:?} problem={problem:?}"
+                        "check: screen=browse at={at:?} items={items} pictures={pictures} selected={selected:?} problem={problem:?}"
                     );
                     items > 0 && problem.is_none()
                 });

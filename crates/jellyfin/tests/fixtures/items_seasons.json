@@ -1,0 +1,70 @@
+{
+ "Items": [
+  {
+   "Name": "Season 1",
+   "ServerId": "bd9c0d97a0454183a10837b4de223618",
+   "Id": "02c74401d35b08ced8967af744b40176",
+   "ChannelId": null,
+   "IndexNumber": 1,
+   "IsFolder": true,
+   "Type": "Season",
+   "UserData": {
+    "PlayedPercentage": 0,
+    "UnplayedItemCount": 2,
+    "PlaybackPositionTicks": 0,
+    "PlayCount": 0,
+    "IsFavorite": false,
+    "Played": false,
+    "Key": "c2de6b6f-baa9-6f2e-3a9b-dc6853ef287c001",
+    "ItemId": "02c74401d35b08ced8967af744b40176"
+   },
+   "SeriesName": "Spike Show",
+   "SeriesId": "c2de6b6fbaa96f2e3a9bdc6853ef287c",
+   "PrimaryImageAspectRatio": 0.6666666666666666,
+   "SeriesPrimaryImageTag": "5e1fb6c3160daa7da814eb03d2197517",
+   "ImageTags": {},
+   "BackdropImageTags": [],
+   "ImageBlurHashes": {
+    "Primary": {
+     "5e1fb6c3160daa7da814eb03d2197517": "d^Glt-?=%L]royoej[o3fQfQfQfQoyoej[o3fQfQfQfQ"
+    }
+   },
+   "LocationType": "FileSystem",
+   "MediaType": "Unknown"
+  },
+  {
+   "Name": "Season 2",
+   "ServerId": "bd9c0d97a0454183a10837b4de223618",
+   "Id": "30110e391c0071afa553cd67c03d9c7d",
+   "ChannelId": null,
+   "IndexNumber": 2,
+   "IsFolder": true,
+   "Type": "Season",
+   "UserData": {
+    "PlayedPercentage": 0,
+    "UnplayedItemCount": 2,
+    "PlaybackPositionTicks": 0,
+    "PlayCount": 0,
+    "IsFavorite": false,
+    "Played": false,
+    "Key": "c2de6b6f-baa9-6f2e-3a9b-dc6853ef287c002",
+    "ItemId": "30110e391c0071afa553cd67c03d9c7d"
+   },
+   "SeriesName": "Spike Show",
+   "SeriesId": "c2de6b6fbaa96f2e3a9bdc6853ef287c",
+   "PrimaryImageAspectRatio": 0.6666666666666666,
+   "SeriesPrimaryImageTag": "5e1fb6c3160daa7da814eb03d2197517",
+   "ImageTags": {},
+   "BackdropImageTags": [],
+   "ImageBlurHashes": {
+    "Primary": {
+     "5e1fb6c3160daa7da814eb03d2197517": "d^Glt-?=%L]royoej[o3fQfQfQfQoyoej[o3fQfQfQfQ"
+    }
+   },
+   "LocationType": "FileSystem",
+   "MediaType": "Unknown"
+  }
+ ],
+ "TotalRecordCount": 2,
+ "StartIndex": 0
+}

@@ -54,6 +54,17 @@ if not info["StartupWizardCompleted"]:
 
 auth = call("POST", "/Users/AuthenticateByName", {"Username": USER, "Pw": PW})
 token, user_id = auth["AccessToken"], auth["User"]["Id"]
+# The show of make-media.sh has a library of its own, added to servers set up before it existed.
+if not any(folder["Name"] == "Shows" for folder in call("GET", "/Library/VirtualFolders", token=token)):
+    call("POST", "/Library/VirtualFolders",
+         {"LibraryOptions": {
+             "Enabled": True,
+             "PathInfos": [{"Path": "/media/Shows"}],
+             "EnableInternetProviders": False,
+             "TypeOptions": [{"Type": kind, "MetadataFetchers": [], "ImageFetchers": []}
+                             for kind in ("Series", "Season", "Episode")],
+         }},
+         token=token, query={"name": "Shows", "collectionType": "tvshows", "refreshLibrary": "true"})
 # Picks up media added after the first run (POST /Library/Refresh in the spec).
 call("POST", "/Library/Refresh", token=token)
 
@@ -64,7 +75,10 @@ for _ in range(60):  # library scan is async
                       "fields": "MediaSources"})
     items = res["Items"]
     # The three clips of make-media.sh, each with the poster and the backdrop next to it.
-    if len(items) >= 3 and all(i["ImageTags"].get("Primary") and i["BackdropImageTags"] for i in items):
+    episodes = call("GET", "/Items", token=token,
+                    query={"userId": user_id, "recursive": "true", "includeItemTypes": "Episode"})["Items"]
+    if (len(items) >= 3 and all(i["ImageTags"].get("Primary") and i["BackdropImageTags"] for i in items)
+            and len(episodes) >= 4 and all(e["ImageTags"].get("Primary") for e in episodes)):
         break
     time.sleep(2)
 

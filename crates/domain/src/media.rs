@@ -1,6 +1,6 @@
 //! What the app knows about libraries and the things in them.
 
-use crate::ItemId;
+use crate::{ItemId, MediaKind};
 use std::time::Duration;
 
 /// What a library holds. Views are registered per kind; anything else falls back to a generic grid.
@@ -54,9 +54,12 @@ pub enum ImageKind {
     Backdrop,
 }
 
-/// One of an item's pictures, as the server describes it.
+/// A picture to show for an item, as the server describes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ItemImage {
+    /// The item the picture belongs to and is asked for by. Usually the item itself; a season
+    /// without a picture of its own shows its series'.
+    pub item: ItemId,
     /// Changes whenever the picture does, so a picture can be cached under it for good.
     pub tag: String,
     /// A short text that decodes to a blur of the picture, to show until it has loaded.
@@ -68,6 +71,11 @@ pub struct MediaItem {
     pub id: ItemId,
     pub name: String,
     pub kind: ItemKind,
+    /// Something with things in it, to be opened and looked into: a library, a series, a
+    /// season, a folder.
+    pub is_folder: bool,
+    /// What it plays as, if it can be played by itself.
+    pub playable: Option<MediaKind>,
     pub production_year: Option<i32>,
     pub runtime: Option<Duration>,
     pub overview: Option<String>,

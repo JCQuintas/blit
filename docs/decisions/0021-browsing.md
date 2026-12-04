@@ -77,8 +77,8 @@ picture formats apart; the blur as a BMP; the scripted steps.
 
 - On Linux only Wayland under sway, and only by scripted keys. Not X11, not GNOME or KDE, and
   full screen was pressed but cannot be told apart from a tiled window there.
-- No home screen, no libraries, no series and seasons (episodes are in one flat list with the
-  movies), no detail page, no search, sort or filter, no watched marks or progress on cards.
+- (Libraries, series and seasons came with ADR 0023.) No home screen, no libraries, no series
+  and seasons (episodes are in one flat list with the movies), no detail page, no search, sort or filter, no watched marks or progress on cards.
 - No sign-in screen: the server and user still come from the command line.
 - No GPUI test drives the grid: that needs a server to stand in for, which is not built.
   The grid was only driven through scripted runs, with keys; no click on a card was made.

@@ -133,14 +133,18 @@ async fn sign_in_keeps_the_session_and_later_calls_carry_its_token() {
         .await;
     let libraries = client.libraries().await.unwrap();
 
-    let view = &fixture("user_views")["Items"][0];
+    let views = fixture("user_views");
+    let library = |index: usize, name: &str, kind| Library {
+        id: ItemId(views["Items"][index]["Id"].as_str().unwrap().into()),
+        name: name.into(),
+        kind,
+    };
     assert_eq!(
         libraries,
-        [Library {
-            id: ItemId(view["Id"].as_str().unwrap().into()),
-            name: "Movies".into(),
-            kind: LibraryKind::Movies
-        }]
+        [
+            library(0, "Movies", LibraryKind::Movies),
+            library(1, "Shows", LibraryKind::Shows)
+        ]
     );
     assert_eq!(authorization_headers(&server).await, [ANONYMOUS, SIGNED_IN]);
 }
@@ -218,6 +222,7 @@ async fn items_sends_the_query_and_maps_the_answer() {
     assert_eq!(
         first.primary_image,
         Some(ItemImage {
+            item: first.id.clone(),
             blurhash: Some(text(&blurs["Primary"][&poster])),
             tag: poster,
         })
@@ -225,10 +230,75 @@ async fn items_sends_the_query_and_maps_the_answer() {
     assert_eq!(
         first.backdrop_image,
         Some(ItemImage {
+            item: first.id.clone(),
             blurhash: Some(text(&blurs["Backdrop"][&backdrop])),
             tag: backdrop,
         })
     );
+}
+
+/// Answers every listing with one recorded answer and returns what the client made of it.
+async fn listed(recording: &str) -> Vec<domain::MediaItem> {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/Items"))
+        .respond_with(recorded(recording))
+        .mount(&server)
+        .await;
+    let client = signed_in(&server).await;
+    client.items(&ItemQuery::default()).await.unwrap().items
+}
+
+#[tokio::test]
+async fn what_opens_and_what_plays_is_told_apart_all_the_way_down() {
+    // The top: libraries, and the folder the server keeps for playlists.
+    let top = listed("items_top").await;
+    let names: Vec<&str> = top.iter().map(|item| item.name.as_str()).collect();
+    // In the server's order, which keeps its own folder last whatever the names.
+    assert_eq!(names, ["Movies", "Shows", "Playlists"]);
+    assert!(
+        top.iter()
+            .all(|item| item.is_folder && item.playable.is_none())
+    );
+    assert_eq!(top[0].kind, ItemKind::Folder);
+    assert!(top[0].primary_image.is_some());
+
+    // Seasons open too. They have no picture of their own and show their series'.
+    let recorded = fixture("items_seasons");
+    let seasons = listed("items_seasons").await;
+    assert_eq!(seasons.len(), 2);
+    let season = &seasons[0];
+    assert_eq!((season.kind, season.is_folder), (ItemKind::Season, true));
+    assert_eq!(season.playable, None);
+    assert_eq!(season.index_number, Some(1));
+    assert_eq!(recorded["Items"][0]["ImageTags"], json!({}));
+    let series_tag = recorded["Items"][0]["SeriesPrimaryImageTag"]
+        .as_str()
+        .unwrap();
+    let picture = season.primary_image.as_ref().unwrap();
+    assert_eq!(picture.item.0, recorded["Items"][0]["SeriesId"]);
+    assert_ne!(picture.item, season.id);
+    assert_eq!(picture.tag, series_tag);
+    assert_eq!(
+        picture.blurhash.as_deref(),
+        recorded["Items"][0]["ImageBlurHashes"]["Primary"][series_tag].as_str()
+    );
+
+    // Episodes play, and have their own picture.
+    let episodes = listed("items_episodes").await;
+    assert_eq!(episodes.len(), 2);
+    let episode = &episodes[1];
+    assert_eq!(
+        (episode.kind, episode.is_folder),
+        (ItemKind::Episode, false)
+    );
+    assert_eq!(episode.playable, Some(MediaKind::Video));
+    assert_eq!(
+        (episode.parent_index_number, episode.index_number),
+        (Some(1), Some(2))
+    );
+    assert_eq!(episode.series_name.as_deref(), Some("Spike Show"));
+    assert_eq!(episode.primary_image.as_ref().unwrap().item, episode.id);
 }
 
 #[tokio::test]

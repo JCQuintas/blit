@@ -1,7 +1,9 @@
 //! Browsing: item queries and the mapping from wire models to `domain` models.
 
 use crate::{Error, Jellyfin, Result};
-use domain::{ItemId, ItemImage, ItemKind, Library, LibraryKind, MediaItem, Page, UserData};
+use domain::{
+    ItemId, ItemImage, ItemKind, Library, LibraryKind, MediaItem, MediaKind, Page, UserData,
+};
 use jellyfin_api::types;
 use std::{collections::HashMap, time::Duration};
 use uuid::Uuid;
@@ -160,23 +162,36 @@ pub(crate) fn media_item(dto: types::BaseItemDto) -> Option<MediaItem> {
     let user = dto.user_data;
     // A picture's blur hash is listed under the picture's tag, per kind of picture.
     let mut blurs = dto.image_blur_hashes;
-    let image = |tag: Option<String>, blurs: Option<&mut HashMap<String, Option<String>>>| {
-        tag.map(|tag| ItemImage {
-            blurhash: blurs.and_then(|blurs| blurs.remove(&tag)).flatten(),
-            tag,
-        })
-    };
-    let primary = dto
+    let id = item_id(dto.id?);
+    let image =
+        |of: ItemId, tag: Option<String>, blurs: Option<&mut HashMap<String, Option<String>>>| {
+            tag.map(|tag| ItemImage {
+                item: of,
+                blurhash: blurs.and_then(|blurs| blurs.remove(&tag)).flatten(),
+                tag,
+            })
+        };
+    // Its own picture, or its series' for what has none: seasons, mostly. The series' blur
+    // hash is listed with this item's, under the series' tag.
+    let own = dto
         .image_tags
         .and_then(|mut tags| tags.remove("Primary"))
-        .flatten();
+        .flatten()
+        .map(|tag| (id.clone(), tag));
+    let of_series = dto.series_id.map(item_id).zip(dto.series_primary_image_tag);
+    let (primary_of, primary) = own.or(of_series).unzip();
     let backdrop = dto
         .backdrop_image_tags
         .and_then(|tags| tags.into_iter().next());
     Some(MediaItem {
-        id: item_id(dto.id?),
         name: dto.name.unwrap_or_default(),
         kind: from_api_kind(dto.type_),
+        is_folder: dto.is_folder.unwrap_or(false),
+        playable: match dto.media_type {
+            Some(types::MediaType::Video) => Some(MediaKind::Video),
+            Some(types::MediaType::Audio) => Some(MediaKind::Audio),
+            _ => None,
+        },
         production_year: dto.production_year,
         runtime: dto.run_time_ticks.map(ticks),
         overview: dto.overview,
@@ -195,8 +210,17 @@ pub(crate) fn media_item(dto: types::BaseItemDto) -> Option<MediaItem> {
                 .map(ticks)
                 .unwrap_or_default(),
         },
-        primary_image: image(primary, blurs.as_mut().map(|blurs| &mut blurs.primary)),
-        backdrop_image: image(backdrop, blurs.as_mut().map(|blurs| &mut blurs.backdrop)),
+        primary_image: image(
+            primary_of.unwrap_or_else(|| id.clone()),
+            primary,
+            blurs.as_mut().map(|blurs| &mut blurs.primary),
+        ),
+        backdrop_image: image(
+            id.clone(),
+            backdrop,
+            blurs.as_mut().map(|blurs| &mut blurs.backdrop),
+        ),
+        id,
     })
 }
 

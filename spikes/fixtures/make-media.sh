@@ -48,4 +48,26 @@ artwork "$hdr" mandelbrot
 artwork "$sdr" testsrc2
 artwork "$long" smptehdbars
 
-ls -lh "$hdr" "$sdr" "$long" "$M"/*/poster.jpg "$M"/*/backdrop.jpg
+# A show of two seasons with two short episodes each, for everything that is about series:
+# small clips, a poster for the show, and a wide picture next to each episode.
+S="media/Shows/Spike Show (2026)"
+episode() { # <season> <episode> <lavfi source>
+  local dir file
+  dir="$S/Season 0$1"
+  file="$dir/Spike Show S0$1E0$2"
+  mkdir -p "$dir"
+  [ -f "$file.mkv" ] || ffmpeg -hide_banner -loglevel error -y \
+    -f lavfi -i "$3=size=426x240:rate=24:duration=20" \
+    -f lavfi -i "sine=frequency=$((300 + 100 * $2)):duration=20" \
+    -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p -g 48 -c:a aac -b:a 64k "$file.mkv"
+  [ -f "$file-thumb.jpg" ] || ffmpeg -hide_banner -loglevel error -y \
+    -f lavfi -i "$3=size=640x360" -frames:v 1 -update 1 -q:v 3 "$file-thumb.jpg"
+}
+episode 1 1 testsrc
+episode 1 2 smptebars
+episode 2 1 rgbtestsrc
+episode 2 2 yuvtestsrc
+[ -f "$S/poster.jpg" ] || ffmpeg -hide_banner -loglevel error -y \
+  -f lavfi -i "pal75bars=size=600x900" -frames:v 1 -update 1 -q:v 3 "$S/poster.jpg"
+
+ls -lh "$hdr" "$sdr" "$long" "$M"/*/poster.jpg "$M"/*/backdrop.jpg "$S"/*/*.mkv "$S/poster.jpg"

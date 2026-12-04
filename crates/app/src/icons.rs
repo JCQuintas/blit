@@ -1,10 +1,10 @@
-//! The few pictures the controls need, built into the program.
+//! The few small pictures the programs' own controls need, built into them.
 
 use gpui::{AssetSource, SharedString, Svg, svg};
 use std::borrow::Cow;
 
 #[derive(Clone, Copy)]
-pub(crate) enum Icon {
+pub enum Icon {
     Play,
     Pause,
     Volume,
@@ -12,6 +12,8 @@ pub(crate) enum Icon {
     Fullscreen,
     Windowed,
     Back,
+    /// Seen, done.
+    Check,
 }
 
 const FILES: &[(&str, &str)] = &[
@@ -22,11 +24,12 @@ const FILES: &[(&str, &str)] = &[
     ("fullscreen.svg", include_str!("../icons/fullscreen.svg")),
     ("windowed.svg", include_str!("../icons/windowed.svg")),
     ("back.svg", include_str!("../icons/back.svg")),
+    ("check.svg", include_str!("../icons/check.svg")),
 ];
 
 impl Icon {
     /// The icon as an element. It takes the text colour; the caller gives it a size.
-    pub(crate) fn element(self) -> Svg {
+    pub fn element(self) -> Svg {
         svg().path(match self {
             Self::Play => "play.svg",
             Self::Pause => "pause.svg",
@@ -35,6 +38,7 @@ impl Icon {
             Self::Fullscreen => "fullscreen.svg",
             Self::Windowed => "windowed.svg",
             Self::Back => "back.svg",
+            Self::Check => "check.svg",
         })
     }
 }
