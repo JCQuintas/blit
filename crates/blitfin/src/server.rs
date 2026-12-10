@@ -129,6 +129,14 @@ async fn device_id(values: &dyn KvStore) -> Result<String, String> {
     Ok(id)
 }
 
+/// The key the quality last chosen is kept under: a limit in bits per second, 0 for none.
+const QUALITY: &str = "max-bitrate";
+
+/// The limit an earlier run kept. Nothing kept, or nothing that is a limit, is no limit.
+fn kept_limit(kept: Option<String>) -> u32 {
+    kept.and_then(|text| text.trim().parse().ok()).unwrap_or(0)
+}
+
 fn identity(device_id: String) -> ClientIdentity {
     ClientIdentity {
         client: "Blitfin".to_owned(),
@@ -305,6 +313,8 @@ pub(crate) struct Connection {
     /// The user's limit on quality in bits per second, zero for none. One for every handle:
     /// what is picked while one thing plays holds for the next.
     max_bitrate: Arc<AtomicU32>,
+    /// Where a limit that was picked is kept for the next run.
+    settings: Arc<FileValues>,
 }
 
 /// The limits on quality a user can pick among, in bits per second, best first. `None` is
@@ -364,6 +374,14 @@ impl Connection {
         let config = paths::config_dir()?;
         let values = FileValues::new(&config);
         let device_id = device_id(&values).await?;
+        // What the command line says holds for this run; otherwise what was last picked.
+        let max_bitrate = match args.max_bitrate {
+            Some(limit) => limit,
+            None => kept_limit(values.get(QUALITY).await.unwrap_or_else(|problem| {
+                log::warn!("the quality chosen last time could not be read: {problem}");
+                None
+            })),
+        };
         let store = Store::new(Box::new(values), secrets(&config)?);
         if who.is_none() {
             *who = last_time(&store).await?;
@@ -385,7 +403,8 @@ impl Connection {
             server_id,
             entry,
             device_id,
-            max_bitrate: Arc::new(AtomicU32::new(args.max_bitrate.unwrap_or(0))),
+            max_bitrate: Arc::new(AtomicU32::new(max_bitrate)),
+            settings: Arc::new(FileValues::new(&config)),
         }))
     }
 
@@ -763,11 +782,25 @@ impl Source for Playing {
     }
 
     fn set_quality(&mut self, index: usize) {
-        if let Some(limit) = qualities(self.connection.max_bitrate()).get(index) {
-            self.connection
-                .max_bitrate
-                .store(limit.unwrap_or(0), Ordering::Relaxed);
-        }
+        let offered = qualities(self.connection.max_bitrate());
+        let Some(limit) = offered.get(index) else {
+            return;
+        };
+        let bits = limit.unwrap_or(0);
+        self.connection.max_bitrate.store(bits, Ordering::Relaxed);
+        // Kept for the next run. Nobody waits for that but the end of the program
+        // ([`Connection::finish`]).
+        let settings = self.connection.settings.clone();
+        self.connection.network.send(async move {
+            let kept =
+                tokio::task::spawn_blocking(move || settings.set_now(QUALITY, &bits.to_string()))
+                    .await
+                    .map_err(|problem| problem.to_string())
+                    .and_then(|kept| kept.map_err(|problem| problem.to_string()));
+            if let Err(problem) = kept {
+                log::warn!("the quality chosen was not kept: {problem}");
+            }
+        });
     }
 
     fn summary(&self) -> String {
@@ -784,6 +817,14 @@ impl Source for Playing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_limit_kept_is_read_back_and_anything_else_is_none() {
+        assert_eq!(kept_limit(Some("8000000\n".to_owned())), 8_000_000);
+        assert_eq!(kept_limit(Some("0".to_owned())), 0);
+        assert_eq!(kept_limit(Some("fast".to_owned())), 0);
+        assert_eq!(kept_limit(None), 0);
+    }
 
     #[test]
     fn the_qualities_on_offer_include_a_limit_of_ones_own() {

@@ -165,6 +165,12 @@ impl FileValues {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         Self { dir: dir.into() }
     }
+
+    /// [`KvStore::set`] done on the calling thread, for where a future that stays on its
+    /// thread is of no use. Blocks.
+    pub fn set_now(&self, key: &str, value: &str) -> Result<()> {
+        write(&self.dir, &file_name(key)?, value.as_bytes(), true, false)
+    }
 }
 
 impl KvStore for FileValues {

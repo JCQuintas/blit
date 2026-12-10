@@ -59,7 +59,8 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   lists. Subtitles show.
 - [ ] In Blitfin, click the quality button while something plays and pick a low limit: the
   picture comes back within a few seconds where it was, the line at the top says "converted
-  by the server", and the next thing played comes in the same quality. Pick "Original" again.
+  by the server", and the next thing played comes in the same quality. Quit and start
+  again: still that quality. Pick "Original" again.
 - [ ] In Blitfin, play something with subtitle files beside it ("Spike Long" on the test
   server): the one the server picks is on from the start, the list names them all, and
   picking another changes the line at once.

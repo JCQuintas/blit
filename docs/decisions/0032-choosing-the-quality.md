@@ -32,6 +32,12 @@ now the limit could only be given when starting Blitfin (`--max-bitrate`, ADR 00
   ends. Whether the server then converts is the server's decision; the line at the top says
   what it did ("as it is", "converted by the server").
 
+- **Blitfin keeps the choice for the next run** (added 2026-12-10): a limit that is picked
+  goes to the settings (`max-bitrate`, in bits per second, 0 for none), written off the UI
+  thread and waited for when the program ends. The next run starts with it. A limit on the
+  command line holds for its run and is not written down; a pick during that run is. It is
+  one choice for the installation, whoever signs in and to whichever server.
+
 ## Verified
 
 - Tests: in GPUI's test window with the fake player and a source of three qualities, the list
@@ -53,9 +59,15 @@ now the limit could only be given when starting Blitfin (`--max-bitrate`, ADR 00
   So playback went on from where it was each time, about a second and a half later when the
   server had to start converting.
 
+- Kept between runs (2026-12-10), on the same clip, macOS: after `q q` the settings say
+  8000000 and a run with nothing pressed plays at "8 Mbps"; with `--max-bitrate 1000000` a
+  run plays at "1 Mbps" (converted) and the settings still say 8000000, as does the run
+  after it; four more `q` put "Original" back, 0 in the settings, and the next run is
+  "Original". Tested: what is read back from the settings, with nonsense being no limit.
+
 ## Not done, not verified
 
-- **Not kept between runs.** `--max-bitrate` is what a run starts with.
+- The choice kept is one for everything: not per server, not per kind of connection.
 - **One ladder for everything**: rows above the item's own bitrate change nothing, and the
   list does not say what the item's own is, nor a resolution.
 - No "automatic" that follows the connection's speed.
