@@ -569,6 +569,7 @@ fn a_subtitle_file_of_its_own_becomes_a_track_without_being_switched_to() {
     let meta = SubMeta {
         title: Some("Extra".into()),
         language: Some("por".into()),
+        selected: false,
     };
     rig.player
         .add_external_subtitle(clip("extra.srt").url, meta);
@@ -587,6 +588,44 @@ fn a_subtitle_file_of_its_own_becomes_a_track_without_being_switched_to() {
         chosen(&before),
         "adding a track does not change the choice"
     );
+
+    // Unless it is added to be on. Several asked for at once come in the order asked.
+    for (title, selected) in [("On", true), ("Third", false), ("Fourth", false)] {
+        let meta = SubMeta {
+            title: Some(title.into()),
+            selected,
+            ..SubMeta::default()
+        };
+        rig.player
+            .add_external_subtitle(clip("extra.srt").url, meta);
+    }
+    let tracks = rig.tracks_when("three more subtitle tracks", |tracks| {
+        tracks_of(tracks, TrackKind::Subtitle).len() == 5
+    });
+    let added: Vec<_> = tracks_of(&tracks, TrackKind::Subtitle)[1..]
+        .iter()
+        .map(|track| (track.title.as_deref().unwrap_or_default(), track.selected))
+        .collect();
+    assert_eq!(
+        added,
+        [
+            ("Extra", false),
+            ("On", true),
+            ("Third", false),
+            ("Fourth", false)
+        ]
+    );
+
+    // One that is not there is said so, later, and nothing else changes.
+    rig.player
+        .add_external_subtitle(clip("no-such.srt").url, SubMeta::default());
+    let problem = rig.wait("a complaint about the missing file", |event| match event {
+        PlayerEvent::Error(error) => Some(error.to_string()),
+        _ => None,
+    });
+    assert!(problem.contains("subtitle file"), "{problem}");
+    let after = rig.during(Duration::from_millis(300));
+    assert!(!after.iter().any(is_end), "{after:?}");
 }
 
 #[test]

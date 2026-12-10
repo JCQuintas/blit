@@ -6,11 +6,11 @@
 
 use domain::{
     ImageKind, ItemId, ItemImage, ItemKind, Library, LibraryKind, MediaKind, PersonKind,
-    PlayerCapabilities, UserData, VideoCapabilities, VideoFormat,
+    PlayerCapabilities, SubtitleDelivery, SubtitleFormat, UserData, VideoCapabilities, VideoFormat,
 };
 use jellyfin::{
     ClientIdentity, Error, ItemQuery, Jellyfin, NowPlaying, Only, PlayMethod, ServerClock,
-    ServerTime, Session, SortBy,
+    ServerTime, Session, SortBy, SubtitleFile,
 };
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -744,6 +744,62 @@ fn plays_any_video() -> PlayerCapabilities {
         },
         ..PlayerCapabilities::default()
     }
+}
+
+#[tokio::test]
+async fn subtitles_that_are_files_of_their_own_come_with_where_to_get_them() {
+    let recorded = fixture("playback_info_subtitles");
+    let id = recorded["MediaSources"][0]["Id"].as_str().unwrap();
+    let server = MockServer::start().await;
+    let client = signed_in(&server).await;
+    Mock::given(method("POST"))
+        .and(path(format!("/Items/{}/PlaybackInfo", hyphenated(id))))
+        // The server offers as files what the player said it takes as files.
+        .and(body_partial_json(json!({
+            "DeviceProfile": { "SubtitleProfiles": [{ "Format": "srt", "Method": "External" }] },
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(recorded.clone()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let takes_files = PlayerCapabilities {
+        subtitles: vec![(SubtitleFormat::Srt, SubtitleDelivery::External)],
+        ..plays_any_video()
+    };
+
+    let source = client
+        .playback_source(&ItemId(id.to_owned()), MediaKind::Video, &takes_files, None)
+        .await
+        .unwrap();
+
+    let at = |index: u8| {
+        format!(
+            "{}/Videos/{}/{id}/Subtitles/{index}/0/Stream.srt",
+            server.uri(),
+            hyphenated(id)
+        )
+    };
+    let file = |index: u8, language: &str, title: &str, on: bool| SubtitleFile {
+        url: at(index),
+        language: Some(language.to_owned()),
+        title: Some(title.to_owned()),
+        on,
+    };
+    // Not the video and audio beside them, and without the token the server wrote into each
+    // address. The first is the one the server picked for this user.
+    assert!(
+        recorded
+            .to_string()
+            .contains("Stream.srt?ApiKey=test-token")
+    );
+    assert_eq!(recorded["MediaSources"][0]["DefaultSubtitleStreamIndex"], 0);
+    assert_eq!(
+        source.subtitles,
+        [
+            file(0, "eng", "English - SUBRIP - External", true),
+            file(1, "por", "Portuguese - SUBRIP - External", false)
+        ]
+    );
 }
 
 /// The clip the playback fixtures were recorded for.

@@ -30,6 +30,10 @@ pub struct LoadRequest {
     pub headers: Vec<(String, String)>,
     pub audio_track: Option<TrackId>,
     pub subtitle_track: Option<TrackId>,
+    /// Subtitles that are files of their own. The playback session takes them out and adds
+    /// them once the file is open ([`Player::add_external_subtitle`]); a player never sees
+    /// them here.
+    pub external_subtitles: Vec<(Url, SubMeta)>,
 }
 
 impl LoadRequest {
@@ -41,6 +45,7 @@ impl LoadRequest {
             headers: Vec::new(),
             audio_track: None,
             subtitle_track: None,
+            external_subtitles: Vec::new(),
         }
     }
 }
@@ -73,6 +78,8 @@ pub struct Track {
 pub struct SubMeta {
     pub title: Option<String>,
     pub language: Option<String>,
+    /// Switched to as soon as it is added.
+    pub selected: bool,
 }
 
 /// What the window gives a player so it can show video: one variant per platform kind, as

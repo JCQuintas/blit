@@ -11,7 +11,7 @@ use domain::{MediaKind, QueueId, QueueItem};
 use player::{
     AuthorityCtx, CommandSource, Disposition, EndReason, Instant, LoadRequest, LocalAuthority,
     PlaybackAuthority, PlaybackCommand, PlaybackSession, PlayerError, PlayerEvent, RepeatMode,
-    SessionEvent, SourcePurpose, Status,
+    SessionEvent, SourcePurpose, Status, SubMeta,
     fake::{Call, FakeHandle, FakePlayer, fake_url, settle},
 };
 use std::{
@@ -469,6 +469,49 @@ fn an_item_handed_over_ahead_of_time_is_taken_back_when_it_stops_being_next() {
     assert_eq!(f.session.state().status, Status::Idle);
     assert_eq!(f.player.loaded(), None);
     assert!(f.calls_since(mark).is_empty());
+}
+
+#[test]
+fn subtitle_files_are_added_to_an_item_once_the_player_has_it_open() {
+    let (mut f, items) = Fixture::new(2, Box::new(LocalAuthority));
+    let with_subtitles = |f: &Fixture, index: usize| {
+        let mut request = LoadRequest::new(f.urls[index].clone(), MediaKind::Audio);
+        let file = Url::parse(&format!("fake://subtitles/{index}.srt")).unwrap();
+        request.external_subtitles = vec![(file.clone(), SubMeta::default())];
+        (request, Call::AddExternalSubtitle(file))
+    };
+    let added = |f: &Fixture, call: &Call| f.player.calls().iter().filter(|c| *c == call).count();
+    // By hand, to answer each request for a source with subtitles of the item's own.
+    f.session.dispatch(
+        PlaybackCommand::SetQueue { items, start: 0 },
+        CommandSource::LocalUi,
+        f.now,
+    );
+    f.session.take_events();
+    let (first, first_added) = with_subtitles(&f, 0);
+    f.session.provide_source(f.ids[0], first);
+    // The player is given the file without them, and they wait until it has it open.
+    assert_eq!(
+        f.player.calls(),
+        [Call::Load(LoadRequest::new(
+            f.urls[0].clone(),
+            MediaKind::Audio
+        ))]
+    );
+    for event in f.player.take_events() {
+        f.session.handle_player_event(event, f.now);
+    }
+    assert_eq!(added(&f, &first_added), 1);
+
+    // The next item is handed over ahead of time; its subtitles are not, yet.
+    f.session.take_events();
+    let (second, second_added) = with_subtitles(&f, 1);
+    f.session.provide_source(f.ids[1], second);
+    assert!(f.player.calls().contains(&f.append_of(1)));
+    assert_eq!(added(&f, &second_added), 0);
+    f.finish_current();
+    assert_eq!(f.current(), Some(f.ids[1]));
+    assert_eq!((added(&f, &first_added), added(&f, &second_added)), (1, 1));
 }
 
 #[test]

@@ -52,6 +52,7 @@ const FORMAT_DOUBLE: c_int = 5;
 
 const EVENT_SHUTDOWN: c_int = 1;
 const EVENT_LOG_MESSAGE: c_int = 2;
+const EVENT_COMMAND_REPLY: c_int = 5;
 /// `MPV_LOG_LEVEL_ERROR`; "fatal" is below it.
 const LOG_LEVEL_ERROR: c_int = 20;
 /// `MPV_LOG_LEVEL_WARN`; "info" and the noisier levels are above it.
@@ -93,6 +94,11 @@ unsafe extern "C" {
     ) -> c_int;
     fn mpv_free(data: *mut c_void);
     fn mpv_command(ctx: *mut mpv_handle, args: *mut *const c_char) -> c_int;
+    fn mpv_command_async(
+        ctx: *mut mpv_handle,
+        reply_userdata: u64,
+        args: *mut *const c_char,
+    ) -> c_int;
     fn mpv_observe_property(
         ctx: *mut mpv_handle,
         userdata: u64,
@@ -159,6 +165,8 @@ pub(crate) enum Event {
         id: u64,
         value: Value,
     },
+    /// What was sent with [`Core::command_async`] is over; if it failed, mpv's words for why.
+    CommandDone(Result<(), String>),
     Other,
 }
 
@@ -224,6 +232,17 @@ impl Core {
     }
 
     pub(crate) fn command(&self, args: &[&str]) -> Result<(), String> {
+        self.send(args, true)
+    }
+
+    /// A command that is not waited for: for the ones that fetch something, which would hold
+    /// the caller up for as long as that takes. `Ok` only says that mpv took it; how it went
+    /// arrives as [`Event::CommandDone`]. mpv runs several of these side by side.
+    pub(crate) fn command_async(&self, args: &[&str]) -> Result<(), String> {
+        self.send(args, false)
+    }
+
+    fn send(&self, args: &[&str], wait: bool) -> Result<(), String> {
         let owned = args
             .iter()
             .map(|arg| c_string(arg))
@@ -231,9 +250,14 @@ impl Core {
         let mut pointers: Vec<*const c_char> = owned.iter().map(|arg| arg.as_ptr()).collect();
         pointers.push(std::ptr::null());
         // SAFETY: valid handle; a null-terminated array of NUL-terminated strings, all alive
-        // until the call returns. mpv does not keep or write through the pointers.
+        // until the call returns. mpv does not keep or write through the pointers: it copies
+        // what it needs before either call returns.
         check(args.first().copied().unwrap_or("command"), unsafe {
-            mpv_command(self.0.as_ptr(), pointers.as_mut_ptr())
+            if wait {
+                mpv_command(self.0.as_ptr(), pointers.as_mut_ptr())
+            } else {
+                mpv_command_async(self.0.as_ptr(), 0, pointers.as_mut_ptr())
+            }
         })
     }
 
@@ -302,6 +326,10 @@ impl Core {
             EVENT_SHUTDOWN => Event::Shutdown,
             EVENT_FILE_LOADED => Event::FileLoaded,
             EVENT_SEEK => Event::Seek,
+            EVENT_COMMAND_REPLY if event.error < 0 => {
+                Event::CommandDone(Err(describe(event.error)))
+            }
+            EVENT_COMMAND_REPLY => Event::CommandDone(Ok(())),
             EVENT_PLAYBACK_RESTART => Event::PlaybackRestart,
             EVENT_VIDEO_RECONFIG => Event::VideoReconfig,
             EVENT_END_FILE => {

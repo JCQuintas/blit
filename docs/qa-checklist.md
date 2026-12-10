@@ -57,6 +57,9 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   built.)
 - [ ] Click the audio and subtitle buttons on a file with several tracks and pick from the
   lists. Subtitles show.
+- [ ] In Blitfin, play something with subtitle files beside it ("Spike Long" on the test
+  server): the one the server picks is on from the start, the list names them all, and
+  picking another changes the line at once.
 - [ ] Play an episode to its end: the next one starts. Is there a gap or a flash between them?
 - [ ] Close the window while something plays, and quit from the system's menu: Jellyfin's web
   client shows where playback stopped.

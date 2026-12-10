@@ -112,5 +112,17 @@ about "$S/tvshow.nfo" tvshow 7.9 2026-04-01 \
   "Two seasons of two episodes, twenty seconds each: a show in every way that matters to a client." \
   "$(person "Ada Example" "Herself")"
 
+# Subtitles as files of their own next to the long clip, in two languages, which the server
+# offers to a client apart from the video. A line every ten seconds that says when it is, so
+# a picture taken at any moment shows whether they are in step.
+subtitles() { # <file> <word for "second">
+  [ -f "$1" ] || for n in $(seq 0 35); do
+    printf '%d\n00:%02d:%02d,000 --> 00:%02d:%02d,000\n%s %d\n\n' \
+      $((n + 1)) $((n / 6)) $((n % 6 * 10)) $((n / 6)) $((n % 6 * 10 + 8)) "$2" $((n * 10))
+  done > "$1"
+}
+subtitles "${long%.mp4}.en.srt" "Second"
+subtitles "${long%.mp4}.pt.srt" "Segundo"
+
 ls -lh "$hdr" "$sdr" "$long" "$M"/*/poster.jpg "$M"/*/backdrop.jpg "$M"/*/movie.nfo \
-  "$S"/*/*.mkv "$S/poster.jpg" "$S/tvshow.nfo"
+  "$M"/*/*.srt "$S"/*/*.mkv "$S/poster.jpg" "$S/tvshow.nfo"

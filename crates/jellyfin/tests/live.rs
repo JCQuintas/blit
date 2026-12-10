@@ -14,7 +14,7 @@
 
 use domain::{
     AudioCodec, Container, ImageKind, ItemKind, LibraryKind, MediaKind, PlayerCapabilities,
-    VideoCapabilities, VideoCodec, VideoFormat,
+    SubtitleDelivery, SubtitleFormat, VideoCapabilities, VideoCodec, VideoFormat,
 };
 use jellyfin::{
     ClientIdentity, Error, Incoming, ItemQuery, Jellyfin, NowPlaying, Only, PlayMethod, PlayOrder,
@@ -383,17 +383,44 @@ async fn where_playback_stopped_comes_back_as_the_place_to_resume() {
         ..ItemQuery::default()
     };
     let item = client.items(&long()).await.unwrap().items[0].id.clone();
-    let plays_anything = PlayerCapabilities {
+    // This one has subtitles in files of their own, and the server picks the first to be on
+    // (the user's subtitle mode is the server's "Default"). A player that takes no such files
+    // would need them drawn into the picture, which is a conversion, and none is offered here.
+    let plays_nothing_but_video = PlayerCapabilities {
         video: VideoCapabilities {
             direct: vec![VideoFormat::default()],
             converted: None,
         },
         ..PlayerCapabilities::default()
     };
+    let refused = client
+        .playback_source(&item, MediaKind::Video, &plays_nothing_but_video, None)
+        .await;
+    assert!(
+        matches!(refused, Err(Error::NoCompatibleStream)),
+        "{refused:?}"
+    );
+    let plays_anything = PlayerCapabilities {
+        subtitles: vec![(SubtitleFormat::Srt, SubtitleDelivery::External)],
+        ..plays_nothing_but_video
+    };
     let source = client
         .playback_source(&item, MediaKind::Video, &plays_anything, None)
         .await
         .unwrap();
+    assert_eq!(source.method, PlayMethod::DirectPlay);
+    let said: Vec<_> = source
+        .subtitles
+        .iter()
+        .map(|file| (file.language.as_deref(), file.on))
+        .collect();
+    assert_eq!(said, [(Some("eng"), true), (Some("por"), false)]);
+    // The file is handed out to whoever asks, as the spec says: nothing but the address.
+    for (file, word) in source.subtitles.iter().zip(["Second", "Segundo"]) {
+        assert!(!file.url.contains('?'), "nothing in the query");
+        let text = reqwest::get(&file.url).await.unwrap().text().await.unwrap();
+        assert!(text.contains(&format!("{word} 10")), "{text:.80}");
+    }
     let at = |seconds: u64| NowPlaying {
         item: item.clone(),
         media_source_id: source.media_source_id.clone(),

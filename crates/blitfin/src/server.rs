@@ -13,7 +13,7 @@ use jellyfin::{
 };
 use platform::storage::{FileSecrets, FileValues, KeychainSecrets, KvStore, SecretStore};
 use player::{
-    LoadRequest,
+    LoadRequest, SubMeta,
     reporting::{Report, ReportKind},
 };
 use std::{
@@ -557,6 +557,25 @@ async fn negotiate(
     let mut request = LoadRequest::new(url, MediaKind::Video);
     request.headers = source.headers;
     request.start = start;
+    request.external_subtitles = source
+        .subtitles
+        .into_iter()
+        .filter_map(|file| {
+            // Playback does without a subtitle file whose address makes no sense. The address
+            // itself is not for the log.
+            let url = file
+                .url
+                .parse()
+                .inspect_err(|error| log::warn!("a subtitle file's address: {error}"))
+                .ok()?;
+            let meta = SubMeta {
+                title: file.title,
+                language: file.language,
+                selected: file.on,
+            };
+            Some((url, meta))
+        })
+        .collect();
     let playing = NowPlaying {
         item,
         media_source_id: source.media_source_id,

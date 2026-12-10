@@ -121,3 +121,15 @@ for name, direct_play in profiles.items():
             "TranscodingProfiles": converted,
         },
     }))
+
+# The long clip has subtitles in files of their own. A player that says it takes such files is
+# told where each is.
+long_clip = next(item for item in movies["Items"] if "Long" in item["Name"])
+save("playback_info_subtitles", call("POST", f"/Items/{long_clip['Id']}/PlaybackInfo", {
+    "UserId": user_id,
+    "DeviceProfile": {
+        "DirectPlayProfiles": [{"Type": "Video"}],
+        "TranscodingProfiles": converted,
+        "SubtitleProfiles": [{"Format": "srt", "Method": "External"}],
+    },
+}))

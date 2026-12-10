@@ -10,11 +10,14 @@
 
 use crate::{
     authority::{AuthorityCtx, CommandSource, Disposition, PlaybackAuthority, PlaybackCommand},
-    player::{EndReason, LoadRequest, Player, PlayerError, PlayerEvent, SeekTarget, Track},
+    player::{
+        EndReason, LoadRequest, Player, PlayerError, PlayerEvent, SeekTarget, SubMeta, Track,
+    },
     queue::{Advance, Queue},
 };
 use domain::{ItemId, QueueId};
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
+use url::Url;
 use web_time::Instant;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -105,6 +108,9 @@ pub struct PlaybackSession {
     prefetching: Option<QueueId>,
     /// The upcoming item the player already holds (see [`Player::append`]).
     appended: Option<QueueId>,
+    /// Subtitle files of the current and the upcoming item, until the player has the item
+    /// open: only then can they be added.
+    subtitle_files: HashMap<QueueId, Vec<(Url, SubMeta)>>,
 }
 
 impl PlaybackSession {
@@ -119,6 +125,7 @@ impl PlaybackSession {
             awaiting_source: None,
             prefetching: None,
             appended: None,
+            subtitle_files: HashMap::new(),
         }
     }
 
@@ -166,6 +173,13 @@ impl PlaybackSession {
                 self.state.status = Status::Loaded;
                 self.state.duration = duration;
                 self.state.tracks = tracks;
+                let files = self
+                    .state
+                    .current
+                    .and_then(|id| self.subtitle_files.remove(&id));
+                for (url, meta) in files.into_iter().flatten() {
+                    self.player.add_external_subtitle(url, meta);
+                }
                 self.changed();
                 self.refresh_prefetch();
             }
@@ -205,7 +219,11 @@ impl PlaybackSession {
 
     /// Answers a [`SessionEvent::SourceNeeded`]. Answers for items that are no longer wanted are
     /// ignored.
-    pub fn provide_source(&mut self, queue_id: QueueId, request: LoadRequest) {
+    pub fn provide_source(&mut self, queue_id: QueueId, mut request: LoadRequest) {
+        let subtitles = std::mem::take(&mut request.external_subtitles);
+        if self.awaiting_source == Some(queue_id) || self.prefetching == Some(queue_id) {
+            self.subtitle_files.insert(queue_id, subtitles);
+        }
         if self.awaiting_source == Some(queue_id) {
             self.awaiting_source = None;
             let start = request.start;
@@ -386,6 +404,8 @@ impl PlaybackSession {
         self.awaiting_source = None;
         self.prefetching = None;
         self.appended = None;
+        // What was handed over ahead of time for this item stays.
+        self.subtitle_files.retain(|id, _| *id == queue_id);
         self.state.status = Status::Loading;
         self.state.current = Some(queue_id);
         self.state.buffering = false;
@@ -400,6 +420,7 @@ impl PlaybackSession {
         self.awaiting_source = None;
         self.prefetching = None;
         self.appended = None;
+        self.subtitle_files.clear();
         self.state.status = Status::Idle;
         self.state.buffering = false;
         self.changed();

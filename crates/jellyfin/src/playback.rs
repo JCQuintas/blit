@@ -30,6 +30,33 @@ pub struct PlaybackSource {
     pub media_source_id: String,
     /// Names this playback to the server. Needed for progress reports.
     pub play_session_id: Option<String>,
+    /// Subtitles that are not in what `url` gives: the player fetches each by itself.
+    pub subtitles: Vec<SubtitleFile>,
+}
+
+/// Subtitles the server hands out as a file of their own, apart from the video.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SubtitleFile {
+    pub url: String,
+    pub language: Option<String>,
+    /// The title the subtitles came with, or else what the server calls them: its words for
+    /// the language and the format.
+    pub title: Option<String>,
+    /// The server would have these on from the start: its choice for this user, from what
+    /// the user set about subtitles.
+    pub on: bool,
+}
+
+/// An address that is somebody else's may carry anything in its query.
+impl fmt::Debug for SubtitleFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SubtitleFile")
+            .field("url", &self.url.split('?').next().unwrap_or_default())
+            .field("language", &self.language)
+            .field("title", &self.title)
+            .field("on", &self.on)
+            .finish()
+    }
 }
 
 /// The URL of a converted stream carries the access token, and so do the headers.
@@ -44,6 +71,39 @@ impl fmt::Debug for PlaybackSource {
             .field("play_session_id", &self.play_session_id)
             .finish_non_exhaustive()
     }
+}
+
+/// The subtitles among `streams` that the server hands out as files of their own. Which
+/// those are follows from what the player said it takes (the profile's subtitle formats).
+fn subtitle_files(
+    base: &str,
+    streams: Vec<types::MediaStream>,
+    on: Option<i32>,
+) -> Vec<SubtitleFile> {
+    streams
+        .into_iter()
+        .filter(|stream| {
+            stream.type_ == Some(types::MediaStreamType::Subtitle)
+                && stream.delivery_method == Some(types::SubtitleDeliveryMethod::External)
+        })
+        .filter_map(|stream| {
+            let url = stream.delivery_url?;
+            let url = if stream.is_external_url == Some(true) {
+                url
+            } else {
+                // Relative to the server, which puts the token in the query. GET
+                // /Videos/{..}/{..}/Subtitles/{..}/{..}/Stream.{format} lists no security
+                // requirement in the spec and is answered without one, so the token is left out.
+                format!("{base}{}", url.split('?').next().unwrap_or_default())
+            };
+            Some(SubtitleFile {
+                url,
+                language: stream.language,
+                title: stream.title.or(stream.display_title),
+                on: on.is_some() && stream.index == on,
+            })
+        })
+        .collect()
 }
 
 impl Jellyfin {
@@ -92,6 +152,11 @@ impl Jellyfin {
         let media_source_id = source
             .id
             .ok_or_else(|| Error::invalid("media source without an id"))?;
+        let subtitles = subtitle_files(
+            self.base_url(),
+            source.media_streams.unwrap_or_default(),
+            source.default_subtitle_stream_index,
+        );
 
         // `SupportsDirectStream` says nothing more: the server computes it from the same
         // expression (Jellyfin.Api/Helpers/MediaInfoHelper.cs at v12.4, where direct stream is
@@ -136,6 +201,7 @@ impl Jellyfin {
             hls,
             media_source_id,
             play_session_id: answer.play_session_id,
+            subtitles,
         })
     }
 }

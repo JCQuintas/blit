@@ -25,6 +25,7 @@ use player::{
     SeekTarget, SubMeta, Track, TrackId, TrackKind, VideoParams, VideoSurface,
 };
 use std::{
+    collections::VecDeque,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
@@ -57,7 +58,43 @@ struct Shared {
     snapshot: Mutex<PlayerSnapshot>,
     /// Events raised by calls on the player, for the event thread to deliver.
     pending: Mutex<Vec<PlayerEvent>>,
+    adding: Mutex<Adding>,
     shutting_down: AtomicBool,
+}
+
+/// Subtitle files on their way into the file that is open. mpv fetches a file before it has
+/// added it, so it is not waited on; and since it runs what it is not waited on side by side,
+/// one file is sent at a time, for the tracks to come in the order they were asked for.
+#[derive(Default)]
+struct Adding {
+    /// What `sub-add` takes for each: the address, how, the title and the language.
+    waiting: VecDeque<[String; 4]>,
+    in_flight: bool,
+    /// The one in flight was for a file that has ended since: how it went is nobody's concern.
+    forgotten: bool,
+}
+
+/// Has a problem delivered as an event, from whichever thread.
+fn raise(core: &Core, shared: &Shared, problem: String) {
+    lock(&shared.pending).push(PlayerEvent::Error(PlayerError(problem)));
+    core.wakeup();
+}
+
+fn could_not_add(why: &str) -> String {
+    format!("a subtitle file could not be added: {why}")
+}
+
+/// Sends the next subtitle file to mpv, unless one is in flight.
+fn add_next_subtitles(core: &Core, shared: &Shared) {
+    let mut adding = lock(&shared.adding);
+    while !adding.in_flight
+        && let Some([url, how, title, language]) = adding.waiting.pop_front()
+    {
+        match core.command_async(&["sub-add", &url, &how, &title, &language]) {
+            Ok(()) => adding.in_flight = true,
+            Err(why) => raise(core, shared, could_not_add(&why)),
+        }
+    }
 }
 
 pub struct MpvPlayer {
@@ -132,6 +169,7 @@ impl MpvPlayer {
                 rate: 1.0,
             }),
             pending: Mutex::new(Vec::new()),
+            adding: Mutex::default(),
             shutting_down: AtomicBool::new(false),
         });
         let thread = std::thread::Builder::new()
@@ -213,8 +251,7 @@ impl MpvPlayer {
     /// For calls that cannot return an error: the failure arrives as an event instead.
     fn report(&self, result: std::result::Result<(), String>) {
         if let Err(message) = result {
-            lock(&self.shared.pending).push(PlayerEvent::Error(PlayerError(message)));
-            self.core.wakeup();
+            raise(&self.core, &self.shared, message);
         }
     }
 
@@ -333,14 +370,14 @@ impl Player for MpvPlayer {
 
     fn add_external_subtitle(&mut self, url: Url, meta: SubMeta) {
         // "auto": added without being switched to.
-        let (title, language) = (
+        let how = if meta.selected { "select" } else { "auto" };
+        lock(&self.shared.adding).waiting.push_back([
+            url.into(),
+            how.to_owned(),
             meta.title.unwrap_or_default(),
             meta.language.unwrap_or_default(),
-        );
-        self.report(
-            self.core
-                .command(&["sub-add", url.as_str(), "auto", &title, &language]),
-        );
+        ]);
+        add_next_subtitles(&self.core, &self.shared);
     }
 
     fn attach_surface(&mut self, surface: VideoSurface) -> Result<()> {
@@ -509,6 +546,12 @@ impl<'a> EventLoop<'a> {
             }
             Event::EndFile(reason) => {
                 self.loaded = false;
+                {
+                    // What was still to be added was for this file.
+                    let mut adding = lock(&self.shared.adding);
+                    adding.waiting.clear();
+                    adding.forgotten = adding.in_flight;
+                }
                 let reason = match reason {
                     ffi::EndReason::Eof => EndReason::Eof,
                     ffi::EndReason::Stopped => EndReason::Stopped,
@@ -521,6 +564,20 @@ impl<'a> EventLoop<'a> {
                 emit(PlayerEvent::EndOfFile { reason });
             }
             Event::Seek => self.seeking = true,
+            // Adding a subtitle file is all that is sent without waiting.
+            Event::CommandDone(result) => {
+                let forgotten = {
+                    let mut adding = lock(&self.shared.adding);
+                    adding.in_flight = false;
+                    std::mem::take(&mut adding.forgotten)
+                };
+                if let Err(why) = result
+                    && !forgotten
+                {
+                    emit(PlayerEvent::Error(PlayerError(could_not_add(&why))));
+                }
+                add_next_subtitles(self.core, self.shared);
+            }
             Event::PlaybackRestart if self.seeking => {
                 self.seeking = false;
                 emit(PlayerEvent::Seeked);
