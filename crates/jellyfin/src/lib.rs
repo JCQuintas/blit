@@ -7,6 +7,7 @@
 
 mod client;
 mod clock;
+mod discovery;
 mod error;
 mod identity;
 mod images;
@@ -20,6 +21,7 @@ mod thumbnails;
 
 pub use client::{CodeSignIn, Jellyfin, ServerInfo, Session};
 pub use clock::{ClockSample, ServerClock, ServerTime};
+pub use discovery::{DISCOVERY_PORT, DISCOVERY_QUESTION, NearbyServer};
 pub use error::{Error, Result};
 pub use identity::ClientIdentity;
 pub use items::{Filters, ItemQuery, Only, SortBy};

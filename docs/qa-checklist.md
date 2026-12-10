@@ -8,7 +8,7 @@ brackets has the background.
 
 Start the test server as `CLAUDE.md` says, or use a real one.
 
-## Signing in (0019, 0028, 0038)
+## Signing in (0019, 0028, 0038, 0039)
 
 - [ ] Start `blitfin` with nothing known: the form shows. **Type** an address, a name and a
   password on the keyboard. Every character arrives, also ones that need shift or a dead key.
@@ -27,6 +27,13 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] Ask for a code and press escape: the form is back. Ask for one and leave it for a
   quarter of an hour: does the form say that it was not let in in time? On a server with
   Quick Connect switched off (Dashboard, General): does it say that there are no codes?
+- [ ] On a network with a real Jellyfin server (not one in a container without its
+  published address set): start `blitfin` with nothing known. Within two seconds "Found on
+  this network:" shows the server by its name. Click it, or alt-down, or X on a controller:
+  its address is in the field and is one that works. With two servers, both show. (0039)
+- [ ] On macOS, does the system ask whether the terminal may find devices on the local
+  network, and are no servers offered when that is refused?
+- [ ] With a controller and nothing else: X, Y, the code typed on a phone, and home shows.
 - [ ] A server behind `https://`: signing in works, and so does remote control (0022), which
   opens a secure socket of its own.
 

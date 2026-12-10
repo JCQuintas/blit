@@ -4,17 +4,35 @@
 //! pasted at its end and gives up its last character to backspace. No cursor to move, no
 //! selection, and no composing of characters out of several keys.
 
-use crate::keyboard::{Keyboard, Typed};
+use crate::{
+    keyboard::{Keyboard, Typed},
+    nearby,
+};
 use app::pad;
+use futures::StreamExt as _;
 use gpui::{
-    App, Context, Div, EventEmitter, FocusHandle, KeyBinding, KeyDownEvent, Stateful, Window,
+    App, Context, Div, EventEmitter, FocusHandle, KeyBinding, KeyDownEvent, Stateful, Task, Window,
     actions, div, prelude::*, px, rgb,
 };
+use jellyfin::NearbyServer;
+use std::{net::SocketAddr, time::Duration};
 
 actions!(
     sign_in,
-    [NextField, PreviousField, Submit, Paste, Keys, Code, Cancel]
+    [
+        NextField,
+        PreviousField,
+        Submit,
+        Paste,
+        Keys,
+        Code,
+        Cancel,
+        Nearby
+    ]
 );
+
+/// How long servers on the network have to answer.
+const PATIENCE: Duration = Duration::from_secs(2);
 
 /// The platform's key for pasting.
 const PASTE_KEY: &str = if cfg!(target_os = "macos") {
@@ -49,6 +67,9 @@ pub(crate) fn bind_keys(cx: &mut App) {
         // Without a name and a password: with a code that somebody signed in lets in.
         KeyBinding::new("shift-enter", Code, context),
         KeyBinding::new("padnorth", Code, context),
+        // The next of the servers found on the network, into the address.
+        KeyBinding::new("alt-down", Nearby, context),
+        KeyBinding::new("padwest", Nearby, context),
     ]);
     let waiting = Some(WAITING);
     cx.bind_keys([
@@ -67,6 +88,8 @@ const PAD_LEGEND: [(pad::Button, &str); 4] = [
 ];
 /// And while a code is on screen.
 const PAD_WAITING: [(pad::Button, &str); 1] = [(pad::Button::Back, "give up")];
+/// And once a server was found on the network.
+const PAD_NEARBY: (pad::Button, &str) = (pad::Button::West, "server found");
 
 /// The fields, in the order they are shown and gone through.
 const ADDRESS: usize = 0;
@@ -109,6 +132,10 @@ pub(crate) struct SignInForm {
     code: Option<String>,
     /// The board of keys, while somebody types with a controller.
     keyboard: Option<Keyboard>,
+    /// The servers that answered on the network, in the order they did.
+    nearby: Vec<NearbyServer>,
+    /// Listens for them while they have time to answer.
+    _looking: Option<Task<()>>,
     focus: FocusHandle,
 }
 
@@ -125,8 +152,72 @@ impl SignInForm {
             busy: false,
             code: None,
             keyboard: None,
+            nearby: Vec::new(),
+            _looking: None,
             focus: cx.focus_handle(),
         }
+    }
+
+    /// Asks `whom` on the network for servers, and offers those that answer.
+    pub(crate) fn look_nearby(&mut self, whom: SocketAddr, cx: &mut Context<Self>) {
+        let (heard, mut answers) = futures::channel::mpsc::unbounded();
+        let asking = cx.background_executor().spawn(async move {
+            let asked = nearby::ask(whom, PATIENCE, |server| {
+                heard.unbounded_send(server).ok();
+            });
+            if let Err(error) = asked {
+                log::info!("the network was not asked for servers: {error}");
+            }
+        });
+        self._looking = Some(cx.spawn(async move |this, cx| {
+            // Kept for as long as its answers are listened to.
+            let _asking = asking;
+            while let Some(server) = answers.next().await {
+                let offered = this.update(cx, |form, cx| form.found(server, cx));
+                if offered.is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// A server answered: it is offered, once. Nothing is filled in for it: which server a
+    /// name and a password go to is for the user to say.
+    pub(crate) fn found(&mut self, server: NearbyServer, cx: &mut Context<Self>) {
+        let known = self
+            .nearby
+            .iter()
+            .any(|known| known.address == server.address);
+        if !known && self.nearby.len() < nearby::MOST {
+            self.nearby.push(server);
+            cx.notify();
+        }
+    }
+
+    /// Puts a server that was found into the address: the one asked for, or the one after
+    /// the one that is there, and round.
+    fn use_nearby(&mut self, which: Option<usize>, cx: &mut Context<Self>) {
+        if self.busy || self.nearby.is_empty() {
+            return;
+        }
+        let which = which.unwrap_or_else(|| {
+            let address = self.fields[ADDRESS].trim();
+            let there = self
+                .nearby
+                .iter()
+                .position(|server| server.address == address);
+            there.map_or(0, |there| (there + 1) % self.nearby.len())
+        });
+        let Some(server) = self.nearby.get(which) else {
+            return;
+        };
+        self.fields[ADDRESS] = server.address.clone();
+        self.problem = None;
+        // What is missing next is who signs in.
+        if self.current == ADDRESS {
+            self.current = USER;
+        }
+        cx.notify();
     }
 
     /// What to give the keyboard to for the form to have it.
@@ -145,7 +236,7 @@ impl SignInForm {
     /// For a scripted run: what the form shows, without the password.
     pub(crate) fn summary(&self) -> String {
         format!(
-            "address={:?} user={:?} password={} busy={} problem={:?}{}",
+            "address={:?} user={:?} password={} busy={} problem={:?}{}{}",
             self.fields[ADDRESS],
             self.fields[USER],
             if self.fields[PASSWORD].is_empty() {
@@ -161,6 +252,11 @@ impl SignInForm {
                 " code=shown".to_owned()
             } else {
                 String::new()
+            },
+            if self.nearby.is_empty() {
+                String::new()
+            } else {
+                format!(" nearby={}", self.nearby.len())
             }
         )
     }
@@ -375,7 +471,45 @@ impl Render for SignInForm {
             ]
         });
         let coded = waiting.is_some();
-        let says: &[(pad::Button, &str)] = if coded { &PAD_WAITING } else { &PAD_LEGEND };
+        let mut says = if coded {
+            PAD_WAITING.to_vec()
+        } else {
+            PAD_LEGEND.to_vec()
+        };
+        if !coded && !self.nearby.is_empty() {
+            says.push(PAD_NEARBY);
+        }
+        // The servers that answered, each to be clicked into the address. The one that is
+        // there is lit.
+        let found = (!self.nearby.is_empty() && !typing && !coded).then(|| {
+            let address = self.fields[ADDRESS].trim().to_owned();
+            let servers = self.nearby.iter().enumerate().map(|(index, server)| {
+                div()
+                    .id(("nearby", index))
+                    .debug_selector(move || format!("nearby-{index}"))
+                    .px_2()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(if server.address == address {
+                        rgb(0x60a5fa)
+                    } else {
+                        rgb(0x374151)
+                    })
+                    .cursor_pointer()
+                    .child(server.name.clone())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.use_nearby(Some(index), cx);
+                    }))
+            });
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .text_sm()
+                .child(div().text_color(quiet).child("Found on this network:"))
+                .children(servers)
+        });
         let form = div()
             .w(px(360.))
             .flex()
@@ -385,13 +519,14 @@ impl Render for SignInForm {
             .when(!typing && !coded, |form| {
                 form.child(div().text_xl().child("Sign in to a Jellyfin server"))
             })
+            .children(found)
             .when(!coded, |form| form.children(fields))
             .when(!typing && !coded, |form| {
                 form.child(submit).child(with_code)
             })
             .children(waiting.into_iter().flatten())
             // What a controller's buttons do here, once one has been used.
-            .children(pad::legend(says, cx).filter(|_| !typing).map(|legend| {
+            .children(pad::legend(&says, cx).filter(|_| !typing).map(|legend| {
                 div()
                     .text_xs()
                     .text_color(rgb(0x9ca3af))
@@ -420,6 +555,7 @@ impl Render for SignInForm {
                 CONTEXT
             })
             .on_action(cx.listener(|this, _: &Code, _, cx| this.by_code(cx)))
+            .on_action(cx.listener(|this, _: &Nearby, _, cx| this.use_nearby(None, cx)))
             .on_action(cx.listener(|this, _: &Cancel, _, cx| this.cancel(cx)))
             .on_action(cx.listener(|this, _: &NextField, _, cx| this.step(true, cx)))
             .on_action(cx.listener(|this, _: &PreviousField, _, cx| this.step(false, cx)))
@@ -622,6 +758,52 @@ mod tests {
         assert!(says("no codes here", cx) && !says("code=shown", cx));
         cx.simulate_keystrokes("escape");
         assert_eq!(given_up.get(), 1);
+    }
+
+    #[gpui::test]
+    fn servers_found_on_the_network_are_offered_and_picked(cx: &mut TestAppContext) {
+        let (view, _, cx) = form("", "", cx);
+        let server = |name: &str, address: &str| NearbyServer {
+            id: name.to_owned(),
+            address: address.to_owned(),
+            name: name.to_owned(),
+        };
+        // Nothing found: nothing offered, and nothing to take.
+        cx.simulate_keystrokes("padwest alt-down");
+        assert!(cx.debug_bounds("nearby-0").is_none());
+        assert_eq!(fields(&view, cx)[0], "");
+
+        view.update(cx, |form, cx| {
+            form.found(server("Living room", "http://10.0.0.2:8096"), cx);
+            form.found(server("Attic", "http://10.0.0.3:8096"), cx);
+            // Heard again: offered once.
+            form.found(server("Living room", "http://10.0.0.2:8096"), cx);
+        });
+        assert!(cx.debug_bounds("nearby-1").is_some() && cx.debug_bounds("nearby-2").is_none());
+        // Nothing is filled in for having been found.
+        assert_eq!(fields(&view, cx)[0], "");
+
+        // West on a controller takes the first, and what is typed next is the name.
+        cx.simulate_keystrokes("padwest a");
+        assert_eq!(fields(&view, cx), ["http://10.0.0.2:8096", "a", ""]);
+        // Again, by either: the next, and round.
+        cx.simulate_keystrokes("alt-down");
+        assert_eq!(fields(&view, cx)[0], "http://10.0.0.3:8096");
+        cx.simulate_keystrokes("padwest");
+        assert_eq!(fields(&view, cx)[0], "http://10.0.0.2:8096");
+        // A click takes the one clicked.
+        let at = cx.debug_bounds("nearby-1").unwrap().center();
+        cx.simulate_click(at, Modifiers::none());
+        assert_eq!(fields(&view, cx), ["http://10.0.0.3:8096", "a", ""]);
+        assert!(view.read_with(cx, |form, _| form.summary().contains("nearby=2")));
+
+        // No more are offered than there is room for.
+        view.update(cx, |form, cx| {
+            for more in 0..9 {
+                form.found(server(&format!("s{more}"), &format!("http://s{more}")), cx);
+            }
+        });
+        assert!(cx.debug_bounds("nearby-3").is_some() && cx.debug_bounds("nearby-4").is_none());
     }
 
     #[gpui::test]

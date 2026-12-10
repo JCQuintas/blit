@@ -67,5 +67,6 @@ Gate: format, lint for both targets and the tests pass.
   controller; the line about the buttons under it says theirs.
 - `--server` still wants `--user` on the command line, so a script cannot start at the code:
   it types the address.
-- Finding servers on the network, several servers and users to pick from: still not there.
+- Several servers and users to pick from: still not there. (Finding servers on the
+  network came with ADR 0039.)
 - Not run on Linux.

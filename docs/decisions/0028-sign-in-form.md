@@ -62,7 +62,7 @@ A live test signs in, signs out, and finds the token refused afterwards.
   signing out and in.
 - The "Sign out" button was not clicked, only its key pressed.
 - No finding servers on the network and no Quick Connect. (Quick Connect came with
-  ADR 0038.)
+  ADR 0038, finding servers with ADR 0039.)
 - An address without `http://` or `https://` is refused as it is, not completed.
 - The message for an unreachable server is long and technical.
 - The password is a plain `String` on its way to the request; it is not wiped from memory.

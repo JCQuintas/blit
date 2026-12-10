@@ -4,6 +4,7 @@
 use crate::{
     args::ServerArgs,
     browse::{self, Browse, Leave, Play},
+    nearby,
     server::{ByCode, Connection, Playing, Refused},
     sign_in::{self, Filled, SignInForm},
 };
@@ -178,10 +179,15 @@ impl Root {
             return;
         }
         let (address, user) = refused.who.unwrap_or_default();
+        let whom = nearby::whom(self.scripted);
         let form = cx.new(|cx| {
             let mut form = SignInForm::new(&address, &user, cx);
             if let Some(problem) = refused.problem {
                 form.refused(problem, cx);
+            }
+            // Servers on the network are offered as they answer.
+            if let Some(whom) = whom {
+                form.look_nearby(whom, cx);
             }
             form
         });

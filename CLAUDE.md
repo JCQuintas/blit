@@ -24,7 +24,10 @@ Jellyfin client on GPUI (desktop + web).
 - Two programs (docs/decisions/0016). Blit, the player: `cargo run -p blit -- <file or address>`.
   Blitfin, the Jellyfin client: `cargo run -p blitfin` shows a form to sign in the first
   time, by name and password or by a code that somebody signed in lets in, and goes back
-  to that server afterwards (docs/decisions/0019, 0028, 0038). For scripts,
+  to that server afterwards (docs/decisions/0019, 0028, 0038). The form offers the servers
+  that answer on the local network (docs/decisions/0039); a `--check` run asks nobody unless
+  `BLITFIN_DISCOVER=<address>:<port>` says whom, and `spikes/fixtures/discovery_answer.py`
+  answers there as servers do. For scripts,
   `-- --server <address> --user <name>` with the password in `BLITFIN_PASSWORD` does without
   the form. It shows what the server has to pick from; `--item <part of a name>`
   plays that at once (docs/decisions/0021, 0023, 0026, 0029, 0031, 0034). Video output exists for macOS and Linux (on X11 the picture covers the
