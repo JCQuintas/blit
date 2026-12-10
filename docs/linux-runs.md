@@ -126,3 +126,17 @@ and gave English audio and Portuguese subtitles: the server had kept the first r
 for S02E01, the keys moved on from there, and that is what was carried. Run again with the
 server reset, it gave the row above.
 
+The same day and container, the tree that became the next commit (seek-bar pictures,
+ADR 0033): format, lint and the build clean, 208 tests pass. The window is 1920x1080 there,
+and the pointer was put on the seek bar by `point:<x>,-34`:
+
+| Run | Result |
+|---|---|
+| the long clip, `point:960,-34` | `pointed="3:12 with its picture"`; in the picture one frame of the clip above "3:12", the one stamped 00:03:10 |
+| `point:130,-34` | `0:04 with its picture` |
+| `point:-270,-34` | `5:48 with its picture`, the picture's right edge at the bar's end |
+| S02E01, `point:960,-34` | `0:10 with its picture`: the second of its two |
+| the long clip at 100 kbps, converted | `3:12 with its picture` |
+| `point:960,-34`, then `point:960,300` | nothing pointed at, no picture |
+
+The container, its image and the scratch directory were removed afterwards.

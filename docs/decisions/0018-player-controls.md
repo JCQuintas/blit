@@ -70,5 +70,6 @@ Status: accepted (2026-12-04). First real controls in the window both programs s
 - (Linux on Wayland was run later; see ADR 0021.) On X11 the picture covers the bar
   (ADR 0017).
 - The pointer is not hidden with the controls: GPUI has no cursor style for that at this pin.
-- No volume slider, no track menus, no speed, no next and previous, no thumbnails on the bar.
+- No volume slider, no speed. (Track menus came with ADR 0024, next and previous with
+  0025, pictures on the bar with 0033.)
 - A step forward near the end goes to the end, which ends the item.

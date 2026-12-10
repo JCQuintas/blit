@@ -135,3 +135,78 @@ pub struct Page<T> {
     /// Size of the whole result.
     pub total: usize,
 }
+
+/// Small pictures of moments of a video, kept on sheets of several: the first is of the
+/// start, and each next one of `every` later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Thumbnails {
+    pub every: Duration,
+    pub count: u32,
+    /// The size of one of them, in pixels.
+    pub width: u32,
+    pub height: u32,
+    /// How many a sheet has across and down. A sheet is filled row by row.
+    pub columns: u32,
+    pub rows: u32,
+}
+
+impl Thumbnails {
+    /// Where the picture of `time` is: on which sheet, counted from 0, and in which column
+    /// and row of it. Past the last picture it is the last one; `None` if there are none.
+    pub fn at(&self, time: Duration) -> Option<(u32, u32, u32)> {
+        let last = self.count.checked_sub(1)?;
+        let on_a_sheet = self.columns.checked_mul(self.rows).filter(|n| *n > 0)?;
+        let number = time.as_millis().checked_div(self.every.as_millis())?;
+        let number = u32::try_from(number).unwrap_or(last).min(last);
+        let on_its_sheet = number % on_a_sheet;
+        Some((
+            number / on_a_sheet,
+            on_its_sheet % self.columns,
+            on_its_sheet / self.columns,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_moment_is_found_on_its_sheet_by_column_and_row() {
+        let mut shown = Thumbnails {
+            every: Duration::from_secs(10),
+            count: 36,
+            width: 320,
+            height: 178,
+            columns: 10,
+            rows: 10,
+        };
+        let at = |shown: &Thumbnails, seconds| shown.at(Duration::from_secs(seconds));
+        assert_eq!(at(&shown, 0), Some((0, 0, 0)));
+        assert_eq!(at(&shown, 9), Some((0, 0, 0)));
+        assert_eq!(at(&shown, 95), Some((0, 9, 0)));
+        assert_eq!(at(&shown, 100), Some((0, 0, 1)));
+        assert_eq!(at(&shown, 359), Some((0, 5, 3)));
+        // Past the last one: the last one.
+        assert_eq!(at(&shown, 3600), Some((0, 5, 3)));
+        assert_eq!(shown.at(Duration::MAX), Some((0, 5, 3)));
+        // More than a sheet holds.
+        shown.count = 250;
+        assert_eq!(at(&shown, 1005), Some((1, 0, 0)));
+        assert_eq!(at(&shown, 2495), Some((2, 9, 4)));
+        // Nothing to find anything on.
+        for nothing in [
+            Thumbnails { count: 0, ..shown },
+            Thumbnails {
+                columns: 0,
+                ..shown
+            },
+            Thumbnails {
+                every: Duration::ZERO,
+                ..shown
+            },
+        ] {
+            assert_eq!(at(&nothing, 5), None);
+        }
+    }
+}

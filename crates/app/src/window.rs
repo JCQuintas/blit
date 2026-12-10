@@ -3,7 +3,7 @@ use crate::{
     keys,
     picture::{Picture, TRANSPARENT_WINDOW},
     seek_bar::{SeekBar, SeekTo},
-    source::{Located, Opened, Source},
+    source::{Located, Opened, Previews, Source},
     tracks,
 };
 use domain::{ItemId, PlayerCapabilities, QueueId};
@@ -61,6 +61,16 @@ pub enum Step {
     /// Quits the program with the window still open, as the system's Quit does. Written
     /// `quit`.
     Quit,
+    /// Moves the pointer to a place in the window, no button held. Written `point:<x>,<y>`,
+    /// from the left and from the top; a negative number counts from the far edge.
+    Point(f32, f32),
+}
+
+/// The two numbers of a `point:` step.
+fn place(text: &str) -> Option<(f32, f32)> {
+    let (x, y) = text.split_once(',')?;
+    let number = |text: &str| text.parse::<f32>().ok().filter(|number| number.is_finite());
+    Some((number(x)?, number(y)?))
 }
 
 impl Check {
@@ -95,6 +105,9 @@ impl Check {
                 ("close", _) => Ok(Step::Close),
                 _ if step.starts_with("type:") => Ok(Step::Type(step["type:".len()..].to_owned())),
                 ("quit", _) => Ok(Step::Quit),
+                _ if step.starts_with("point:") => place(&step["point:".len()..])
+                    .map(|(x, y)| Step::Point(x, y))
+                    .ok_or_else(|| format!("--keys: {step:?} needs two numbers, as point:300,-26")),
                 (_, Some(seconds)) => seconds
                     .parse::<f64>()
                     .ok()
@@ -155,6 +168,21 @@ impl Check {
                         }
                         Step::Quit => {
                             cx.update(|_, cx| cx.quit()).ok();
+                        }
+                        Step::Point(x, y) => {
+                            cx.update(|window, cx| {
+                                let size = window.viewport_size();
+                                let along = |at: f32, length: gpui::Pixels| {
+                                    if at < 0. { length + px(at) } else { px(at) }
+                                };
+                                let moved = gpui::MouseMoveEvent {
+                                    position: point(along(x, size.width), along(y, size.height)),
+                                    pressed_button: None,
+                                    modifiers: gpui::Modifiers::default(),
+                                };
+                                window.dispatch_event(gpui::PlatformInput::MouseMove(moved), cx);
+                            })
+                            .ok();
                         }
                     }
                 }
@@ -226,6 +254,8 @@ pub struct PlayerView {
     /// What the source said about how the current item is delivered.
     /// What the source said about how each item is delivered.
     notes: HashMap<QueueId, String>,
+    /// The small pictures the source has of each item it located with some.
+    previews: HashMap<QueueId, Previews>,
     /// Something has been playing, so that going idle means it ended.
     started: bool,
     /// Held while something plays and is not paused: nobody touches the keyboard then, and
@@ -298,6 +328,7 @@ impl PlayerView {
             source,
             capabilities: PlayerCapabilities::default(),
             notes: HashMap::new(),
+            previews: HashMap::new(),
             started: false,
             awake: None,
             reports: ReportSchedule::new(),
@@ -780,8 +811,14 @@ impl PlayerView {
         }
         if let Some(session) = &self.session {
             let (position, duration) = (session.state().position, session.state().duration);
-            self.seek_bar
-                .update(cx, |bar, cx| bar.set(position, duration, cx));
+            let previews = session.queue().current().and_then(|current| {
+                let previews = self.previews.get(&current.queue_id)?;
+                Some((current.queue_id, previews.clone()))
+            });
+            self.seek_bar.update(cx, |bar, cx| {
+                bar.set(position, duration, cx);
+                bar.set_previews(previews, cx);
+            });
             // The display stays on while something plays, and only then.
             let state = session.state();
             let watching = state.status == Status::Loaded && !state.paused;
@@ -819,7 +856,15 @@ impl PlayerView {
                     return;
                 }
                 match located {
-                    Ok(Located { mut request, note }) => {
+                    Ok(Located {
+                        mut request,
+                        note,
+                        previews,
+                    }) => {
+                        match previews {
+                            Some(previews) => this.previews.insert(queue_id, previews),
+                            None => this.previews.remove(&queue_id),
+                        };
                         if let Some((_, from)) =
                             this.go_on_from.take_if(|(item, _)| *item == queue_id)
                         {
@@ -1040,7 +1085,7 @@ impl PlayerView {
 
     /// A scripted run's verdict: prints what happened and shuts playback down. True if the
     /// picture moved and nothing went wrong.
-    pub fn check(&mut self) -> bool {
+    pub fn check(&mut self, cx: &App) -> bool {
         let (status, position) = match self.session.as_ref().map(PlaybackSession::state) {
             Some(state) => (
                 format!(
@@ -1070,12 +1115,13 @@ impl PlayerView {
         let next = self
             .next_up()
             .map(|(title, seconds)| format!("{title} in {seconds} s"));
+        let pointed = self.seek_bar.read(cx).pointing();
         let from_the_source = match self.source.summary() {
             summary if summary.is_empty() => summary,
             summary => format!(" {summary}"),
         };
         println!(
-            "check: status={status} item={place:?} audio={audio:?} subtitles={subtitles:?} next={next:?} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
+            "check: status={status} item={place:?} audio={audio:?} subtitles={subtitles:?} next={next:?} pointed={pointed:?} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
             position.as_secs_f64(),
             self.title,
             self.problem
@@ -1205,7 +1251,7 @@ pub fn play(name: &'static str, source: Box<dyn Source>, check: Option<Check>) {
         if let Some(check) = check {
             let this = cx.weak_entity();
             check.start(window, cx, move |_, cx| {
-                this.update(cx, |this: &mut PlayerView, _| this.check())
+                this.update(cx, |this: &mut PlayerView, cx| this.check(cx))
                     .unwrap_or(false)
             });
         }
@@ -1259,7 +1305,7 @@ pub fn run<V: Render>(
 mod tests {
     use super::*;
     use crate::source::{Pending, Quality};
-    use domain::{MediaKind, QueueItem};
+    use domain::{MediaKind, QueueItem, Thumbnails};
     use gpui::{Modifiers, Pixels, Point, TestAppContext, VisualTestContext};
     use player::reporting::ReportKind;
     use player::{
@@ -1295,6 +1341,52 @@ mod tests {
                 Ok(Located {
                     request,
                     note: None,
+                    previews: None,
+                })
+            })
+        }
+    }
+
+    /// One video with small pictures of its moments, six to a sheet. Notes which sheets were
+    /// asked for; the second of them cannot be had.
+    struct Pictured {
+        asked: Rc<RefCell<Vec<u32>>>,
+    }
+
+    impl Source for Pictured {
+        fn open(&mut self) -> Pending<Opened> {
+            Items(1).open()
+        }
+
+        fn locate(&mut self, item: &ItemId, _: &PlayerCapabilities) -> Pending<Located> {
+            let request = LoadRequest::new(fake_url(item), MediaKind::Video);
+            let asked = self.asked.clone();
+            let previews = Previews {
+                // Eighteen, for the three minutes the fake player takes.
+                thumbnails: Thumbnails {
+                    every: Duration::from_secs(10),
+                    count: 18,
+                    width: 320,
+                    height: 180,
+                    columns: 3,
+                    rows: 2,
+                },
+                sheet: Rc::new(move |sheet| {
+                    asked.borrow_mut().push(sheet);
+                    Box::pin(async move {
+                        if sheet == 1 {
+                            Err("no such sheet".to_owned())
+                        } else {
+                            Ok(b"not a picture".to_vec())
+                        }
+                    })
+                }),
+            };
+            Box::pin(async {
+                Ok(Located {
+                    request,
+                    note: None,
+                    previews: Some(previews),
                 })
             })
         }
@@ -1864,6 +1956,65 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_moment_under_the_pointer_is_shown_from_its_sheet(cx: &mut TestAppContext) {
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let source = Pictured {
+            asked: asked.clone(),
+        };
+        let (view, handle, cx) = playing_from(Box::new(source), PlayerOptions::default(), cx);
+        hear(&view, &handle, cx);
+        let point_at = |along: f32, cx: &mut VisualTestContext| {
+            let at = on_the_seek_bar(along, cx);
+            cx.simulate_mouse_move(at, None, Modifiers::none());
+            cx.run_until_parked();
+            at
+        };
+        let picture = |cx: &mut VisualTestContext| cx.debug_bounds("seek-picture");
+        assert_eq!((picture(cx), asked.borrow().len()), (None, 0));
+
+        // 45 s in: the fifth picture, which is on the first sheet.
+        let pointer = point_at(0.25, cx);
+        assert_eq!(*asked.borrow(), [0]);
+        let (shown, time, bar) = (
+            picture(cx).unwrap(),
+            cx.debug_bounds("seek-time").unwrap(),
+            cx.debug_bounds("seek-track").unwrap(),
+        );
+        // Above the time, around the pointer.
+        assert!(shown.bottom() <= time.top(), "{shown:?} {time:?}");
+        assert!((shown.center().x - pointer.x).abs() < px(1.), "{shown:?}");
+        // Another moment on the same sheet asks for nothing.
+        point_at(0.3, cx);
+        assert_eq!(*asked.borrow(), [0]);
+        // Near the ends the picture stays between them. The last picture is on the third sheet.
+        point_at(0., cx);
+        assert!(picture(cx).unwrap().left() >= bar.left());
+        point_at(0.99, cx);
+        assert_eq!(*asked.borrow(), [0, 2]);
+        assert!(picture(cx).unwrap().right() <= bar.right());
+
+        // A sheet that cannot be had: the time by itself, and no asking over and over.
+        point_at(0.5, cx);
+        point_at(0.55, cx);
+        assert_eq!(*asked.borrow(), [0, 2, 1]);
+        assert_eq!(picture(cx), None);
+        assert!(cx.debug_bounds("seek-time").is_some());
+
+        // What a scripted run prints of it.
+        let pointing = |cx: &mut VisualTestContext| {
+            view.read_with(cx, |this, cx| this.seek_bar.read(cx).pointing())
+        };
+        assert_eq!(pointing(cx).as_deref(), Some("1:39"));
+        point_at(0.25, cx);
+        assert_eq!(pointing(cx).as_deref(), Some("0:45 with its picture"));
+
+        // Nothing was asked of the player, and off the bar nothing shows.
+        assert_eq!(seeks(&handle), []);
+        cx.simulate_mouse_move(point(px(200.), px(200.)), None, Modifiers::none());
+        assert_eq!((picture(cx), pointing(cx)), (None, None));
+    }
+
+    #[gpui::test]
     fn the_controls_go_away_while_playing_and_come_back(cx: &mut TestAppContext) {
         let (view, handle, cx) = playing(cx);
         let shown = |cx: &mut VisualTestContext| cx.debug_bounds("seek-track").is_some();
@@ -1913,7 +2064,7 @@ mod tests {
             "--shot",
             "out.png",
             "--keys",
-            "space wait:1.5 f type:a/B close quit",
+            "space wait:1.5 f type:a/B point:300,-26.5 close quit",
         ]);
         assert_eq!(
             check,
@@ -1925,6 +2076,7 @@ mod tests {
                     Step::Wait(Duration::from_millis(1500)),
                     Step::Key(Keystroke::parse("f").unwrap()),
                     Step::Type("a/B".to_owned()),
+                    Step::Point(300., -26.5),
                     Step::Close,
                     Step::Quit
                 ],
@@ -1949,6 +2101,8 @@ mod tests {
             &["--check", "2", "--keys", "no-such-modifier-x"],
             &["--check", "2", "--keys", "wait:soon"],
             &["--check", "2", "--keys", "wait:-1"],
+            &["--check", "2", "--keys", "point:300"],
+            &["--check", "2", "--keys", "point:300,low"],
         ] {
             assert!(take(args).0.is_err(), "{args:?}");
         }

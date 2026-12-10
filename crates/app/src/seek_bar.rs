@@ -3,11 +3,14 @@
 //! Its own view with its own state, because the position is the one thing that changes several
 //! times a second (docs/decisions/0004).
 
+use crate::source::Previews;
+use domain::QueueId;
 use gpui::{
-    Bounds, Context, DispatchPhase, EventEmitter, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, WeakEntity, Window, canvas, div, prelude::*, px, relative, rgb, rgba,
+    Bounds, Context, DispatchPhase, Div, EventEmitter, Image, ImageFormat, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, WeakEntity, Window, canvas,
+    div, img, prelude::*, px, relative, rgb, rgba,
 };
-use std::time::Duration;
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 pub(crate) struct SeekBar {
     position: Duration,
@@ -16,10 +19,27 @@ pub(crate) struct SeekBar {
     drag: Option<f32>,
     /// The same while the pointer is over the bar, held down or not.
     hover: Option<f32>,
+    /// How wide the bar was when the pointer last did something on it.
+    width: Pixels,
+    /// Small pictures of moments of what plays, and the entry of the queue they are of.
+    previews: Option<(QueueId, Previews)>,
+    /// Their sheets as far as asked for, by number: `None` while one is on its way, and for
+    /// good where it could not be had.
+    sheets: HashMap<u32, Option<Arc<Image>>>,
+    /// Sheets nobody wants any more, to be let go of at the next drawing.
+    stale: Vec<Arc<Image>>,
 }
 
 /// The room the time under the pointer is centred in.
 const POINTED_WIDTH: f32 = 64.;
+
+/// How wide the picture of the moment under the pointer is shown, and the edge around it.
+const PICTURE_WIDTH: f32 = 160.;
+const PICTURE_EDGE: f32 = 2.;
+
+/// How many sheets of small pictures are kept at once. Decoded, a hundred pictures 320 wide
+/// are some 23 MB.
+const KEPT_SHEETS: usize = 3;
 
 /// Where the user asked playback to go.
 pub(crate) struct SeekTo(pub Duration);
@@ -33,7 +53,115 @@ impl SeekBar {
             duration: None,
             drag: None,
             hover: None,
+            width: px(0.),
+            previews: None,
+            sheets: HashMap::new(),
+            stale: Vec::new(),
         }
+    }
+
+    /// Says which small pictures go with what plays now, if any. The entry of the queue
+    /// tells one lot from the next.
+    pub(crate) fn set_previews(
+        &mut self,
+        previews: Option<(QueueId, Previews)>,
+        cx: &mut Context<Self>,
+    ) {
+        let of = |previews: &Option<(QueueId, Previews)>| previews.as_ref().map(|(of, _)| *of);
+        if of(&self.previews) != of(&previews) {
+            let sheets = self.sheets.drain();
+            self.stale.extend(sheets.filter_map(|(_, sheet)| sheet));
+            self.previews = previews;
+            cx.notify();
+        }
+    }
+
+    /// Has the sheet with the picture of the moment pointed at fetched, unless it was asked
+    /// for before.
+    fn want_sheet(&mut self, cx: &mut Context<Self>) {
+        let Some((of, previews)) = &self.previews else {
+            return;
+        };
+        let pointed = self.pointed_at();
+        let Some((sheet, ..)) = pointed.and_then(|time| previews.thumbnails.at(time)) else {
+            return;
+        };
+        if self.sheets.contains_key(&sheet) {
+            return;
+        }
+        let (of, fetching) = (*of, (previews.sheet)(sheet));
+        self.sheets.insert(sheet, None);
+        cx.spawn(async move |this, cx| {
+            let fetched = fetching.await;
+            this.update(cx, |this, cx| {
+                if this.previews.as_ref().map(|(of, _)| *of) != Some(of) {
+                    return;
+                }
+                match fetched {
+                    Ok(encoded) => {
+                        let image = Image::from_bytes(ImageFormat::Jpeg, encoded);
+                        this.keep(sheet, Arc::new(image));
+                        cx.notify();
+                    }
+                    // It stays asked for, so it is not tried again for this item.
+                    Err(problem) => {
+                        log::warn!("a sheet of small pictures could not be fetched: {problem}");
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Keeps a sheet that was fetched, and of the others only the nearest.
+    fn keep(&mut self, sheet: u32, image: Arc<Image>) {
+        self.sheets.insert(sheet, Some(image));
+        let fetched = self.sheets.iter().filter(|(_, image)| image.is_some());
+        let mut fetched: Vec<u32> = fetched.map(|(number, _)| *number).collect();
+        fetched.sort_by_key(|number| number.abs_diff(sheet));
+        for far in fetched.into_iter().skip(KEPT_SHEETS) {
+            self.stale.extend(self.sheets.remove(&far).flatten());
+        }
+    }
+
+    /// The picture of the moment `time`, which the pointer is at `at` of the way along the
+    /// bar, once its sheet is here.
+    fn picture(&self, at: f32, time: Duration) -> Option<Div> {
+        let (_, previews) = self.previews.as_ref()?;
+        let shown = previews.thumbnails;
+        let (sheet, column, row) = shown.at(time)?;
+        let image = self.sheets.get(&sheet)?.clone()?;
+        let height = PICTURE_WIDTH * shown.height as f32 / shown.width as f32;
+        // Around the pointer, and no further out than the bar's ends.
+        let (bar, outer) = (f32::from(self.width), PICTURE_WIDTH + 2. * PICTURE_EDGE);
+        let left = (bar * at - outer / 2.).clamp(0., (bar - outer).max(0.));
+        Some(
+            div()
+                .absolute()
+                .bottom(px(42.))
+                .left(px(left))
+                .p(px(PICTURE_EDGE))
+                .bg(rgba(0x111827f2))
+                .debug_selector(|| "seek-picture".to_owned())
+                .child(
+                    // A window onto the sheet, which is moved so that the one picture shows.
+                    div()
+                        .relative()
+                        .w(px(PICTURE_WIDTH))
+                        .h(px(height))
+                        .overflow_hidden()
+                        .child(
+                            img(image)
+                                .absolute()
+                                .left(px(-(column as f32) * PICTURE_WIDTH))
+                                .top(px(-(row as f32) * height))
+                                .w(px(shown.columns as f32 * PICTURE_WIDTH))
+                                .h(px(shown.rows as f32 * height))
+                                .object_fit(ObjectFit::Fill),
+                        ),
+                ),
+        )
     }
 
     pub(crate) fn set(
@@ -59,6 +187,14 @@ impl SeekBar {
     pub(crate) fn pointed_at(&self) -> Option<Duration> {
         let at = self.drag.or(self.hover)?;
         Some(self.length()?.mul_f32(at))
+    }
+
+    /// For a scripted check: the time said above the pointer, and whether the picture of
+    /// that moment shows with it.
+    pub(crate) fn pointing(&self) -> Option<String> {
+        let (at, time) = self.drag.or(self.hover).zip(self.pointed_at())?;
+        let picture = self.picture(at, time).map_or("", |_| " with its picture");
+        Some(format!("{}{picture}", clock(time)))
     }
 
     /// The length of what plays, if it has one that can be sought in.
@@ -104,6 +240,8 @@ fn follow_pointer(
             pressed
                 .update(cx, |this, cx| {
                     this.drag = Some(at);
+                    this.width = bar.size.width;
+                    this.want_sheet(cx);
                     cx.notify();
                 })
                 .ok();
@@ -127,6 +265,8 @@ fn follow_pointer(
                 }
                 if dragged || this.hover != over {
                     this.hover = over;
+                    this.width = bar.size.width;
+                    this.want_sheet(cx);
                     cx.notify();
                 }
             })
@@ -148,7 +288,14 @@ fn follow_pointer(
 }
 
 impl Render for SeekBar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        for image in self.stale.drain(..) {
+            // What GPUI drew from, and what it decoded to draw it.
+            if let Some(decoded) = image.clone().get_render_image(window, cx) {
+                cx.drop_image(decoded, Some(window));
+            }
+            image.remove_asset(cx);
+        }
         let length = self.length();
         // While the pointer is held down the bar shows where it would go, not where it is.
         let shown = match (self.drag, length) {
@@ -162,6 +309,7 @@ impl Render for SeekBar {
         let label = || div().flex_none().min_w(px(40.)).text_sm();
         // The time under the pointer, said above it.
         let pointed = self.drag.or(self.hover).zip(self.pointed_at());
+        let picture = pointed.and_then(|(at, time)| self.picture(at, time));
         let pointed = pointed.map(|(at, time)| {
             div()
                 .absolute()
@@ -215,6 +363,7 @@ impl Render for SeekBar {
                             .bg(rgb(0xffffff)),
                     )
                     .children(pointed)
+                    .children(picture)
                     .when_some(length, |track, length| {
                         track
                             .child(
@@ -273,5 +422,23 @@ mod tests {
             size: size(px(0.), px(16.)),
         };
         assert_eq!(fraction_at(px(150.), nothing), 0.);
+    }
+
+    #[test]
+    fn of_the_sheets_fetched_only_the_nearest_are_kept() {
+        let mut bar = SeekBar::new();
+        let sheet = || Arc::new(Image::from_bytes(ImageFormat::Jpeg, Vec::new()));
+        let kept = |bar: &SeekBar| {
+            let mut kept: Vec<u32> = bar.sheets.keys().copied().collect();
+            kept.sort_unstable();
+            (kept, bar.stale.len())
+        };
+        for number in 0..5 {
+            bar.keep(number, sheet());
+        }
+        assert_eq!(kept(&bar), (vec![2, 3, 4], 2));
+        // Back at the start, the far end goes.
+        bar.keep(0, sheet());
+        assert_eq!(kept(&bar), (vec![0, 2, 3], 3));
     }
 }

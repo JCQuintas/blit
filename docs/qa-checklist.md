@@ -48,13 +48,20 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   like this". Enter there plays it; escape goes back. With a real film: is a long plot or a
   long cast readable?
 
-## Playing (0013, 0017, 0018, 0024, 0025, 0030, 0032)
+## Playing (0013, 0017, 0018, 0024, 0025, 0030, 0032, 0033)
 
 - [ ] Sound comes out, in step with the picture.
 - [ ] Click the picture: pause. Double click: full screen and back.
 - [ ] Click and drag on the seek bar; let go outside the bar.
 - [ ] Point at the seek bar without pressing: the time there is said above the pointer, also
   near both ends of the bar, and goes away when the pointer leaves.
+- [ ] The same on something from a library that makes small pictures (Jellyfin: "trickplay"
+  in the library's settings): the picture of that moment shows above the time, follows the
+  pointer, and matches what plays after a click there. On macOS this was never seen in a
+  window: the screen was locked when it was built.
+- [ ] Sweep the pointer along the bar of something long (more than 17 minutes, so more than
+  one sheet of pictures): pictures keep coming, without a pause worth noticing.
+- [ ] Drag on the bar and leave it upwards while holding: the picture stays with the pointer.
 - [ ] Leave the pointer still: the controls go away after three seconds and come back when it
   moves. Does the pointer itself stay visible over the picture? (It does; hiding it is not
   built.)

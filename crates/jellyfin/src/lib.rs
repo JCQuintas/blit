@@ -16,6 +16,7 @@ mod profile;
 mod remote;
 mod reporting;
 mod socket;
+mod thumbnails;
 
 pub use client::{Jellyfin, ServerInfo, Session};
 pub use clock::{ClockSample, ServerClock, ServerTime};

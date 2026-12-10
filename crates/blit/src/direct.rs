@@ -64,6 +64,7 @@ impl Source for Direct {
         Box::pin(std::future::ready(Ok(Located {
             request,
             note: None,
+            previews: None,
         })))
     }
 }

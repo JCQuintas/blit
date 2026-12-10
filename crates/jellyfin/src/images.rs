@@ -5,6 +5,17 @@ use domain::{ImageKind, ItemId};
 use url::Url;
 
 impl Jellyfin {
+    /// The server's address with `segments` added to its path.
+    pub(crate) fn address(&self, segments: &[&str]) -> Result<Url> {
+        let mut url = Url::parse(self.base_url())
+            .map_err(|error| Error::invalid(format!("server address: {error}")))?;
+        url.path_segments_mut()
+            .map_err(|()| Error::invalid("the server address cannot have a path"))?
+            .pop_if_empty()
+            .extend(segments);
+        Ok(url)
+    }
+
     /// The address of one of an item's pictures, scaled by the server to at most `max_width`
     /// pixels wide; it never scales up.
     ///
@@ -22,12 +33,7 @@ impl Jellyfin {
             ImageKind::Primary => "Primary",
             ImageKind::Backdrop => "Backdrop",
         };
-        let mut url = Url::parse(self.base_url())
-            .map_err(|error| Error::invalid(format!("server address: {error}")))?;
-        url.path_segments_mut()
-            .map_err(|()| Error::invalid("the server address cannot have a path"))?
-            .pop_if_empty()
-            .extend(["Items", &item.0, "Images", kind]);
+        let mut url = self.address(&["Items", &item.0, "Images", kind])?;
         url.query_pairs_mut()
             .append_pair("tag", tag)
             .append_pair("maxWidth", &max_width.to_string())
@@ -44,6 +50,11 @@ impl Jellyfin {
         max_width: u32,
     ) -> Result<Vec<u8>> {
         let url = self.image_url(item, kind, tag, max_width)?;
+        self.fetch(url).await
+    }
+
+    /// Fetches the file the server has at `url`, whole.
+    pub(crate) async fn fetch(&self, url: Url) -> Result<Vec<u8>> {
         let answer = self
             .http()
             .get(url)

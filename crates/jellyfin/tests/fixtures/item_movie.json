@@ -253,7 +253,19 @@
   }
  },
  "Chapters": [],
- "Trickplay": {},
+ "Trickplay": {
+  "e595bc6eecc1fe60d1cd59b0fd7b6707": {
+   "320": {
+    "Width": 320,
+    "Height": 180,
+    "TileWidth": 10,
+    "TileHeight": 10,
+    "ThumbnailCount": 3,
+    "Interval": 10000,
+    "Bandwidth": 399
+   }
+  }
+ },
  "LocationType": "FileSystem",
  "MediaType": "Video",
  "LockedFields": [],

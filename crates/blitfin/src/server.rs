@@ -2,9 +2,10 @@
 //! what is asked of it, and one of its items as something the player can play.
 
 use crate::{args::ServerArgs, paths, remote};
-use app::{Located, Opened, Pending, Quality, Source};
+use app::{Located, Opened, Pending, Previews, Quality, Source};
 use domain::{
-    Details, ItemId, ItemKind, MediaItem, MediaKind, Page, PlayerCapabilities, QueueItem, UserData,
+    Details, ItemId, ItemKind, MediaItem, MediaKind, Page, PlayerCapabilities, QueueItem,
+    Thumbnails, UserData,
 };
 use futures::channel::mpsc;
 use images::ImageRequest;
@@ -607,10 +608,19 @@ async fn negotiate(
     max_bitrate: Option<u32>,
     start: Duration,
 ) -> Result<(LoadRequest, Agreed), String> {
-    let source = client
-        .playback_source(&item, MediaKind::Video, &capabilities, max_bitrate)
-        .await
-        .map_err(|error| error.to_string())?;
+    // What small pictures there are of it is asked alongside. Playback does without them.
+    let (source, thumbnails) = futures::future::join(
+        client.playback_source(&item, MediaKind::Video, &capabilities, max_bitrate),
+        client.thumbnails(&item),
+    )
+    .await;
+    let source = source.map_err(|error| error.to_string())?;
+    let thumbnails = thumbnails
+        .inspect_err(|error| {
+            log::warn!("an item's small pictures could not be asked about: {error}")
+        })
+        .ok()
+        .and_then(|mut by_source| by_source.remove(&source.media_source_id));
     let url = source
         .url
         .parse()
@@ -659,6 +669,7 @@ async fn negotiate(
         playing,
         audio: source.audio_streams,
         subtitles: source.subtitle_streams,
+        thumbnails,
     };
     Ok((request, agreed))
 }
@@ -670,6 +681,8 @@ struct Agreed {
     playing: NowPlaying,
     audio: Vec<i32>,
     subtitles: Vec<i32>,
+    /// The small pictures the server has of the media source that plays.
+    thumbnails: Option<Thumbnails>,
 }
 
 /// The server's numbers for the audio and the subtitles a report says are on. A player
@@ -770,6 +783,10 @@ impl Source for Playing {
                 .unwrap_or_default(),
         ));
         let (negotiated, item) = (self.negotiated.clone(), item.clone());
+        let (network, client) = (
+            self.connection.network.clone(),
+            self.connection.client.clone(),
+        );
         let asked = {
             let mut negotiated = negotiated.borrow_mut();
             let asked = negotiated.asked.entry(item.clone()).or_default();
@@ -782,6 +799,23 @@ impl Source for Playing {
                 PlayMethod::DirectPlay => "as it is",
                 PlayMethod::Transcode => "converted by the server",
             };
+            let previews = agreed.thumbnails.map(|thumbnails| {
+                let (item, source) = (item.clone(), agreed.playing.media_source_id.clone());
+                // ponytail: every sheet comes from the server each time it is wanted. The
+                // cache on disk that posters have would spare that for what is seen again.
+                let sheet = move |sheet| -> Pending<Vec<u8>> {
+                    let (client, item, source) = (client.clone(), item.clone(), source.clone());
+                    Box::pin(network.run(async move {
+                        let width = thumbnails.width;
+                        let fetched = client.thumbnail_sheet(&item, &source, width, sheet).await;
+                        fetched.map_err(|error| error.to_string())
+                    }))
+                };
+                Previews {
+                    thumbnails,
+                    sheet: Rc::new(sheet),
+                }
+            });
             let mut negotiated = negotiated.borrow_mut();
             if negotiated.asked.get(&item) == Some(&asked) {
                 negotiated.latest = Some(agreed.playing.method);
@@ -790,6 +824,7 @@ impl Source for Playing {
             Ok(Located {
                 request,
                 note: Some(note.to_owned()),
+                previews,
             })
         })
     }
@@ -879,6 +914,7 @@ mod tests {
             // Two subtitle files, numbered first, then what is inside the file.
             audio: vec![3, 4],
             subtitles: vec![5, 0, 1],
+            thumbnails: None,
         };
         let told = |audio: Option<i64>, subtitles: Option<i64>| {
             let report = Report {

@@ -898,3 +898,57 @@ async fn signing_out_ends_the_sign_in_on_the_server() {
     // Once is enough: the token is no good for saying it again.
     assert_eq!(client.sign_out().await, Err(Error::Unauthorized));
 }
+
+/// Needs the small pictures `spikes/fixtures/jellyfin_setup.py` has the server make of the
+/// long clip (six minutes, 854x480).
+#[tokio::test]
+async fn small_pictures_come_on_whole_sheets_and_need_the_sign_in() {
+    let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
+        eprintln!("skipped: BLITFIN_TEST_SERVER is not set");
+        return;
+    };
+    let identity = |device_id: &str| ClientIdentity {
+        client: "Blitfin".into(),
+        device: "live test".into(),
+        device_id: device_id.into(),
+        version: "0.1.0".into(),
+    };
+    let mut client = Jellyfin::new(&server, identity("blitfin-live-thumbnails")).unwrap();
+    client.sign_in("spike", "spike").await.unwrap();
+    let page = client
+        .items(&ItemQuery {
+            recursive: true,
+            kinds: vec![ItemKind::Movie],
+            search: Some("Long".into()),
+            ..ItemQuery::default()
+        })
+        .await
+        .unwrap();
+    let item = &page.items[0].id;
+
+    // A file by itself is its own media source.
+    let shown = client.thumbnails(item).await.unwrap()[&item.0];
+    assert_eq!(
+        (shown.every, shown.count, shown.columns, shown.rows),
+        (std::time::Duration::from_secs(10), 36, 10, 10)
+    );
+    assert_eq!((shown.width, shown.height), (320, 178));
+    let sheet = client
+        .thumbnail_sheet(item, &item.0, shown.width, 0)
+        .await
+        .unwrap();
+    // Thirty-six pictures, and the sheet is still ten by ten of them.
+    assert_eq!(jpeg_size(&sheet), Some((3200, 1780)));
+    assert_eq!(
+        client.thumbnail_sheet(item, &item.0, shown.width, 1).await,
+        Err(Error::NotFound)
+    );
+
+    let stranger = Jellyfin::new(&server, identity("blitfin-live-thumbnails-stranger")).unwrap();
+    assert_eq!(
+        stranger
+            .thumbnail_sheet(item, &item.0, shown.width, 0)
+            .await,
+        Err(Error::Unauthorized)
+    );
+}

@@ -6,14 +6,15 @@
 
 use domain::{
     ImageKind, ItemId, ItemImage, ItemKind, Library, LibraryKind, MediaKind, PersonKind,
-    PlayerCapabilities, SubtitleDelivery, SubtitleFormat, UserData, VideoCapabilities, VideoFormat,
+    PlayerCapabilities, SubtitleDelivery, SubtitleFormat, Thumbnails, UserData, VideoCapabilities,
+    VideoFormat,
 };
 use jellyfin::{
     ClientIdentity, Error, ItemQuery, Jellyfin, NowPlaying, Only, PlayMethod, ServerClock,
     ServerTime, Session, SortBy, SubtitleFile,
 };
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{body_json, body_partial_json, method, path, query_param, query_param_is_missing},
@@ -375,6 +376,64 @@ async fn only_some_of_a_listing_is_asked_for_with_a_filter() {
         };
         client.items(&query).await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn the_small_pictures_of_a_video_come_by_media_source_and_on_sheets() {
+    let server = MockServer::start().await;
+    let movie = fixture("item_movie")["Id"].as_str().unwrap().to_owned();
+    Mock::given(method("GET"))
+        .and(path(format!("/Items/{}", hyphenated(&movie))))
+        .and(query_param("userId", hyphenated(&user_id())))
+        .respond_with(recorded("item_movie"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/Videos/{movie}/Trickplay/320/1.jpg")))
+        .and(query_param("mediaSourceId", movie.as_str()))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"a sheet".to_vec()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = signed_in(&server).await;
+    let item = ItemId::from(movie.as_str());
+
+    // As a server makes them unless told otherwise: one every ten seconds, 320 wide, a
+    // hundred to a sheet. The clip is 25 s long.
+    let shown = Thumbnails {
+        every: Duration::from_secs(10),
+        count: 3,
+        width: 320,
+        height: 180,
+        columns: 10,
+        rows: 10,
+    };
+    assert_eq!(
+        client.thumbnails(&item).await.unwrap(),
+        HashMap::from([(movie.clone(), shown)])
+    );
+    let sheet = |number| client.thumbnail_sheet(&item, &movie, shown.width, number);
+    assert_eq!(sheet(1).await.unwrap(), b"a sheet");
+    // One the server does not have.
+    assert_eq!(sheet(2).await, Err(Error::NotFound));
+    // Unlike an item's other pictures these are asked for with the token, as they have to be.
+    assert_eq!(
+        authorization_headers(&server).await,
+        [ANONYMOUS, SIGNED_IN, SIGNED_IN, SIGNED_IN]
+    );
+
+    // A library that makes none: the item says so with nothing under the name.
+    let server = MockServer::start().await;
+    let mut bare = fixture("item_movie");
+    bare["Trickplay"] = json!({});
+    Mock::given(method("GET"))
+        .and(path(format!("/Items/{}", hyphenated(&movie))))
+        .respond_with(ResponseTemplate::new(200).set_body_json(bare))
+        .mount(&server)
+        .await;
+    let client = signed_in(&server).await;
+    assert_eq!(client.thumbnails(&item).await.unwrap(), HashMap::new());
 }
 
 #[tokio::test]

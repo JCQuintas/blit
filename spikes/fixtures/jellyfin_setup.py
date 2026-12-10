@@ -91,6 +91,25 @@ for _ in range(60):  # library scan is async
         break
     time.sleep(2)
 
+# Small pictures of moments of each video, for a seek bar ("trickplay"): a library has to ask
+# for them, and a task of the server's makes them (UpdateLibraryOptions and StartTask in the
+# spec). Some 30 s for everything the first time, nothing to do after that.
+for folder in call("GET", "/Library/VirtualFolders", token=token):
+    options = folder["LibraryOptions"]
+    if not options.get("EnableTrickplayImageExtraction"):
+        options["EnableTrickplayImageExtraction"] = True
+        call("POST", "/Library/VirtualFolders/LibraryOptions",
+             {"Id": folder["ItemId"], "LibraryOptions": options}, token=token)
+task = next(t for t in call("GET", "/ScheduledTasks", token=token) if t["Key"] == "RefreshTrickplayImages")
+call("POST", "/ScheduledTasks/Running/" + task["Id"], token=token)
+for _ in range(120):
+    videos = call("GET", "/Items", token=token,
+                  query={"userId": user_id, "recursive": "true", "includeItemTypes": "Movie,Episode",
+                         "fields": "Trickplay"})["Items"]
+    if videos and all(video.get("Trickplay") for video in videos):
+        break
+    time.sleep(2)
+
 out = {
     "base_url": BASE,
     "server_version": info["Version"],

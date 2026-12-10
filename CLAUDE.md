@@ -32,7 +32,9 @@ Jellyfin client on GPUI (desktop + web).
   Blitfin's grid, if it has items). On macOS a window that another one covers whole is not
   drawn, and its picture is of what it showed last.
 - `--keys "space right"` with `--check` presses those keys halfway through; `wait:<seconds>`,
-  `type:<text>`, `close` and `quit` can stand among them. The player's keys are in `crates/app/src/keys.rs`
+  `type:<text>`, `point:<x>,<y>` (moves the pointer there; a negative number counts from the
+  right or the bottom, and the seek bar is at `-34`), `close` and `quit` can stand among them.
+  The player's keys are in `crates/app/src/keys.rs`
   (docs/decisions/0018, 0032), the grid's in `crates/blitfin/src/browse.rs`.
 - `BLIT_LOG=info` or `BLITFIN_LOG=info` makes a program say more on standard error (default
   `warn`), including what mpv itself reports, such as the decoder it picked. `debug` adds a
@@ -49,6 +51,7 @@ Jellyfin client on GPUI (desktop + web).
   files, a second season with two languages of audio and subtitles inside, and what is said
   about them (`.nfo` files) included, come from
   `spikes/fixtures/make-media.sh`;
-  `spikes/fixtures/jellyfin_setup.py` makes the server pick up what was added.
+  `spikes/fixtures/jellyfin_setup.py` makes the server pick up what was added, and make the
+  small pictures a seek bar shows (docs/decisions/0033).
 - Logging goes through the `log` crate. Never log an address with its query or a header: both
   can carry an access token.

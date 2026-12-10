@@ -361,7 +361,7 @@ impl Root {
                 .browse
                 .as_ref()
                 .is_some_and(|(browse, _)| browse.read(cx).check()),
-            Screen::Playing { player, .. } => player.update(cx, |player, _| player.check()),
+            Screen::Playing { player, .. } => player.update(cx, |player, cx| player.check(cx)),
         };
         // Nothing runs after this: what is on its way to the server is waited for here.
         if let Some(connection) = &self.connection {

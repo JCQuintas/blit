@@ -1,8 +1,8 @@
 //! What a program plugs into the player window.
 
-use domain::{ItemId, PlayerCapabilities, QueueItem};
+use domain::{ItemId, PlayerCapabilities, QueueItem, Thumbnails};
 use player::{LoadRequest, reporting::Report};
-use std::{future::Future, pin::Pin};
+use std::{future::Future, pin::Pin, rc::Rc};
 
 /// Something a source is still working on. It ends on the UI thread, so it may hold things that
 /// cannot leave it.
@@ -21,6 +21,17 @@ pub struct Located {
     pub request: LoadRequest,
     /// A few words for the window about how it is delivered, if there is anything to say.
     pub note: Option<String>,
+    /// Small pictures of moments of it, where the source has them.
+    pub previews: Option<Previews>,
+}
+
+/// Small pictures of moments of what plays, for the seek bar to show the one under the
+/// pointer.
+#[derive(Clone)]
+pub struct Previews {
+    pub thumbnails: Thumbnails,
+    /// Fetches one sheet of them, counted from 0: a JPEG, as it is encoded.
+    pub sheet: Rc<dyn Fn(u32) -> Pending<Vec<u8>>>,
 }
 
 /// One of the ways a source can deliver what it plays, for the user to pick among.

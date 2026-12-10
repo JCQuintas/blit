@@ -9,7 +9,7 @@ pub use capabilities::{
 };
 pub use media::{
     Details, ImageKind, ItemImage, ItemKind, Library, LibraryKind, MediaItem, Page, Person,
-    PersonKind, UserData,
+    PersonKind, Thumbnails, UserData,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 use uuid::Uuid;
