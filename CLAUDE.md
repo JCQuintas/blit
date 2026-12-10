@@ -65,6 +65,10 @@ Jellyfin client on GPUI (desktop + web).
   `k-max-bitrate` is the quality limit kept, in bits a second: one below what a file takes
   makes the server convert it (`100000` does for the second season's episodes;
   docs/decisions/0042).
+- While something plays, either program is among what plays on the system (Now Playing,
+  MPRIS) and takes its media keys (docs/decisions/0048). A scripted run is not, unless
+  `BLIT_MEDIA_CONTROLS=1` asks, and then says `listed=true`: the keys of the machine it
+  runs on would go to the run.
 - Blitfin keeps access tokens in the system's keychain. For scripted runs, and on machines
   without one, set `BLITFIN_SECRETS=file` together with a `BLITFIN_CONFIG_DIR` of the run's own:
   the tokens then go to plain files there, and nobody's real keychain is touched.

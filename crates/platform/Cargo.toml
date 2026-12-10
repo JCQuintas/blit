@@ -13,6 +13,9 @@ workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 blocking = "1"
 keyring = "4"
+# The system's place for what plays and its media keys (docs/decisions/0048). On Linux over
+# zbus, which the window toolkit brings along already, and not over the C library.
+souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
 
 # For telling the system that something is being watched.
 [target.'cfg(target_os = "macos")'.dependencies]

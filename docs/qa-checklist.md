@@ -221,6 +221,21 @@ and with controllers made up in a Linux kernel (docs/linux-runs.md).
 - [ ] From the server's dashboard, send a message to Blitfin's session: it shows over the
   grid and over a movie, and goes by itself. (0047)
 
+## The system's media controls (0048)
+
+Nothing here was tried by a script: a media key pressed by one is heard by the whole machine.
+
+- [ ] While a film plays, the keyboard's play key pauses it and plays it on. With several
+  things queued (a series), its next and previous keys go through them.
+- [ ] The system's own panel (Control Centre on macOS, the media widget of GNOME or KDE)
+  shows the film's title and how far it is; pause there, and drag its bar: Blitfin
+  follows. The same for Blit with a file.
+- [ ] A headset's button pauses and plays on.
+- [ ] Music plays in another program; start a film: the keys now go to the film. Leave the
+  player: the film is gone from the panel, and the keys go to the music again.
+- [ ] Linux: `playerctl -l` lists `blitfin.instance<number>`; `playerctl play-pause`,
+  `next`, `position 30` do that; two of Blit at once are two entries.
+
 ## Per platform
 
 - [ ] **macOS**: all of the above. Full screen through the green button too.
@@ -231,6 +246,9 @@ and with controllers made up in a Linux kernel (docs/linux-runs.md).
 - [ ] **Windows**: nothing was built or run there yet (0005).
 
 ## Known rough edges, to judge rather than to check
+
+- The system's panel shows the title alone: no picture, no name of the series. At Blitfin's
+  grid nothing is listed there, so a media key does nothing until something plays (0048).
 
 - Subtitles jump up when the control bar shows and back down when it goes (0024).
 - While sound is passed through, the volume keys and mute move the window's volume and

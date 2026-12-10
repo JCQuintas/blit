@@ -14,7 +14,10 @@ use gpui::{
     WindowBackgroundAppearance, WindowBounds, WindowOptions, div, point, prelude::*, px, rgb, rgba,
     size,
 };
-use platform::wake::KeepAwake;
+use platform::{
+    now_playing::{NowPlaying, Pressed, Told},
+    wake::KeepAwake,
+};
 use player::{
     Advance, CommandSource, Instant, LocalAuthority, PlaybackCommand, PlaybackSession,
     PlaybackState, Player as _, PlayerEvent, SessionEvent, Status, TrackId, TrackKind,
@@ -315,6 +318,9 @@ pub struct PlayerView {
     /// Held while something plays and is not paused: nobody touches the keyboard then, and
     /// the display must stay on all the same.
     awake: Option<KeepAwake>,
+    /// This program among what plays on the system, with the system's keys for it, and the
+    /// ear for those.
+    system: Option<(NowPlaying, Task<()>)>,
     /// When the source is due to hear about playback.
     reports: ReportSchedule,
     /// Which item each queue entry the session asked about is, for the reports.
@@ -392,6 +398,7 @@ impl PlayerView {
             skipped: HashSet::new(),
             started: false,
             awake: None,
+            system: None,
             reports: ReportSchedule::new(),
             items: HashMap::new(),
             problem: None,
@@ -454,6 +461,11 @@ impl PlayerView {
         }
 
         self.hold(Box::new(player));
+        // A scripted run leaves the system's list of what plays alone, unless it is asked
+        // to: the machine it runs on may be playing somebody's music.
+        if !silent || std::env::var("BLIT_MEDIA_CONTROLS").is_ok_and(|asked| asked == "1") {
+            self.list_on_the_system(cx);
+        }
         cx.spawn(async move |this, cx| {
             while let Some(event) = events.next().await {
                 if this
@@ -494,6 +506,60 @@ impl PlayerView {
             .ok();
         })
         .detach();
+    }
+
+    /// Puts this program among what plays on the system and hears what the system asks of
+    /// it: its media keys, a headset's button, controls of its own.
+    fn list_on_the_system(&mut self, cx: &mut Context<Self>) {
+        // The system speaks on a thread of its own choosing; this carries it to the UI's.
+        let (sender, mut asked) = mpsc::unbounded();
+        let entry = NowPlaying::new(move |pressed| {
+            let _ = sender.unbounded_send(pressed);
+        });
+        let heard = cx.spawn(async move |this, cx| {
+            while let Some(pressed) = asked.next().await {
+                if this
+                    .update(cx, |this, cx| this.pressed(pressed, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        self.system = Some((entry, heard));
+    }
+
+    /// What the system asked for. It comes from outside, so nothing in it is taken on trust:
+    /// a place is no further than the end.
+    fn pressed(&mut self, pressed: Pressed, cx: &mut Context<Self>) {
+        let command = match pressed {
+            Pressed::Play => Some(PlaybackCommand::Play),
+            Pressed::Pause => Some(PlaybackCommand::Pause),
+            Pressed::Toggle => Some(PlaybackCommand::TogglePause),
+            Pressed::Next => Some(PlaybackCommand::Next),
+            Pressed::Previous => Some(PlaybackCommand::Previous),
+            // Where there is somewhere to go back to, stopping is going back there.
+            Pressed::Stop if self.options.can_go_back => return cx.emit(Back),
+            Pressed::Stop => Some(PlaybackCommand::Stop),
+            Pressed::To(to) => self.loaded().map(|state| {
+                PlaybackCommand::Seek(state.duration.map_or(to, |length| to.min(length)))
+            }),
+            Pressed::Step { forward, by } => self.step_command(forward, by.unwrap_or(STEP)),
+        };
+        if let Some(command) = command {
+            self.dispatch(command, CommandSource::MediaKeys, cx);
+        }
+    }
+
+    /// What plays, as the system is told: nothing until something is loaded.
+    fn told(&self) -> Option<Told> {
+        let state = self.loaded()?;
+        Some(Told {
+            title: self.title.clone(),
+            duration: state.duration,
+            position: state.position,
+            paused: state.paused,
+        })
     }
 
     fn on_player_event(&mut self, event: PlayerEvent, cx: &mut Context<Self>) {
@@ -557,8 +623,8 @@ impl PlayerView {
             Request::VolumeUp => self.volume_step(1.),
             Request::VolumeDown => self.volume_step(-1.),
             Request::ToggleMute => self.mute_toggle(),
-            Request::StepBack => self.step_command(false),
-            Request::StepForward => self.step_command(true),
+            Request::StepBack => self.step_command(false, STEP),
+            Request::StepForward => self.step_command(true, STEP),
         };
         if let Some(command) = command {
             self.dispatch(command, source, cx);
@@ -596,18 +662,18 @@ impl PlayerView {
 
     /// Goes [`STEP`] forward or back, and no further than either end.
     fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
-        if let Some(command) = self.step_command(forward) {
+        if let Some(command) = self.step_command(forward, STEP) {
             self.press(command, cx);
         }
     }
 
     /// The command for a step back or on, no further than either end.
-    fn step_command(&self, forward: bool) -> Option<PlaybackCommand> {
+    fn step_command(&self, forward: bool, by: Duration) -> Option<PlaybackCommand> {
         let state = self.loaded()?;
         let target = if forward {
-            state.position + STEP
+            state.position.saturating_add(by)
         } else {
-            state.position.saturating_sub(STEP)
+            state.position.saturating_sub(by)
         };
         let target = state.duration.map_or(target, |length| target.min(length));
         Some(PlaybackCommand::Seek(target))
@@ -1140,6 +1206,10 @@ impl PlayerView {
                 cx.emit(Finished);
             }
         }
+        let told = self.told();
+        if let Some((system, _)) = &mut self.system {
+            system.tell(told.as_ref());
+        }
         cx.notify();
     }
 
@@ -1203,6 +1273,9 @@ impl PlayerView {
     /// does the same; this is for when the view outlives what it played, as at quitting.
     pub fn stop(&mut self) {
         self.awake = None;
+        if let Some((system, _)) = &mut self.system {
+            system.tell(None);
+        }
         if let Some(report) = self.reports.finish() {
             self.report(report);
         }
@@ -1465,8 +1538,14 @@ impl PlayerView {
         let skip = self.skippable().map(|segment| skip_label(segment.kind));
         let skip = skip.map_or_else(String::new, |skip| format!(" skip={skip:?}"));
         let passed = self.passed_through();
+        // Said only where the system has this program among what plays.
+        let listed = self
+            .system
+            .as_ref()
+            .is_some_and(|(system, _)| system.holds());
+        let listed = if listed { " listed=true" } else { "" };
         println!(
-            "check: status={status} item={place:?} audio={audio:?} passed={passed} subtitles={subtitles:?}{list}{skip} next={next:?} pointed={pointed:?} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
+            "check: status={status} item={place:?} audio={audio:?} passed={passed} subtitles={subtitles:?}{list}{skip}{listed} next={next:?} pointed={pointed:?} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
             position.as_secs_f64(),
             self.title,
             self.problem
@@ -2780,6 +2859,46 @@ mod tests {
         assert_eq!(cx.debug_bounds("previous"), None);
         cx.simulate_keystrokes("n");
         assert_eq!(handle.loaded(), Some(fake_url(&ItemId::from("item-1"))));
+    }
+
+    #[gpui::test]
+    fn the_system_is_told_what_plays_and_what_it_asks_is_done(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+        let told = view.read_with(cx, |this, _| this.told()).unwrap();
+        assert_eq!(told.title, view.read_with(cx, |this, _| this.title.clone()));
+        assert_eq!(
+            (told.duration, told.position, told.paused),
+            (Some(FAKE_DURATION), Duration::ZERO, false)
+        );
+
+        let mut press = |pressed: Pressed| view.update(cx, |this, cx| this.pressed(pressed, cx));
+        press(Pressed::Toggle);
+        press(Pressed::Play);
+        press(Pressed::Pause);
+        press(Pressed::To(Duration::from_secs(30)));
+        let (forward, by) = (true, Some(Duration::from_secs(15)));
+        press(Pressed::Step { forward, by });
+        let (forward, by) = (false, None);
+        press(Pressed::Step { forward, by });
+        // What comes from outside is no further than the end, whatever it says.
+        press(Pressed::To(Duration::MAX));
+        let (forward, by) = (true, Some(Duration::MAX));
+        press(Pressed::Step { forward, by });
+        assert_eq!(
+            handle.calls(),
+            [
+                Call::SetPaused(true),
+                Call::SetPaused(false),
+                Call::SetPaused(true),
+                Call::Seek(Duration::from_secs(30)),
+                Call::Seek(Duration::from_secs(45)),
+                Call::Seek(Duration::from_secs(45) - STEP),
+                Call::Seek(FAKE_DURATION),
+                Call::Seek(FAKE_DURATION),
+            ]
+        );
+        let told = view.read_with(cx, |this, _| this.told()).unwrap();
+        assert_eq!((told.position, told.paused), (FAKE_DURATION, true));
     }
 
     #[gpui::test]
