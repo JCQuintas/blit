@@ -8,6 +8,7 @@ Status: accepted (2026-12-04). Plan §6.4: other clients can tell Blitfin what t
   `POST /Sessions/Capabilities/Full`): it plays video, supports media control, and takes the
   general commands `VolumeUp`, `VolumeDown`, `Mute`, `Unmute`, `ToggleMute`, `SetVolume` and
   `ToggleFullscreen`. A 12.4.0 server then lists the session with `SupportsRemoteControl`.
+  (Since ADR 0043 also `SetAudioStreamIndex` and `SetSubtitleStreamIndex`.)
 - **What is asked is read into one type** (`jellyfin::RemoteCommand::read`, from the socket's
   `Playstate`, `GeneralCommand` and `Play` messages): pause, unpause, toggle, stop, seek, next,
   previous, the volume and mute commands, full screen, and a request to play items. Anything

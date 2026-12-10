@@ -2,7 +2,7 @@
 //! what is asked of it, and one of its items as something the player can play.
 
 use crate::{args::ServerArgs, paths, remote, tracks};
-use app::{Located, Opened, Pending, Previews, Quality, Source};
+use app::{Located, Numbered, Opened, Pending, Previews, Quality, Source};
 use domain::{
     Details, ItemId, ItemKind, MediaItem, MediaKind, Page, PlayerCapabilities, QueueItem,
     Thumbnails, UserData,
@@ -846,9 +846,10 @@ async fn negotiate(
         request.subtitle_track = source.subtitle_track.map_or(SubtitleStart::Off, |track| {
             SubtitleStart::Track(TrackId(track.into()))
         });
-        // Unless somebody picked otherwise for the series this is of.
-        start_with(&wanted, &mut source, &mut request);
     }
+    // Unless somebody picked otherwise for the series this is of. For a conversion that is
+    // its subtitles, which come as files beside it; its audio was asked for above.
+    start_with(&wanted, &mut source, &mut request);
     request.external_subtitles = source
         .subtitles
         .into_iter()
@@ -903,13 +904,13 @@ fn other_audio(wanted: &tracks::Choice, source: &PlaybackSource) -> Option<Audio
     offered.find(|choice| same(&choice.language)).cloned()
 }
 
-/// Starts a file played as it is with what somebody picked for its series: the audio in
-/// that language, the subtitles in theirs, or none. What the file does not have leaves the
-/// server's pick standing. To be called before the subtitle files are handed on: which of
-/// them is on is changed here.
-// ponytail: by language alone, and for a file played as it is. Two tracks of one language,
-// as with a commentary, are the first of them; a conversion keeps the server's pick. Tell
-// tracks by their titles, and ask the server for the streams, when somebody misses either.
+/// Starts what plays with what somebody picked for its series: the audio in that language,
+/// the subtitles in theirs, or none. What it does not have leaves the server's pick
+/// standing. To be called before the subtitle files are handed on: which of them is on is
+/// changed here. A conversion has one audio track, which [`other_audio`] sees to, and its
+/// subtitles as files.
+// ponytail: by language alone. Two tracks of one language, as with a commentary, are the
+// first of them. Tell tracks by their titles when somebody misses that.
 fn start_with(wanted: &tracks::Choice, source: &mut PlaybackSource, request: &mut LoadRequest) {
     let place = |languages: &[Option<String>], wanted: &str| {
         let same = |said: &Option<String>| {
@@ -961,6 +962,26 @@ struct Agreed {
 fn stream_of(numbers: &[i32], TrackId(track): TrackId) -> Option<i32> {
     let at = usize::try_from(track - 1).ok()?;
     numbers.get(at).copied()
+}
+
+/// What the server's number for a stream is to the player's window: for the audio of a
+/// conversion one of the streams it can be asked for with, otherwise a track of the player's.
+fn numbered(agreed: &Agreed, kind: TrackKind, number: i32) -> Option<Numbered> {
+    let track = |numbers: &[i32]| {
+        let at = numbers.iter().position(|stream| *stream == number)?;
+        let track = i64::try_from(at + 1).ok()?;
+        Some(Numbered::Track(TrackId(track)))
+    };
+    match kind {
+        TrackKind::Audio if agreed.playing.method == PlayMethod::Transcode => {
+            let mut offered = agreed.audio_choices.iter();
+            let at = offered.position(|choice| choice.stream == number);
+            at.map(Numbered::Audio)
+        }
+        TrackKind::Audio => track(&agreed.audio),
+        TrackKind::Subtitle => track(&agreed.subtitles),
+        TrackKind::Video => None,
+    }
 }
 
 /// The audio a conversion can be had with, the one in it on: `wanted` if one was asked for
@@ -1202,6 +1223,11 @@ impl Source for Playing {
         self.keep_for_series(item, kind, language);
     }
 
+    fn numbered(&self, item: &ItemId, kind: TrackKind, number: i32) -> Option<Numbered> {
+        let negotiated = self.negotiated.borrow();
+        numbered(negotiated.by_item.get(item)?, kind, number)
+    }
+
     fn audio(&self, item: &ItemId) -> Vec<Quality> {
         let negotiated = self.negotiated.borrow();
         let wanted = self.audio_wanted.get(item).map(|choice| choice.stream);
@@ -1422,6 +1448,10 @@ mod tests {
             offered.iter().map(|audio| audio.on).collect()
         };
         let converted = agreed(PlayMethod::Transcode);
+        // By the server's number, the audio of a conversion is one of those to ask for.
+        let audio = |number| numbered(&converted, TrackKind::Audio, number);
+        assert_eq!(audio(3), Some(Numbered::Audio(2)));
+        assert_eq!(audio(7), None);
         assert_eq!(on(&converted, None), [false, true, false]);
         assert_eq!(on(&converted, Some(3)), [false, false, true]);
         assert_eq!(audio_offered(&converted, None)[2].name, "Audio in por");
@@ -1447,6 +1477,13 @@ mod tests {
             audio_choices: Vec::new(),
             thumbnails: None,
         };
+        // And the other way, for another client that asks by them.
+        let track = |track| Some(Numbered::Track(TrackId(track)));
+        assert_eq!(numbered(&agreed, TrackKind::Audio, 4), track(2));
+        assert_eq!(numbered(&agreed, TrackKind::Subtitle, 5), track(1));
+        assert_eq!(numbered(&agreed, TrackKind::Subtitle, 1), track(3));
+        assert_eq!(numbered(&agreed, TrackKind::Subtitle, 4), None);
+        assert_eq!(numbered(&agreed, TrackKind::Video, 0), None);
         let told = |audio: Option<i64>, subtitles: Option<i64>| {
             let report = Report {
                 kind: ReportKind::Progress,

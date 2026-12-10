@@ -13,7 +13,7 @@ use domain::{ItemId, MediaItem};
 use futures::StreamExt as _;
 use gpui::{App, Context, Entity, Subscription, Task, Window, div, prelude::*, rgb};
 use jellyfin::{ItemQuery, PlayOrder, RemoteCommand};
-use player::{CommandSource, PlaybackCommand};
+use player::{CommandSource, PlaybackCommand, TrackKind};
 use std::time::Duration;
 
 enum Screen {
@@ -393,6 +393,8 @@ impl Root {
             Asked::VolumeUp => Request::VolumeUp,
             Asked::VolumeDown => Request::VolumeDown,
             Asked::ToggleMute => Request::ToggleMute,
+            Asked::SetAudioStream(stream) => Request::Track(TrackKind::Audio, Some(stream)),
+            Asked::SetSubtitleStream(stream) => Request::Track(TrackKind::Subtitle, stream),
         };
         if let Screen::Playing { player, .. } = &self.screen {
             player.update(cx, |player, cx| {

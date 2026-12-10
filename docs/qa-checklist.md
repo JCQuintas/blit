@@ -186,10 +186,13 @@ and with controllers made up in a Linux kernel (docs/linux-runs.md).
 - [ ] With another window in front, the controller does nothing here.
 - [ ] Rest a thumb on a stick without pushing it: nothing moves.
 
-## Being controlled (0022)
+## Being controlled (0022, 0043)
 
 - [ ] In Jellyfin's web or mobile client, "Play on" lists Blitfin. Play something on it, pause,
   seek, change the volume, stop.
+- [ ] From there, on something with two languages: pick the other audio, other subtitles,
+  no subtitles. Blitfin follows each. The same after turning Blitfin's quality down until
+  it says "converted by the server". (0043)
 
 ## Per platform
 

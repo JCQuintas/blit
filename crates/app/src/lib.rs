@@ -20,5 +20,5 @@ mod window;
 
 pub use icons::Icon;
 pub use shot::screenshot;
-pub use source::{Located, Opened, Pending, Previews, Quality, Source};
+pub use source::{Located, Numbered, Opened, Pending, Previews, Quality, Source};
 pub use window::{Back, Check, Finished, PlayerOptions, PlayerView, Request, Step, play, run};

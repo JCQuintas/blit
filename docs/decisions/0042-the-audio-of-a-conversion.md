@@ -72,13 +72,15 @@ Gate: format, lint for both targets and the tests pass.
 ## Not done, not verified
 
 - **Subtitles of a conversion** are as before: those the server hands over as files beside
-  it. Burned-in subtitles are not built.
+  it. Burned-in subtitles are not built. (What a series keeps of them holds for a
+  conversion since ADR 0043.)
 - A track picked in the player and the quality then turned down far enough to convert: not
   tried in a run, since no step of the quality list is below what the test clips take.
 - By language alone for a series: of two streams in one language it is the first.
 - Each pick is a new conversion on the server; the one before ends with the report that
   its playback stopped.
 - Another client asking for another audio stream is not acted on, converted or not.
+  (It is since ADR 0043.)
 - In the program nobody listened: that it was Portuguese is what the server said it sent.
   The pitch was measured of what the server sends, asked the same way from a script.
 - Not run on Linux.

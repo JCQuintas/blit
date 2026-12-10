@@ -1,7 +1,7 @@
 //! What a program plugs into the player window.
 
 use domain::{ItemId, PlayerCapabilities, QueueItem, Thumbnails};
-use player::{LoadRequest, Track, TrackKind, reporting::Report};
+use player::{LoadRequest, Track, TrackId, TrackKind, reporting::Report};
 use std::{future::Future, pin::Pin, rc::Rc};
 
 /// Something a source is still working on. It ends on the UI thread, so it may hold things that
@@ -32,6 +32,15 @@ pub struct Previews {
     pub thumbnails: Thumbnails,
     /// Fetches one sheet of them, counted from 0: a JPEG, as it is encoded.
     pub sheet: Rc<dyn Fn(u32) -> Pending<Vec<u8>>>,
+}
+
+/// What a number that a source counts the tracks of an item by is to the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Numbered {
+    /// One of the player's tracks.
+    Track(TrackId),
+    /// One of [`Source::audio`], by its place there.
+    Audio(usize),
 }
 
 /// One of the ways a source can deliver what it plays, for the user to pick among.
@@ -79,6 +88,13 @@ pub trait Source {
     /// The user picked the one at `index` of [`Source::audio`] for `item`. The window has it
     /// located again right away.
     fn set_audio(&mut self, _item: &ItemId, _index: usize) {}
+
+    /// What `number` is, where the source has numbers of its own for the tracks of `item`,
+    /// as a server has for the streams of a file: for whoever asks for a track by one, as
+    /// another client does. `None` for a number it does not know.
+    fn numbered(&self, _item: &ItemId, _kind: TrackKind, _number: i32) -> Option<Numbered> {
+        None
+    }
 
     /// Something about the playback of `item` is due to be told to whoever keeps track of it
     /// (see `player::reporting`). Nobody waits for it.

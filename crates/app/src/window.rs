@@ -3,7 +3,7 @@ use crate::{
     keys, pad,
     picture::{Picture, TRANSPARENT_WINDOW},
     seek_bar::{SeekBar, SeekTo},
-    source::{Located, Opened, Previews, Quality, Source},
+    source::{Located, Numbered, Opened, Previews, Quality, Source},
     tracks,
 };
 use domain::{ItemId, PlayerCapabilities, QueueId};
@@ -268,6 +268,9 @@ impl EventEmitter<Finished> for PlayerView {}
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     Command(PlaybackCommand),
+    /// A track by the number the source counts it by ([`Source::numbered`]), which is how
+    /// another client names it; `None` for no subtitles.
+    Track(TrackKind, Option<i32>),
     /// One step louder, as the up arrow.
     VolumeUp,
     VolumeDown,
@@ -522,12 +525,36 @@ impl PlayerView {
     pub fn request(&mut self, request: Request, source: CommandSource, cx: &mut Context<Self>) {
         let command = match request {
             Request::Command(command) => Some(command),
+            Request::Track(kind, number) => self.numbered(kind, number, cx),
             Request::VolumeUp => self.volume_step(1.),
             Request::VolumeDown => self.volume_step(-1.),
             Request::ToggleMute => self.mute_toggle(),
         };
         if let Some(command) = command {
             self.dispatch(command, source, cx);
+        }
+    }
+
+    /// The command for the track the source counts as `number`. Where that is audio the
+    /// source delivers by itself, it is told to, and there is no command.
+    fn numbered(
+        &mut self,
+        kind: TrackKind,
+        number: Option<i32>,
+        cx: &mut Context<Self>,
+    ) -> Option<PlaybackCommand> {
+        let Some(number) = number else {
+            // Only subtitles can be none.
+            let none = PlaybackCommand::SelectTrack(kind, None);
+            return (kind == TrackKind::Subtitle).then_some(none);
+        };
+        let item = self.playing_item()?;
+        match self.source.numbered(item, kind, number)? {
+            Numbered::Track(track) => Some(PlaybackCommand::SelectTrack(kind, Some(track))),
+            Numbered::Audio(index) => {
+                self.set_audio(index, cx);
+                None
+            }
         }
     }
 
@@ -1745,6 +1772,17 @@ mod tests {
         fn set_audio(&mut self, _: &ItemId, index: usize) {
             self.0.set(index);
         }
+
+        /// Its audio is numbered from 1; its subtitles as the player's tracks, up to 5.
+        fn numbered(&self, _: &ItemId, kind: TrackKind, number: i32) -> Option<Numbered> {
+            match kind {
+                TrackKind::Audio => {
+                    let at = usize::try_from(number - 1).ok();
+                    at.filter(|at| *at < 2).map(Numbered::Audio)
+                }
+                _ => (number < 5).then(|| Numbered::Track(TrackId(number.into()))),
+            }
+        }
     }
 
     #[gpui::test]
@@ -1776,7 +1814,7 @@ mod tests {
         cx.simulate_keystrokes("a");
         hear(&view, &handle, cx);
         assert_eq!(on.get(), 0);
-        assert_eq!(handle.calls(), [Call::Load(again)]);
+        assert_eq!(handle.calls(), [Call::Load(again.clone())]);
 
         // With two audio tracks inside what plays, the choice is the player's again.
         handle.emit(offers(1, None));
@@ -1786,6 +1824,36 @@ mod tests {
         let second = Call::SelectTrack(TrackKind::Audio, Some(TrackId(2)));
         assert_eq!(handle.calls(), [second]);
         assert_eq!(on.get(), 0);
+
+        // Asked for from elsewhere by the source's own numbers: the source says what each
+        // is. A track of the player's is switched to, no number is no subtitles, a number
+        // the source does not know asks for nothing, and its own audio is its to deliver.
+        handle.clear_calls();
+        let ask = |kind, number, cx: &mut VisualTestContext| {
+            view.update(cx, |this, cx| {
+                this.request(
+                    Request::Track(kind, number),
+                    CommandSource::RemoteSession,
+                    cx,
+                );
+            });
+        };
+        ask(TrackKind::Subtitle, Some(1), cx);
+        ask(TrackKind::Subtitle, None, cx);
+        ask(TrackKind::Subtitle, Some(9), cx);
+        ask(TrackKind::Audio, Some(9), cx);
+        ask(TrackKind::Audio, None, cx);
+        ask(TrackKind::Audio, Some(2), cx);
+        hear(&view, &handle, cx);
+        assert_eq!(on.get(), 1);
+        assert_eq!(
+            handle.calls(),
+            [
+                Call::SelectTrack(TrackKind::Subtitle, Some(TrackId(1))),
+                Call::SelectTrack(TrackKind::Subtitle, None),
+                Call::Load(again)
+            ]
+        );
     }
 
     fn playing_from(

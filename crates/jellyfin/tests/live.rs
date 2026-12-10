@@ -777,6 +777,10 @@ async fn another_client_can_tell_this_one_what_to_do() {
         commands.contains("SetVolume") && commands.contains("ToggleMute"),
         "{commands}"
     );
+    assert!(
+        commands.contains("SetAudioStreamIndex") && commands.contains("SetSubtitleStreamIndex"),
+        "{commands}"
+    );
     let session_id = session["Id"].as_str().unwrap().to_owned();
 
     // The other client. It asks the way any client does: over HTTP, with its own sign-in.
@@ -818,6 +822,13 @@ async fn another_client_can_tell_this_one_what_to_do() {
         Some(serde_json::json!({ "Name": "ToggleMute" })),
     )
     .await;
+    // Streams by the server's numbers, the way its own web client sends them.
+    let audio = serde_json::json!({ "Name": "SetAudioStreamIndex", "Arguments": { "Index": "2" } });
+    ask("Command", &[], Some(audio)).await;
+    let none = serde_json::json!(
+        { "Name": "SetSubtitleStreamIndex", "Arguments": { "Index": "-1" } }
+    );
+    ask("Command", &[], Some(none)).await;
     let play = [
         ("playCommand", "PlayNow"),
         ("itemIds", item.0.as_str()),
@@ -829,7 +840,7 @@ async fn another_client_can_tell_this_one_what_to_do() {
     let mut asked = Vec::new();
     let mut unread = Vec::new();
     tokio::time::timeout(Duration::from_secs(15), async {
-        while asked.len() < 6 {
+        while asked.len() < 8 {
             let frame = socket.next().await.expect("the socket closed").unwrap();
             let Message::Text(text) = frame else { continue };
             let received = protocol.received(text.as_str(), jellyfin_instant());
@@ -854,6 +865,8 @@ async fn another_client_can_tell_this_one_what_to_do() {
             RemoteCommand::Seek(Duration::from_secs(90)),
             RemoteCommand::SetVolume(35),
             RemoteCommand::ToggleMute,
+            RemoteCommand::SetAudioStream(2),
+            RemoteCommand::SetSubtitleStream(None),
             RemoteCommand::Play {
                 items: vec![item],
                 first: 0,

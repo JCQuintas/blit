@@ -41,6 +41,10 @@ pub enum RemoteCommand {
     Unmute,
     ToggleMute,
     ToggleFullscreen,
+    /// The audio stream to switch to, by the server's number for it.
+    SetAudioStream(i32),
+    /// The subtitles to switch to, by the server's number; `None` for no subtitles.
+    SetSubtitleStream(Option<i32>),
     Play {
         items: Vec<ItemId>,
         /// Which of `items` to start with.
@@ -53,7 +57,7 @@ pub enum RemoteCommand {
 
 /// The general commands this client takes, which is what the server is told and what other
 /// clients then offer. Keep it in step with [`RemoteCommand::read`].
-const GENERAL_COMMANDS: [types::GeneralCommandType; 7] = [
+const GENERAL_COMMANDS: [types::GeneralCommandType; 9] = [
     types::GeneralCommandType::VolumeUp,
     types::GeneralCommandType::VolumeDown,
     types::GeneralCommandType::Mute,
@@ -61,6 +65,8 @@ const GENERAL_COMMANDS: [types::GeneralCommandType; 7] = [
     types::GeneralCommandType::ToggleMute,
     types::GeneralCommandType::SetVolume,
     types::GeneralCommandType::ToggleFullscreen,
+    types::GeneralCommandType::SetAudioStreamIndex,
+    types::GeneralCommandType::SetSubtitleStreamIndex,
 ];
 
 impl RemoteCommand {
@@ -72,6 +78,16 @@ impl RemoteCommand {
         let ticks = |name: &str| {
             let ticks = data.get(name).and_then(Value::as_u64).unwrap_or(0);
             Duration::from_nanos(ticks.saturating_mul(100))
+        };
+        // Arguments are texts; a number is taken too.
+        let number = |name: &str| match data.get("Arguments")?.get(name)? {
+            Value::String(number) => number.trim().parse::<f64>().ok(),
+            number => number.as_f64(),
+        };
+        // A stream's number, whole and small; the server says -1 for none.
+        let stream = || {
+            let stream = number("Index")?;
+            (stream.fract() == 0. && (-1. ..1e6).contains(&stream)).then_some(stream as i32)
         };
         match message.kind.as_str() {
             "Playstate" => match text("Command")? {
@@ -91,12 +107,12 @@ impl RemoteCommand {
                 "Unmute" => Some(Self::Unmute),
                 "ToggleMute" => Some(Self::ToggleMute),
                 "ToggleFullscreen" => Some(Self::ToggleFullscreen),
+                "SetAudioStreamIndex" => stream().filter(|at| *at >= 0).map(Self::SetAudioStream),
+                "SetSubtitleStreamIndex" => {
+                    stream().map(|at| Self::SetSubtitleStream((at >= 0).then_some(at)))
+                }
                 "SetVolume" => {
-                    // Arguments are texts; a number is taken too.
-                    let volume = match data.get("Arguments")?.get("Volume")? {
-                        Value::String(volume) => volume.trim().parse::<f64>().ok()?,
-                        volume => volume.as_f64()?,
-                    };
+                    let volume = number("Volume")?;
                     volume
                         .is_finite()
                         .then(|| Self::SetVolume(volume.clamp(0., 100.).round() as u8))
@@ -214,6 +230,36 @@ mod tests {
         assert_eq!(volume(json!("loud")), None);
         assert_eq!(volume(json!("NaN")), None);
         assert_eq!(general("SetVolume"), None);
+
+        // A stream by the server's number, as text or as a number; -1 is no subtitles.
+        let stream = |name: &str, index: Value| {
+            let data = json!({ "Name": name, "Arguments": { "Index": index } });
+            read("GeneralCommand", data)
+        };
+        let (audio, subtitles) = ("SetAudioStreamIndex", "SetSubtitleStreamIndex");
+        assert_eq!(
+            stream(audio, json!("2")),
+            Some(RemoteCommand::SetAudioStream(2))
+        );
+        assert_eq!(
+            stream(audio, json!(0)),
+            Some(RemoteCommand::SetAudioStream(0))
+        );
+        assert_eq!(stream(audio, json!("-1")), None);
+        assert_eq!(stream(audio, json!("second")), None);
+        assert_eq!(stream(audio, json!(1.5)), None);
+        assert_eq!(general(audio), None);
+        let read = |index| stream(subtitles, index);
+        assert_eq!(
+            read(json!("3")),
+            Some(RemoteCommand::SetSubtitleStream(Some(3)))
+        );
+        assert_eq!(
+            read(json!(-1)),
+            Some(RemoteCommand::SetSubtitleStream(None))
+        );
+        assert_eq!(read(json!("-2")), None);
+        assert_eq!(read(json!("1e9")), None);
     }
 
     #[test]
