@@ -365,21 +365,45 @@ impl Connection {
         })
     }
 
-    /// What a home screen starts with: what the user left in the middle, and the episodes
-    /// that come next in the series they are watching.
+    /// What a home screen starts with, as named rows in the order they are shown: what the
+    /// user left in the middle, the episodes that come next in the series they are watching,
+    /// and what is newest in each library. A row may be empty.
     pub(crate) fn home(
         &self,
-    ) -> impl Future<Output = Result<(Vec<MediaItem>, Vec<MediaItem>), String>> + use<> {
+    ) -> impl Future<Output = Result<Vec<(String, Vec<MediaItem>)>, String>> + use<> {
         /// As many as fit in a row or two.
         const SHELF: usize = 12;
         let client = self.client.clone();
         self.network.run(async move {
             let resume = client.resume_items(SHELF).await;
             let next_up = client.next_up(SHELF).await;
-            Ok((
-                resume.map_err(|error| error.to_string())?,
-                next_up.map_err(|error| error.to_string())?,
-            ))
+            let mut shelves = vec![
+                (
+                    "Continue watching".to_owned(),
+                    resume.map_err(|error| error.to_string())?,
+                ),
+                (
+                    "Next up".to_owned(),
+                    next_up.map_err(|error| error.to_string())?,
+                ),
+            ];
+            // The libraries are what the server lists at the top that is a plain folder; its
+            // own folder for playlists is not one of them.
+            let top = client.items(&ItemQuery::default()).await;
+            let libraries = top.map_err(|error| error.to_string())?.items;
+            for library in libraries {
+                if library.kind != ItemKind::Folder {
+                    continue;
+                }
+                match client.latest(&library.id, SHELF).await {
+                    Ok(latest) => shelves.push((format!("Latest in {}", library.name), latest)),
+                    // Home does without it.
+                    Err(error) => {
+                        log::warn!("what is new in a library could not be listed: {error}")
+                    }
+                }
+            }
+            Ok(shelves)
         })
     }
 

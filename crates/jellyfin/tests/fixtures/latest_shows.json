@@ -1,0 +1,33 @@
+[
+ {
+  "Name": "Spike Show",
+  "ServerId": "bd9c0d97a0454183a10837b4de223618",
+  "Id": "c2de6b6fbaa96f2e3a9bdc6853ef287c",
+  "ChannelId": null,
+  "ProductionYear": 2026,
+  "IsFolder": true,
+  "Type": "Series",
+  "UserData": {
+   "PlayedPercentage": 25,
+   "UnplayedItemCount": 3,
+   "PlaybackPositionTicks": 0,
+   "PlayCount": 0,
+   "IsFavorite": false,
+   "Played": false,
+   "Key": "c2de6b6f-baa9-6f2e-3a9b-dc6853ef287c",
+   "ItemId": "c2de6b6fbaa96f2e3a9bdc6853ef287c"
+  },
+  "AirDays": [],
+  "ImageTags": {
+   "Primary": "5e1fb6c3160daa7da814eb03d2197517"
+  },
+  "BackdropImageTags": [],
+  "ImageBlurHashes": {
+   "Primary": {
+    "5e1fb6c3160daa7da814eb03d2197517": "d^Glt-?=%L]royoej[o3fQfQfQfQoyoej[o3fQfQfQfQ"
+   }
+  },
+  "LocationType": "FileSystem",
+  "MediaType": "Unknown"
+ }
+]

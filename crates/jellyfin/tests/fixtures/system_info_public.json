@@ -1,5 +1,5 @@
 {
- "LocalAddress": "http://10.88.0.5:8096",
+ "LocalAddress": "http://10.88.0.2:8096",
  "ServerName": "d7a1bc824820",
  "Version": "12.4.0",
  "ProductName": "Jellyfin Server",

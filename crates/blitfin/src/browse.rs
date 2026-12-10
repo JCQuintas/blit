@@ -273,6 +273,9 @@ struct Level {
     problem: Option<String>,
     /// Which card is selected, counting all the level's cards as they are laid out.
     selected: usize,
+    /// The user has moved the selection or picked something here. Until then the selection is
+    /// on the first card, whatever arrives before it.
+    moved: bool,
     scroll: UniformListScrollHandle,
     /// Dropped with the level, which stops asking for what nobody looks at any more.
     loading: Task<()>,
@@ -288,6 +291,7 @@ impl Level {
             total: None,
             problem: None,
             selected: 0,
+            moved: false,
             scroll: UniformListScrollHandle::default(),
             loading: Task::ready(()),
         }
@@ -316,10 +320,9 @@ pub(crate) struct Browse {
     trouble: Option<String>,
     /// From home down to where the user is. Never empty.
     levels: Vec<Level>,
-    /// At home, before the libraries: what the user left in the middle.
-    resume: Vec<MediaItem>,
-    /// And the episodes that come next in the series they are watching.
-    next_up: Vec<MediaItem>,
+    /// At home, before the libraries: named rows of what there is to go on with and what is
+    /// new, in the order they are shown. A row may be empty, and is not shown then.
+    shelves: Vec<(String, Vec<MediaItem>)>,
     /// Replaced when home is asked for again.
     home_loading: Task<()>,
     /// Where home, which is longer than a window, is scrolled to.
@@ -362,8 +365,7 @@ impl Browse {
             images,
             trouble,
             levels: vec![Level::new("Home".to_owned(), None)],
-            resume: Vec::new(),
-            next_up: Vec::new(),
+            shelves: Vec::new(),
             home_loading: Task::ready(()),
             home_scroll: ScrollHandle::new(),
             marks_to_send: VecDeque::new(),
@@ -394,19 +396,49 @@ impl Browse {
 
     /// The sections of where the user is, by name and by how many cards each has, in the
     /// order they are laid out. Below home there is one, without a name.
-    fn sections(&self) -> Vec<(&'static str, usize)> {
+    fn sections(&self) -> Vec<(String, usize)> {
         let items = self.level().items.len();
         if !self.at_home() {
-            return vec![("", items)];
+            return vec![(String::new(), items)];
         }
-        [
-            ("Continue watching", self.resume.len()),
-            ("Next up", self.next_up.len()),
-            ("Libraries", items),
-        ]
-        .into_iter()
-        .filter(|(_, count)| *count > 0)
-        .collect()
+        self.shelves
+            .iter()
+            .map(|(name, shelf)| (name.clone(), shelf.len()))
+            .chain([("Libraries".to_owned(), items)])
+            .filter(|(_, count)| *count > 0)
+            .collect()
+    }
+
+    /// Which card is selected, in a way that survives cards coming and going before it: the
+    /// name of its section and its item.
+    fn selected_card(&self) -> Option<(String, ItemId)> {
+        let selected = self.level().selected;
+        let item = self.card_item(selected)?.id.clone();
+        let mut end = 0;
+        let section = self.sections().into_iter().find(|(_, count)| {
+            end += count;
+            selected < end
+        })?;
+        Some((section.0, item))
+    }
+
+    /// Makes a change to the cards and puts the selection back on the card it was on, if
+    /// that is still there; otherwise on whatever is in its place.
+    fn keeping_selection(&mut self, change: impl FnOnce(&mut Self)) {
+        let was = self.selected_card().filter(|_| self.level().moved);
+        change(self);
+        if !self.level().moved {
+            self.level_mut().selected = 0;
+            return;
+        }
+        let found = was.and_then(|(section, item)| {
+            cards_of(&self.sections(), &section)?
+                .find(|index| self.card_item(*index).is_some_and(|card| card.id == item))
+        });
+        match found {
+            Some(index) => self.level_mut().selected = index,
+            None => self.keep_selection_in_range(),
+        }
     }
 
     fn card_count(&self) -> usize {
@@ -417,9 +449,9 @@ impl Browse {
     fn card_item(&self, index: usize) -> Option<&MediaItem> {
         let items = &self.level().items;
         if self.at_home() {
-            self.resume
+            self.shelves
                 .iter()
-                .chain(&self.next_up)
+                .flat_map(|(_, shelf)| shelf)
                 .chain(items)
                 .nth(index)
         } else {
@@ -448,9 +480,8 @@ impl Browse {
             self.home_loading = cx.spawn(async move |this, cx| {
                 let answer = asking.await;
                 this.update(cx, |this, cx| match answer {
-                    Ok((resume, next_up)) => {
-                        (this.resume, this.next_up) = (resume, next_up);
-                        this.keep_selection_in_range();
+                    Ok(shelves) => {
+                        this.keeping_selection(|this| this.shelves = shelves);
                         cx.notify();
                     }
                     // Home still has its libraries.
@@ -575,7 +606,8 @@ impl Browse {
         let columns = self.columns;
         let last = self.card_count().saturating_sub(1);
         let selected = index.min(last);
-        self.level_mut().selected = selected;
+        let level = self.level_mut();
+        (level.selected, level.moved) = (selected, true);
         if self.at_home() {
             // Home is laid out as a name and a block of cards per section; bring the block
             // with the selected card into view.
@@ -620,7 +652,8 @@ impl Browse {
         let Some(item) = self.card_item(index).cloned() else {
             return;
         };
-        self.level_mut().selected = index;
+        let level = self.level_mut();
+        (level.selected, level.moved) = (index, true);
         if item.is_folder {
             self.levels.push(Level::new(item.name, Some(item.id)));
             self.reload(cx);
@@ -658,10 +691,9 @@ impl Browse {
     fn card_items_mut(&mut self) -> impl Iterator<Item = &mut MediaItem> {
         let home = self.at_home();
         let last = self.levels.len() - 1;
-        let (resume, next_up) = (&mut self.resume, &mut self.next_up);
-        resume
+        self.shelves
             .iter_mut()
-            .chain(next_up.iter_mut())
+            .flat_map(|(_, shelf)| shelf)
             .filter(move |_| home)
             .chain(self.levels[last].items.iter_mut())
     }
@@ -1170,6 +1202,19 @@ impl Render for Browse {
     }
 }
 
+/// Which cards the section called `name` has, counting all cards of `sections` as they are
+/// laid out one after another.
+fn cards_of(sections: &[(String, usize)], name: &str) -> Option<std::ops::Range<usize>> {
+    let mut first = 0;
+    for (section, count) in sections {
+        if section == name {
+            return Some(first..first + count);
+        }
+        first += count;
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1309,6 +1354,26 @@ mod tests {
         assert!(liked.favorite && !liked.played);
         assert_eq!(liked.resume_position, Duration::from_secs(90));
         assert_eq!(marked(liked, Mark::Favourite, false), halfway);
+    }
+
+    #[test]
+    fn a_section_is_found_wherever_the_ones_before_it_put_it() {
+        let sections = |counts: &[(&str, usize)]| -> Vec<(String, usize)> {
+            counts
+                .iter()
+                .map(|(name, count)| ((*name).to_owned(), *count))
+                .collect()
+        };
+        // Only the libraries have arrived.
+        let early = sections(&[("Libraries", 3)]);
+        assert_eq!(cards_of(&early, "Libraries"), Some(0..3));
+        // Then what comes before them.
+        let later = sections(&[("Next up", 1), ("Latest in Movies", 2), ("Libraries", 3)]);
+        assert_eq!(cards_of(&later, "Next up"), Some(0..1));
+        assert_eq!(cards_of(&later, "Latest in Movies"), Some(1..3));
+        assert_eq!(cards_of(&later, "Libraries"), Some(3..6));
+        // A section that is gone has no cards to go back to.
+        assert_eq!(cards_of(&later, "Continue watching"), None);
     }
 
     #[test]

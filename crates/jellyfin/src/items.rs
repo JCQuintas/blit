@@ -111,6 +111,21 @@ impl Jellyfin {
         Ok(answer.items.into_iter().filter_map(media_item).collect())
     }
 
+    /// What was added to a library most recently, newest first. Episodes added together come
+    /// as their series.
+    pub async fn latest(&self, library: &ItemId, limit: usize) -> Result<Vec<MediaItem>> {
+        let answer = self
+            .api
+            .get_latest_media()
+            .user_id(self.user_id()?)
+            .parent_id(parse_id(library)?)
+            .limit(clamp(limit))
+            .send()
+            .await?
+            .into_inner();
+        Ok(answer.into_iter().filter_map(media_item).collect())
+    }
+
     /// For each series the user is part of the way through, the episode that comes next.
     pub async fn next_up(&self, limit: usize) -> Result<Vec<MediaItem>> {
         let answer = self

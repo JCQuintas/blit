@@ -345,6 +345,44 @@ async fn a_home_screen_has_what_was_left_in_the_middle_and_what_comes_next() {
 }
 
 #[tokio::test]
+async fn the_latest_of_a_library_is_asked_for_by_the_library() {
+    let server = MockServer::start().await;
+    let library = "0123abcd0123abcd0123abcd0123abcd";
+    for (recording, limit) in [("latest_movies", "12"), ("latest_shows", "5")] {
+        Mock::given(method("GET"))
+            .and(path("/Items/Latest"))
+            .and(query_param("userId", hyphenated(&user_id())))
+            .and(query_param("parentId", hyphenated(library)))
+            .and(query_param("limit", limit))
+            .respond_with(recorded(recording))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let client = signed_in(&server).await;
+    let library = ItemId::from(library);
+
+    // The three clips, which play.
+    let movies = client.latest(&library, 12).await.unwrap();
+    assert_eq!(movies.len(), 3);
+    assert!(movies.iter().all(|movie| movie.kind == ItemKind::Movie));
+    assert!(
+        movies
+            .iter()
+            .all(|movie| movie.playable == Some(MediaKind::Video))
+    );
+
+    // The show's four episodes came together, so they come as the show, which opens.
+    let shows = client.latest(&library, 5).await.unwrap();
+    assert_eq!(shows.len(), 1);
+    assert_eq!(
+        (shows[0].kind, shows[0].is_folder),
+        (ItemKind::Series, true)
+    );
+    assert_eq!(shows[0].name, "Spike Show");
+}
+
+#[tokio::test]
 async fn an_item_without_pictures_or_blur_hashes_has_none() {
     let server = MockServer::start().await;
     let mut answer = fixture("items_movies");
