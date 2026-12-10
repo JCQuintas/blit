@@ -1,12 +1,12 @@
 //! When to tell a server what is playing (plan §5.5 and §6.3): once when an item starts, about
-//! every ten seconds while it plays, at once when it is paused or resumed, and once when it
-//! ends, with the place it ended at.
+//! every ten seconds while it plays, at once when it is paused or resumed or another track is
+//! chosen, and once when it ends, with the place it ended at.
 //!
 //! This works from the session's state alone, so it is the same for every kind of media and
 //! every server. It does no I/O and reads no clock: whoever drives the session calls
 //! [`ReportSchedule::update`] after each change and sends what comes back.
 
-use crate::{PlaybackState, Status};
+use crate::{PlaybackState, Status, TrackId, TrackKind};
 use domain::QueueId;
 use std::time::Duration;
 use web_time::Instant;
@@ -29,13 +29,28 @@ pub struct Report {
     /// For [`ReportKind::Stopped`], the last position the item was seen at.
     pub position: Duration,
     pub paused: bool,
+    /// The audio track that is on, once the player has said what it plays.
+    pub audio: Option<TrackId>,
+    /// The subtitle track that is on. `None` is none.
+    pub subtitles: Option<TrackId>,
 }
 
 struct Playing {
     item: QueueId,
     position: Duration,
     paused: bool,
+    /// The audio and the subtitle track that were on.
+    tracks: (Option<TrackId>, Option<TrackId>),
     reported_at: Instant,
+}
+
+/// The audio and the subtitle track that are on.
+fn chosen(state: &PlaybackState) -> (Option<TrackId>, Option<TrackId>) {
+    let on = |kind| {
+        let is_on = |track: &&crate::Track| track.kind == kind && track.selected;
+        state.tracks.iter().find(is_on).map(|track| track.id)
+    };
+    (on(TrackKind::Audio), on(TrackKind::Subtitle))
 }
 
 /// Remembers what was last reported and works out what is due.
@@ -63,23 +78,26 @@ impl ReportSchedule {
             due.extend(self.finish());
         }
         let Some(item) = current else { return due };
-        let (position, paused) = (state.position, state.paused);
+        let (position, paused, tracks) = (state.position, state.paused, chosen(state));
         let kind = match &mut self.playing {
             None => {
                 self.playing = Some(Playing {
                     item,
                     position,
                     paused,
+                    tracks,
                     reported_at: now,
                 });
                 Some(ReportKind::Started)
             }
             Some(playing) => {
-                let pause_changed = playing.paused != paused;
+                // A server keeps the tracks only from a report of progress, so a choice is
+                // not left for the next one that is due.
+                let changed = playing.paused != paused || playing.tracks != tracks;
                 let interval_over =
                     now.saturating_duration_since(playing.reported_at) >= PROGRESS_INTERVAL;
-                (playing.position, playing.paused) = (position, paused);
-                (pause_changed || interval_over).then(|| {
+                (playing.position, playing.paused, playing.tracks) = (position, paused, tracks);
+                (changed || interval_over).then(|| {
                     playing.reported_at = now;
                     ReportKind::Progress
                 })
@@ -90,6 +108,8 @@ impl ReportSchedule {
             item,
             position,
             paused,
+            audio: tracks.0,
+            subtitles: tracks.1,
         }));
         due
     }
@@ -103,6 +123,8 @@ impl ReportSchedule {
             item: playing.item,
             position: playing.position,
             paused: playing.paused,
+            audio: playing.tracks.0,
+            subtitles: playing.tracks.1,
         })
     }
 }
@@ -178,7 +200,9 @@ mod tests {
                 kind: Started,
                 item,
                 position: Duration::ZERO,
-                paused: false
+                paused: false,
+                audio: None,
+                subtitles: None,
             }]
         );
         assert_eq!(schedule.update(&state, now), [], "only once");
@@ -190,6 +214,50 @@ mod tests {
         assert_eq!(
             run.play_for(0, 35),
             [(0, Started), (10, Progress), (20, Progress), (30, Progress)]
+        );
+    }
+
+    #[test]
+    fn a_choice_of_track_is_reported_at_once_and_stays_in_what_follows() {
+        let item = QueueId::fresh();
+        let mut run = Run::playing(item);
+        let track = |kind, id, selected| crate::Track {
+            id: TrackId(id),
+            kind,
+            title: None,
+            language: None,
+            codec: None,
+            selected,
+        };
+        run.state.tracks = vec![
+            track(TrackKind::Audio, 1, true),
+            track(TrackKind::Audio, 2, false),
+            track(TrackKind::Subtitle, 1, false),
+        ];
+        let said = |reports: Vec<Report>| -> Vec<_> {
+            let said = |report: &Report| (report.kind, report.audio, report.subtitles);
+            reports.iter().map(said).collect()
+        };
+        assert_eq!(said(run.at(0, 0)), [(Started, Some(TrackId(1)), None)]);
+        assert_eq!(run.at(1, 1), []);
+
+        run.state.tracks[2].selected = true;
+        assert_eq!(
+            said(run.at(2, 2)),
+            [(Progress, Some(TrackId(1)), Some(TrackId(1)))]
+        );
+        assert_eq!(run.at(3, 3), [], "only once");
+        (run.state.tracks[0].selected, run.state.tracks[1].selected) = (false, true);
+        assert_eq!(
+            said(run.at(4, 4)),
+            [(Progress, Some(TrackId(2)), Some(TrackId(1)))]
+        );
+
+        // The end says them too.
+        run.state.status = Status::Idle;
+        assert_eq!(
+            said(run.at(5, 5)),
+            [(Stopped, Some(TrackId(2)), Some(TrackId(1)))]
         );
     }
 
@@ -206,7 +274,9 @@ mod tests {
                 kind: Progress,
                 item,
                 position: secs(4),
-                paused: true
+                paused: true,
+                audio: None,
+                subtitles: None,
             }]
         );
         assert_eq!(run.at(5, 4), []);
@@ -217,7 +287,9 @@ mod tests {
                 kind: Progress,
                 item,
                 position: secs(4),
-                paused: false
+                paused: false,
+                audio: None,
+                subtitles: None,
             }]
         );
 
@@ -229,7 +301,9 @@ mod tests {
                 kind: Progress,
                 item,
                 position: secs(14),
-                paused: false
+                paused: false,
+                audio: None,
+                subtitles: None,
             }]
         );
     }
@@ -250,7 +324,9 @@ mod tests {
                 kind: Stopped,
                 item: first,
                 position: secs(7),
-                paused: false
+                paused: false,
+                audio: None,
+                subtitles: None,
             }]
         );
         assert_eq!(run.at(8, 0), []);
@@ -262,7 +338,9 @@ mod tests {
                 kind: Started,
                 item: second,
                 position: Duration::ZERO,
-                paused: false
+                paused: false,
+                audio: None,
+                subtitles: None,
             }]
         );
     }
@@ -298,7 +376,9 @@ mod tests {
                 kind: Stopped,
                 item,
                 position: secs(5),
-                paused: false
+                paused: false,
+                audio: None,
+                subtitles: None,
             }]
         );
         assert_eq!(run.schedule.finish(), None, "already ended");
@@ -312,7 +392,9 @@ mod tests {
                 kind: Stopped,
                 item,
                 position: secs(2),
-                paused: false
+                paused: false,
+                audio: None,
+                subtitles: None,
             })
         );
         assert_eq!(run.schedule.finish(), None);

@@ -77,8 +77,41 @@ what the file itself carries.
   | subtitle mode Always, no language | 1 | 3 |
   | subtitle mode Smart, language por | 1 | 4 |
   | subtitle mode None, or OnlyForced | 1 | absent |
+- **The server is told which tracks are on** (added 2026-12-10), so that it can hand the
+  choice back: a user's "remember audio selections" and "remember subtitle selections",
+  which a server has on unless told otherwise. A playback report says the audio and the
+  subtitle track that are on (`player::reporting::Report`), and a change of either is
+  reported at once, as a pause is. The Jellyfin client keeps the server's number for each
+  track the player finds, in the player's order of them
+  (`PlaybackSource::audio_streams`, `subtitle_streams`: those inside the file, then the
+  subtitle files; for a conversion the one audio stream it has, and the files), and Blitfin
+  sends the numbers with the reports of start and progress (`AudioStreamIndex`,
+  `SubtitleStreamIndex`, -1 for no subtitles).
+
+  Asked of the test server (12.4.0): the numbers are kept for that item from a report of
+  progress (one of start alone is not enough), -1 comes back as -1, and they then are the
+  server's pick for that item, before the user's language settings. A later report without
+  numbers does not clear them, nor does marking the item unplayed; with remembering switched
+  off, a report of progress does. Nothing passes to the next episode.
 
 ## Verified
+
+- Telling the server (2026-12-10). Tests: a report names the tracks that are on, a change
+  is reported once and at once, the end names them too; the bodies sent carry the numbers;
+  which number a player's track is, with files numbered before what is inside, none as -1,
+  and nothing said for a track nobody agreed on. Blitfin with real mpv on macOS, the server's
+  pick asked after each run (audio, subtitles; S02E01 starts at 1 and none, the long clip
+  at 3 and 0):
+
+  | Run | Plays | The server's pick after |
+  |---|---|---|
+  | S02E01, `a` and `s` | por, eng | 2, 3 |
+  | S02E01 again, nothing pressed | por, eng from the start | 2, 3 |
+  | S02E01, `s` `s` | por, none | 2, -1 |
+  | S02E01 again, nothing pressed | por, none from the start | 2, -1 |
+  | the long clip, `s` | the Portuguese file | 3, 1 |
+  | the long clip again, nothing pressed | the Portuguese file from the start | 3, 1 |
+  | S02E01 converted (100 kbps), `s` | the stream's one audio, the English file | 2, 3 |
 
 - The server's pick (2026-12-10). Tests: from a recording made for a user who prefers
   Portuguese, the second audio and the second subtitle track; none where the server names
@@ -135,9 +168,13 @@ what the file itself carries.
 - **Only what the file carries and what comes as files beside it.** When the server converts,
   it sends one audio track; choosing then means asking the server again with the choice,
   which is not built. Nor are burned-in subtitles, or remembering a choice per series.
-- **What the user picks is not told to the server** (the reports carry no audio or subtitle
-  index), so the server cannot remember a choice for the next episode, which it would
-  (`RememberAudioSelections`, `RememberSubtitleSelections`).
+- **A choice does not pass to the next episode**: the server keeps it for the item it was
+  made on, and nothing here carries it over. Other clients do that themselves, by language.
+- What the server picked by itself is reported like a choice, so it is kept for the item
+  too, and a later change of the user's language settings does not reach an item already
+  played. Not tried with remembering switched off, where the server should keep nothing.
+- A subtitle file that could not be added makes the ones after it one track earlier than
+  their numbers are taken for.
 - The server's pick was not tried on a file whose own default is another subtitle track
   (through Blitfin; the player test has one), nor on containers other than Matroska and
   MP4, nor that a conversion's audio is the picked one by ear: the address says so.

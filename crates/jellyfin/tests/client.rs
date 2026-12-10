@@ -789,6 +789,7 @@ async fn subtitles_that_are_files_of_their_own_come_with_where_to_get_them() {
         language: Some(language.to_owned()),
         title: Some(title.to_owned()),
         on,
+        stream: index.into(),
     };
     // Not the video and audio beside them, and without the token the server wrote into each
     // address. The first is the one the server picked for this user.
@@ -809,6 +810,11 @@ async fn subtitles_that_are_files_of_their_own_come_with_where_to_get_them() {
     // the first there. No subtitles are inside.
     assert_eq!(recorded["MediaSources"][0]["DefaultAudioStreamIndex"], 3);
     assert_eq!((source.audio_track, source.subtitle_track), (Some(1), None));
+    // What the player finds, by the server's numbers: one audio track, and the two files.
+    assert_eq!(
+        (source.audio_streams, source.subtitle_streams),
+        (vec![3], vec![0, 1])
+    );
 }
 
 #[tokio::test]
@@ -861,6 +867,10 @@ async fn the_tracks_the_server_picks_inside_a_file_are_counted_as_a_player_count
     );
     // They are inside the file: none comes as a file of its own.
     assert_eq!(picked.subtitles, []);
+    assert_eq!(
+        (picked.audio_streams, picked.subtitle_streams),
+        (vec![1, 2], vec![3, 4])
+    );
 
     // Where the server names no subtitles, there are none to have on.
     let mut none = recorded.clone();
@@ -880,6 +890,11 @@ async fn the_tracks_the_server_picks_inside_a_file_are_counted_as_a_player_count
     let picked = ask().await;
     assert_eq!(picked.method, PlayMethod::Transcode);
     assert_eq!((picked.audio_track, picked.subtitle_track), (None, None));
+    // In it is the one audio stream that was picked.
+    assert_eq!(
+        (picked.audio_streams, picked.subtitle_streams),
+        (vec![2], vec![])
+    );
 }
 
 /// The clip the playback fixtures were recorded for.
@@ -1047,6 +1062,8 @@ fn now_playing(position: Duration, paused: bool) -> NowPlaying {
         method: PlayMethod::Transcode,
         position,
         paused,
+        audio_stream: Some(2),
+        subtitle_stream: Some(-1),
     }
 }
 
@@ -1066,13 +1083,17 @@ async fn reports_tell_the_server_what_plays_where() {
         // Positions are in ticks of 100 ns.
         (
             "/Sessions/Playing",
-            with(json!({ "PositionTicks": 0, "IsPaused": false, "PlayMethod": "Transcode" })),
+            with(json!({
+                "PositionTicks": 0, "IsPaused": false, "PlayMethod": "Transcode",
+                "AudioStreamIndex": 2, "SubtitleStreamIndex": -1,
+            })),
         ),
         (
             "/Sessions/Playing/Progress",
-            with(
-                json!({ "PositionTicks": 12_500_000, "IsPaused": true, "PlayMethod": "Transcode" }),
-            ),
+            with(json!({
+                "PositionTicks": 12_500_000, "IsPaused": true, "PlayMethod": "Transcode",
+                "AudioStreamIndex": 2, "SubtitleStreamIndex": -1,
+            })),
         ),
         (
             "/Sessions/Playing/Stopped",

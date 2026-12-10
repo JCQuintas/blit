@@ -39,6 +39,13 @@ pub struct PlaybackSource {
     /// subtitle track means none of those in the file, though one of `subtitles` may be on.
     pub audio_track: Option<u32>,
     pub subtitle_track: Option<u32>,
+    /// The server's number for each audio track the player will find, in the player's order
+    /// of them: those inside a file played as it is, or the one a conversion has. For telling
+    /// the server which one plays ([`NowPlaying::audio_stream`](crate::NowPlaying)).
+    pub audio_streams: Vec<i32>,
+    /// The same for subtitles: those inside a file played as it is, then `subtitles`, which
+    /// the player gets one after the other.
+    pub subtitle_streams: Vec<i32>,
 }
 
 /// Subtitles the server hands out as a file of their own, apart from the video.
@@ -52,6 +59,8 @@ pub struct SubtitleFile {
     /// The server would have these on from the start: its choice for this user, from what
     /// the user set about subtitles.
     pub on: bool,
+    /// The server's number for them among the item's streams.
+    pub stream: i32,
 }
 
 /// An address that is somebody else's may carry anything in its query.
@@ -109,6 +118,7 @@ fn subtitle_files(
                 && stream.delivery_method == Some(types::SubtitleDeliveryMethod::External)
         })
         .filter_map(|stream| {
+            let number = stream.index?;
             let url = stream.delivery_url?;
             let url = if stream.is_external_url == Some(true) {
                 url
@@ -122,7 +132,8 @@ fn subtitle_files(
                 url,
                 language: stream.language,
                 title: stream.title.or(stream.display_title),
-                on: on.is_some() && stream.index == on,
+                on: on == Some(number),
+                stream: number,
             })
         })
         .collect()
@@ -175,7 +186,27 @@ impl Jellyfin {
             .id
             .ok_or_else(|| Error::invalid("media source without an id"))?;
         let streams = source.media_streams.unwrap_or_default();
-        let (audio_track, subtitle_track) = if source.supports_direct_play == Some(true) {
+        let direct = source.supports_direct_play == Some(true);
+        let inside = |kind| -> Vec<i32> {
+            let of_kind = |stream: &&types::MediaStream| {
+                stream.type_ == Some(kind) && stream.is_external != Some(true)
+            };
+            let numbers = streams.iter().filter(of_kind);
+            numbers.filter_map(|stream| stream.index).collect()
+        };
+        let (audio_streams, mut subtitle_streams) = if direct {
+            (
+                inside(types::MediaStreamType::Audio),
+                inside(types::MediaStreamType::Subtitle),
+            )
+        } else {
+            // What a conversion has in it: the one audio stream that was picked.
+            (
+                source.default_audio_stream_index.into_iter().collect(),
+                Vec::new(),
+            )
+        };
+        let (audio_track, subtitle_track) = if direct {
             let track = |kind, index| track_in_file(&streams, kind, index);
             (
                 track(
@@ -195,6 +226,7 @@ impl Jellyfin {
             streams,
             source.default_subtitle_stream_index,
         );
+        subtitle_streams.extend(subtitles.iter().map(|file| file.stream));
 
         // `SupportsDirectStream` says nothing more: the server computes it from the same
         // expression (Jellyfin.Api/Helpers/MediaInfoHelper.cs at v12.4, where direct stream is
@@ -242,6 +274,8 @@ impl Jellyfin {
             subtitles,
             audio_track,
             subtitle_track,
+            audio_streams,
+            subtitle_streams,
         })
     }
 }

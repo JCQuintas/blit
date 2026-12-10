@@ -51,6 +51,19 @@ save("user_views", call("GET", "/UserViews", query={"userId": user_id}))
 playable = call("GET", "/Items", query={"userId": user_id, "recursive": "true", "includeItemTypes": ["Movie", "Episode"]})
 for item in playable["Items"]:
     call("DELETE", f"/UserPlayedItems/{item['Id']}", query={"userId": user_id})
+# The same for the audio and subtitle streams it remembers of each from a client's reports.
+# Only a report of progress clears them, and only while the user has remembering switched off
+# (POST /Users/Configuration, UpdateUserConfiguration in the spec).
+settings = call("GET", "/Users/Me")["Configuration"]
+call("POST", "/Users/Configuration", {**settings, "RememberAudioSelections": False, "RememberSubtitleSelections": False},
+     query={"userId": user_id})
+try:
+    for item in playable["Items"]:
+        for report in ("/Sessions/Playing", "/Sessions/Playing/Progress", "/Sessions/Playing/Stopped"):
+            call("POST", report, {"ItemId": item["Id"], "MediaSourceId": item["Id"], "PositionTicks": 0})
+        call("DELETE", f"/UserPlayedItems/{item['Id']}", query={"userId": user_id})
+finally:
+    call("POST", "/Users/Configuration", settings, query={"userId": user_id})
 # Leave a place to resume from in the long clip, 90 s in, so the recording shows what the server
 # sends for a half-watched item. (It only keeps one for items of five minutes or more.)
 long_clip = call("GET", "/Items", query={"userId": user_id, "recursive": "true", "searchTerm": "Long"})["Items"][0]

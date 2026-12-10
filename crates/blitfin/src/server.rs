@@ -606,7 +606,7 @@ async fn negotiate(
     capabilities: PlayerCapabilities,
     max_bitrate: Option<u32>,
     start: Duration,
-) -> Result<(LoadRequest, NowPlaying), String> {
+) -> Result<(LoadRequest, Agreed), String> {
     let source = client
         .playback_source(&item, MediaKind::Video, &capabilities, max_bitrate)
         .await
@@ -652,8 +652,42 @@ async fn negotiate(
         method: source.method,
         position: Duration::ZERO,
         paused: false,
+        audio_stream: None,
+        subtitle_stream: None,
     };
-    Ok((request, playing))
+    let agreed = Agreed {
+        playing,
+        audio: source.audio_streams,
+        subtitles: source.subtitle_streams,
+    };
+    Ok((request, agreed))
+}
+
+/// What was agreed with the server about one item: what it is told as the item plays, and
+/// its numbers for the tracks the player finds, in the player's order of them.
+#[derive(Clone)]
+struct Agreed {
+    playing: NowPlaying,
+    audio: Vec<i32>,
+    subtitles: Vec<i32>,
+}
+
+/// The server's numbers for the audio and the subtitles a report says are on. A player
+/// counts the tracks of a kind from 1; no subtitles are -1 to the server. Nothing is said
+/// before the player has said what plays.
+// ponytail: a subtitle file that could not be added makes the ones after it one track
+// earlier than this takes them for. Tell them by what they are called if that ever shows.
+fn streams_told(agreed: &Agreed, report: &Report) -> (Option<i32>, Option<i32>) {
+    let number = |numbers: &[i32], TrackId(track): TrackId| {
+        let at = usize::try_from(track - 1).ok()?;
+        numbers.get(at).copied()
+    };
+    let audio = report.audio.and_then(|track| number(&agreed.audio, track));
+    let subtitles = match report.subtitles {
+        Some(track) => number(&agreed.subtitles, track),
+        None => report.audio.map(|_| -1),
+    };
+    (audio, subtitles)
 }
 
 /// Tells the server about a playback. A failure is only noted: playback does not depend on it.
@@ -671,7 +705,7 @@ async fn tell(client: Arc<Jellyfin>, kind: ReportKind, playing: NowPlaying) {
 /// What the server said about how to play things, to tell it how each goes.
 #[derive(Default)]
 struct Negotiated {
-    by_item: HashMap<ItemId, NowPlaying>,
+    by_item: HashMap<ItemId, Agreed>,
     /// How many times each item was asked about. Only the answer to the last asking is what
     /// plays: after a change of quality an earlier one may still be on its way.
     asked: HashMap<ItemId, u64>,
@@ -743,15 +777,15 @@ impl Source for Playing {
             *asked
         };
         Box::pin(async move {
-            let (request, playing) = negotiating.await?;
-            let note = match playing.method {
+            let (request, agreed) = negotiating.await?;
+            let note = match agreed.playing.method {
                 PlayMethod::DirectPlay => "as it is",
                 PlayMethod::Transcode => "converted by the server",
             };
             let mut negotiated = negotiated.borrow_mut();
             if negotiated.asked.get(&item) == Some(&asked) {
-                negotiated.latest = Some(playing.method);
-                negotiated.by_item.insert(item, playing);
+                negotiated.latest = Some(agreed.playing.method);
+                negotiated.by_item.insert(item, agreed);
             }
             Ok(Located {
                 request,
@@ -761,13 +795,16 @@ impl Source for Playing {
     }
 
     fn report(&mut self, item: &ItemId, report: Report) {
-        let Some(negotiated) = self.negotiated.borrow().by_item.get(item).cloned() else {
+        let Some(agreed) = self.negotiated.borrow().by_item.get(item).cloned() else {
             return;
         };
+        let (audio_stream, subtitle_stream) = streams_told(&agreed, &report);
         let playing = NowPlaying {
             position: report.position,
             paused: report.paused,
-            ..negotiated
+            audio_stream,
+            subtitle_stream,
+            ..agreed.playing
         };
         self.connection
             .network
@@ -825,6 +862,42 @@ impl Source for Playing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tracks_that_are_on_are_told_by_the_servers_numbers() {
+        let agreed = Agreed {
+            playing: NowPlaying {
+                item: ItemId::from("item"),
+                media_source_id: "source".to_owned(),
+                play_session_id: None,
+                method: PlayMethod::DirectPlay,
+                position: Duration::ZERO,
+                paused: false,
+                audio_stream: None,
+                subtitle_stream: None,
+            },
+            // Two subtitle files, numbered first, then what is inside the file.
+            audio: vec![3, 4],
+            subtitles: vec![5, 0, 1],
+        };
+        let told = |audio: Option<i64>, subtitles: Option<i64>| {
+            let report = Report {
+                kind: ReportKind::Progress,
+                item: domain::QueueId::fresh(),
+                position: Duration::ZERO,
+                paused: false,
+                audio: audio.map(TrackId),
+                subtitles: subtitles.map(TrackId),
+            };
+            streams_told(&agreed, &report)
+        };
+        assert_eq!(told(Some(2), Some(3)), (Some(4), Some(1)));
+        // No subtitles is something to say; a track nobody agreed on is not.
+        assert_eq!(told(Some(1), None), (Some(3), Some(-1)));
+        assert_eq!(told(Some(9), Some(0)), (None, None));
+        // Nothing before the player has said what plays.
+        assert_eq!(told(None, None), (None, None));
+    }
 
     #[test]
     fn the_limit_kept_is_read_back_and_anything_else_is_none() {

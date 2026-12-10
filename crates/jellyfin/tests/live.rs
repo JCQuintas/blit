@@ -337,6 +337,8 @@ async fn reports_show_in_what_the_server_says_is_playing() {
         method: source.method,
         position: std::time::Duration::from_secs(seconds),
         paused,
+        audio_stream: None,
+        subtitle_stream: None,
     };
 
     client.report_started(&at(3, false)).await.unwrap();
@@ -428,6 +430,8 @@ async fn where_playback_stopped_comes_back_as_the_place_to_resume() {
         method: source.method,
         position: std::time::Duration::from_secs(seconds),
         paused: false,
+        audio_stream: None,
+        subtitle_stream: None,
     };
 
     client.report_started(&at(0)).await.unwrap();
@@ -546,6 +550,8 @@ async fn the_socket_stays_up_and_brings_news() {
         method: source.method,
         position: Duration::from_secs(seconds),
         paused: false,
+        audio_stream: None,
+        subtitle_stream: None,
     };
     client.report_started(&at(0)).await.unwrap();
     client.report_stopped(&at(20)).await.unwrap();

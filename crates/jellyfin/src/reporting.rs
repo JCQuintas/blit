@@ -22,6 +22,12 @@ pub struct NowPlaying {
     pub method: PlayMethod,
     pub position: Duration,
     pub paused: bool,
+    /// The server's number for the audio stream that plays, if known
+    /// ([`PlaybackSource::audio_streams`](crate::PlaybackSource)).
+    pub audio_stream: Option<i32>,
+    /// And for the subtitles that show; -1 for none. A server that remembers what a user
+    /// chose takes it from the reports of progress.
+    pub subtitle_stream: Option<i32>,
 }
 
 /// Jellyfin counts time in ticks of 100 nanoseconds.
@@ -51,6 +57,8 @@ impl Jellyfin {
             play_method: Some(method(playing.method)),
             position_ticks: Some(ticks(playing.position)),
             is_paused: Some(playing.paused),
+            audio_stream_index: playing.audio_stream,
+            subtitle_stream_index: playing.subtitle_stream,
             can_seek: Some(true),
             ..Default::default()
         };
@@ -66,6 +74,8 @@ impl Jellyfin {
             play_method: Some(method(playing.method)),
             position_ticks: Some(ticks(playing.position)),
             is_paused: Some(playing.paused),
+            audio_stream_index: playing.audio_stream,
+            subtitle_stream_index: playing.subtitle_stream,
             can_seek: Some(true),
             ..Default::default()
         };
