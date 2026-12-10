@@ -74,6 +74,36 @@ async fn sign_in_and_browse() {
     assert_eq!(page.items[0].name, "Spike Long 480p (2026)");
     assert_eq!(page.items[0].kind, ItemKind::Movie);
 
+    // Every order is one the server takes, and gives the same three movies.
+    let mut by = std::collections::HashMap::new();
+    for sort in [
+        SortBy::Name,
+        SortBy::DateAdded,
+        SortBy::PremiereDate,
+        SortBy::CommunityRating,
+    ] {
+        let page = client
+            .items(&ItemQuery {
+                parent: Some(movies.id.clone()),
+                sort: Some(sort),
+                descending: true,
+                ..ItemQuery::default()
+            })
+            .await
+            .unwrap();
+        let names: Vec<String> = page.items.into_iter().map(|item| item.name).collect();
+        assert_eq!(names.len(), 3, "{sort:?}");
+        by.insert(format!("{sort:?}"), names);
+    }
+    // By when they were added, newest first, is the order "latest" has for the ones it lists.
+    let latest = client.latest(&movies.id, 12).await.unwrap();
+    let added: Vec<&String> = by["DateAdded"]
+        .iter()
+        .filter(|name| latest.iter().any(|item| &item.name == *name))
+        .collect();
+    let latest: Vec<&String> = latest.iter().map(|item| &item.name).collect();
+    assert_eq!(added, latest);
+
     let found = client
         .items(&ItemQuery {
             recursive: true,

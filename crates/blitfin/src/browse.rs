@@ -15,7 +15,7 @@ use gpui::{
 };
 use images::{ImageRequest, Images, blurhash};
 use jellyfin::{ItemQuery, SortBy};
-use platform::storage::FileBlobs;
+use platform::storage::{FileBlobs, FileValues, KvStore};
 use std::{
     collections::{HashMap, VecDeque},
     future::Future,
@@ -39,7 +39,8 @@ actions!(
         ToggleFavourite,
         SignOut,
         Search,
-        OpenFromStart
+        OpenFromStart,
+        ChangeOrder
     ]
 );
 
@@ -66,6 +67,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("f", ToggleFavourite, context),
         KeyBinding::new("ctrl-shift-o", SignOut, context),
         KeyBinding::new("/", Search, context),
+        KeyBinding::new("o", ChangeOrder, context),
     ]);
     let searching = Some(SEARCHING);
     cx.bind_keys([
@@ -271,6 +273,9 @@ struct Level {
     /// How many the server says there are; `None` until it has answered.
     total: Option<usize>,
     problem: Option<String>,
+    /// What is here is a library's or a folder's, shown in the order the user chose. Seasons
+    /// and episodes are not: they come in their own order.
+    sortable: bool,
     /// Which card is selected, counting all the level's cards as they are laid out.
     selected: usize,
     /// The user has moved the selection or picked something here. Until then the selection is
@@ -290,10 +295,69 @@ impl Level {
             items: Vec::new(),
             total: None,
             problem: None,
+            sortable: false,
             selected: 0,
             moved: false,
             scroll: UniformListScrollHandle::default(),
             loading: Task::ready(()),
+        }
+    }
+}
+
+/// The order a library's items are shown in.
+// ponytail: one order for every library, each with the direction that suits it. An order per
+// library and a way to turn one around when somebody asks for them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Order {
+    Name,
+    Added,
+    Released,
+    Rating,
+}
+
+/// What the order is kept under among the settings.
+const ORDER_KEY: &str = "library-order";
+
+impl Order {
+    const ALL: [Self; 4] = [Self::Name, Self::Added, Self::Released, Self::Rating];
+
+    /// What the user reads.
+    fn label(self) -> &'static str {
+        match self {
+            Self::Name => "by name",
+            Self::Added => "newest first",
+            Self::Released => "latest release first",
+            Self::Rating => "best rated first",
+        }
+    }
+
+    /// What is kept in the settings and printed by a check.
+    fn key(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::Added => "added",
+            Self::Released => "released",
+            Self::Rating => "rating",
+        }
+    }
+
+    fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|order| order.key() == key)
+    }
+
+    /// The one after this, round and round.
+    fn next(self) -> Self {
+        let at = Self::ALL.iter().position(|order| *order == self);
+        Self::ALL[(at.unwrap_or(0) + 1) % Self::ALL.len()]
+    }
+
+    /// What to ask the server to sort by, and whether from the far end.
+    fn query(self) -> (SortBy, bool) {
+        match self {
+            Self::Name => (SortBy::Name, false),
+            Self::Added => (SortBy::DateAdded, true),
+            Self::Released => (SortBy::PremiereDate, true),
+            Self::Rating => (SortBy::CommunityRating, true),
         }
     }
 }
@@ -325,6 +389,8 @@ pub(crate) struct Browse {
     shelves: Vec<(String, Vec<MediaItem>)>,
     /// Replaced when home is asked for again.
     home_loading: Task<()>,
+    /// The order libraries are shown in. Kept between runs.
+    order: Order,
     /// Where home, which is longer than a window, is scrolled to.
     home_scroll: ScrollHandle,
     /// Marks the user made that the server has not been told yet, oldest first: the item, the
@@ -367,6 +433,7 @@ impl Browse {
             levels: vec![Level::new("Home".to_owned(), None)],
             shelves: Vec::new(),
             home_loading: Task::ready(()),
+            order: Order::Name,
             home_scroll: ScrollHandle::new(),
             marks_to_send: VecDeque::new(),
             marking: false,
@@ -376,7 +443,62 @@ impl Browse {
             focus: cx.focus_handle(),
         };
         this.reload(cx);
+        // The order of last time, read out of the way.
+        cx.spawn(async move |this, cx| {
+            let kept = match paths::config_dir() {
+                Ok(dir) => FileValues::new(dir)
+                    .get(ORDER_KEY)
+                    .await
+                    .map_err(|problem| problem.to_string()),
+                Err(problem) => Err(problem),
+            };
+            match kept {
+                Ok(kept) => {
+                    let Some(order) = kept.as_deref().and_then(Order::from_key) else {
+                        return;
+                    };
+                    this.update(cx, |this, cx| {
+                        if this.order != order {
+                            this.order = order;
+                            if this.level().sortable {
+                                this.reload(cx);
+                            }
+                        }
+                    })
+                    .ok();
+                }
+                Err(problem) => log::warn!("the order of last time could not be read: {problem}"),
+            }
+        })
+        .detach();
         this
+    }
+
+    /// Shows libraries in the next order, from the top, and keeps that for next time.
+    fn change_order(&mut self, cx: &mut Context<Self>) {
+        if !self.level().sortable {
+            return;
+        }
+        self.order = self.order.next();
+        let level = self.level_mut();
+        (level.selected, level.moved) = (0, false);
+        level.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.reload(cx);
+        cx.notify();
+        let order = self.order;
+        cx.spawn(async move |_, _| {
+            let kept = match paths::config_dir() {
+                Ok(dir) => FileValues::new(dir)
+                    .set(ORDER_KEY, order.key())
+                    .await
+                    .map_err(|problem| problem.to_string()),
+                Err(problem) => Err(problem),
+            };
+            if let Err(problem) = kept {
+                log::warn!("the order could not be kept for next time: {problem}");
+            }
+        })
+        .detach();
     }
 
     /// Where the user is.
@@ -468,6 +590,11 @@ impl Browse {
         let depth = self.levels.len() - 1;
         let parent = self.level().parent.clone();
         let search = self.level().search.clone();
+        let (sort, descending) = if self.level().sortable {
+            self.order.query()
+        } else {
+            (SortBy::Name, false)
+        };
         if search.as_ref().is_some_and(|term| term.trim().is_empty()) {
             // Nothing to search for yet.
             let level = self.level_mut();
@@ -508,7 +635,8 @@ impl Browse {
                 };
                 let page = connection
                     .items(ItemQuery {
-                        sort: Some(SortBy::Name),
+                        sort: Some(sort),
+                        descending,
                         start,
                         limit: Some(PAGE),
                         ..query
@@ -594,8 +722,13 @@ impl Browse {
             .search
             .as_ref()
             .map_or_else(String::new, |term| format!(" search={term:?}"));
+        let order = if level.sortable {
+            format!(" order={}", self.order.key())
+        } else {
+            String::new()
+        };
         println!(
-            "check: screen=browse at={:?}{search} items={} sections={sections:?} pictures={pictures} selected={selected:?} problem={problem:?}",
+            "check: screen=browse at={:?}{search}{order} items={} sections={sections:?} pictures={pictures} selected={selected:?} problem={problem:?}",
             self.path(),
             level.items.len()
         );
@@ -655,7 +788,9 @@ impl Browse {
         let level = self.level_mut();
         (level.selected, level.moved) = (index, true);
         if item.is_folder {
-            self.levels.push(Level::new(item.name, Some(item.id)));
+            let mut level = Level::new(item.name, Some(item.id));
+            level.sortable = item.kind == ItemKind::Folder;
+            self.levels.push(level);
             self.reload(cx);
             cx.notify();
         } else if item.playable == Some(MediaKind::Video) {
@@ -1103,6 +1238,21 @@ impl Browse {
                 .child("Sign out")
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(Leave)))
         });
+        // In a library, at the far end of the line: the order, which a click changes.
+        let order = self.level().sortable.then(|| {
+            div()
+                .id("order")
+                .debug_selector(|| "order".to_owned())
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .text_sm()
+                .text_color(rgb(0x9ca3af))
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(0x1f2937)))
+                .child(self.order.label())
+                .on_click(cx.listener(|this, _, _, cx| this.change_order(cx)))
+        });
         let (status, wrong) = self.status();
         div()
             .flex_none()
@@ -1135,6 +1285,7 @@ impl Browse {
                     .text_color(if wrong { rgb(0xfca5a5) } else { rgb(0x9ca3af) })
                     .child(status),
             )
+            .children(order)
             .children(leave)
     }
 }
@@ -1178,6 +1329,7 @@ impl Render for Browse {
             .track_focus(&self.focus)
             .key_context(if searching { SEARCHING } else { CONTEXT })
             .on_action(cx.listener(|this, _: &Search, _, cx| this.search(cx)))
+            .on_action(cx.listener(|this, _: &ChangeOrder, _, cx| this.change_order(cx)))
             .on_key_down(cx.listener(|this, event, _, cx| this.search_key(event, cx)))
             .on_action(cx.listener(|this, _: &MoveLeft, _, cx| this.sideways(-1, cx)))
             .on_action(cx.listener(|this, _: &MoveRight, _, cx| this.sideways(1, cx)))
@@ -1354,6 +1506,25 @@ mod tests {
         assert!(liked.favorite && !liked.played);
         assert_eq!(liked.resume_position, Duration::from_secs(90));
         assert_eq!(marked(liked, Mark::Favourite, false), halfway);
+    }
+
+    #[test]
+    fn the_orders_go_round_and_are_kept_by_a_name_each() {
+        let mut order = Order::Name;
+        let mut seen = Vec::new();
+        for _ in Order::ALL {
+            seen.push(order);
+            // What is kept is read back as the same order.
+            assert_eq!(Order::from_key(order.key()), Some(order));
+            order = order.next();
+        }
+        assert_eq!(seen, Order::ALL);
+        assert_eq!(order, Order::Name);
+        // Something else in the settings is no order at all.
+        assert_eq!(Order::from_key("sideways"), None);
+        // By name starts at A; the others at the newest or the best.
+        assert_eq!(Order::Name.query(), (SortBy::Name, false));
+        assert_eq!(Order::Added.query(), (SortBy::DateAdded, true));
     }
 
     #[test]

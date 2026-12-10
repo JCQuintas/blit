@@ -27,8 +27,22 @@ at the top, and down through whatever opens to what plays.
 - **The fixtures have a show**: two seasons of two short episodes, with a poster for the show
   and a still for each episode (`spikes/fixtures/make-media.sh`), in a library of its own that
   `jellyfin_setup.py` adds. The recorder forgets what was played by hand before it records.
+- **A library comes in the order the user chose** (added 2026-12-10): by name, newest first
+  (when added), latest release first, or best rated first. `o`, or a click on the order at the
+  far end of the top line, goes to the next; the list starts again from its top. The order is
+  one for all libraries and each has the one direction that suits it. It applies where what is
+  listed belongs to a library or a folder (`ItemKind::Folder`); seasons, episodes and what a
+  search finds keep their own order. It is kept between runs among the settings, under
+  `library-order`, read and written off the UI thread.
 
 ## Verified
+
+- The order (2026-12-10), against the same server: in Movies the first card by name is "Spike
+  4K HDR10" (the server sorts names with numbers by their value, 4 before 1080), after `o` it
+  is "Spike Long 480p", added last; a new run opens Movies in that order, and the settings
+  file says `added`; among a series' seasons `o` does nothing; three more presses come round
+  to by name. A live test asks in all four orders and compares newest-first with what "latest"
+  lists. Release date and rating were only seen to be accepted: the fixtures have neither.
 
 Against the local Jellyfin 12.4.0 server:
 
@@ -55,8 +69,8 @@ Against the local Jellyfin 12.4.0 server:
 - (The first two came with ADR 0026.) No home screen in the plan's sense: no "continue
   watching", "next up" or "latest".
 - No detail page: a movie or an episode plays at once, with no overview, cast or choices first.
-- (Search came with ADR 0029.) No search, sort or filter; everything is by name. A series is not offered "play next
-  unwatched".
+- (Search came with ADR 0029, the order on 2026-12-10.) No filter (genre, year, watched) and
+  no jump to a letter. A series is not offered "play next unwatched".
 - The shape of a level's cards is guessed from its first item, which is wrong for a mixed
   folder.
 - Music is listed and does not play: audio items are refused with a line in the log.
