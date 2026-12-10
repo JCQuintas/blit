@@ -140,3 +140,39 @@ and the pointer was put on the seek bar by `point:<x>,-34`:
 | `point:960,-34`, then `point:960,300` | nothing pointed at, no picture |
 
 The container, its image and the scratch directory were removed afterwards.
+
+## 2026-12-10, after `d0f5213` (game controllers)
+
+ADR 0035, the tree that became the commit after that one. The same host, a fresh Arch container (kernel package 7.3.8, QEMU 11.1.4,
+python-evdev). Format, lint and the build clean, 227 tests pass; `libudev` is what the build
+needs beyond what it needed before. Built without debugging information and incremental
+files: with them the build filled that host's disk, which had 17 GB free.
+
+The host runs a game session that takes every controller for its own, so none was made
+there. A virtual machine inside the container (KVM, the container's files as its own, the
+container's kernel) had them instead: made through `/dev/uinput` of that kernel by a script,
+each with the name, the numbers and the codes its Linux driver gives the real one. What
+`cargo run -p app --example pads` printed, against what was pressed:
+
+| Run | Result |
+|---|---|
+| Xbox 360, DualSense, Switch Pro, a Logitech F310 on "D", one no list knows: each plugged in while it listened, every button, the D-pad and both sticks | 24 of 24 presses right for each, of the right kind; four told apart by SDL's list, the last by the driver's codes |
+| the Xbox one there before the program started | 24 of 24 |
+| both again with udev running in the machine | the same |
+| the Xbox one with `BLIT_PAD_ACCEPT=east` | A goes back, B accepts |
+| the unknown one with a line of its own in `SDL_GAMECONTROLLERCONFIG` that changes A and B | told apart by SDL's list, A and B changed |
+
+Without udev the reader's library also listed the machine's mouse as a controller; nothing
+came from it.
+
+Blitfin in a window in that machine (sway without a screen, drawn by the processor, no
+keyboard on the seat, 1280x720), against the test server through a tunnel:
+
+| Run | Result |
+|---|---|
+| the Xbox one: `RT`, D-pad left, `A`, `RB`, `Y`, first try | the program ended at the first press: "cannot update Root while it is already being updated" |
+| the same after the fix | `at="Home › Stacks › Cobalt Lines (1961)"`, the page reading "A plays it", the line "A open  Menu more  B back" |
+| the DualSense: `R2`, D-pad left, cross, options, D-pad down | the list of what else, on its second row; the line "✕ pick  ○ close" |
+
+The host's own controllers stayed one, before and after. The container, its image and the
+scratch directory were removed afterwards.

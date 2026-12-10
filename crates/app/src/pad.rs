@@ -8,7 +8,7 @@
 
 use futures::channel::mpsc;
 use gilrs::{Axis, EventType, GamepadId, Gilrs};
-use gpui::{App, Keystroke, Window};
+use gpui::{AnyWindowHandle, App, AppContext, Keystroke, Window};
 use std::{
     collections::HashMap,
     time::{Duration, Instant},
@@ -214,6 +214,42 @@ pub struct InUse(pub Kind);
 
 impl gpui::Global for InUse {}
 
+/// Whether a window takes what controllers press: while it is the window in front, since a
+/// controller is everybody's and not the front window's alone as the keyboard is. A window
+/// that was never told it is in front takes it too: on Wayland a window is told when it gets
+/// the keyboard, and a machine with a controller and no keyboard never tells.
+#[derive(Default)]
+pub struct InFront {
+    was: bool,
+}
+
+impl InFront {
+    /// `active` is what the window system says of the window now.
+    pub fn takes(&mut self, active: bool) -> bool {
+        self.was |= active;
+        active || !self.was
+    }
+}
+
+/// Gives a press to a window from outside of it, as the task that hears the reading thread
+/// does, if the window takes it (`InFront`). False once the window is gone.
+///
+/// Through the window's untyped handle: the typed one holds the window's root view for as
+/// long as it runs, and the key's handler is that view's own.
+pub fn deliver(
+    pressed: Press,
+    window: AnyWindowHandle,
+    front: &std::cell::RefCell<InFront>,
+    cx: &mut impl AppContext,
+) -> bool {
+    let given = window.update(cx, |_, window, cx| {
+        if front.borrow_mut().takes(window.is_window_active()) {
+            press(pressed, window, cx);
+        }
+    });
+    given.is_ok()
+}
+
 /// A line that says what buttons do, in the words of the controller last used, for a screen
 /// to show. `None` while no controller has been used.
 pub fn legend(says: &[(Button, &str)], cx: &App) -> Option<String> {
@@ -373,6 +409,11 @@ fn read(sender: &mpsc::UnboundedSender<Press>) {
         Ok(gilrs) => gilrs,
         Err(error) => return log::warn!("controllers are not listened to: {error}"),
     };
+    // Those plugged in already are not announced the way one that comes later is.
+    for (_, pad) in gilrs.gamepads() {
+        let (of, by) = (Kind::of(pad.name(), pad.vendor_id()), pad.mapping_source());
+        log::info!("controller there: {} ({of:?}, by {by:?})", pad.name());
+    }
     let wish = std::env::var("BLIT_PAD_ACCEPT").ok();
     let mut held = Held::default();
     let mut sticks: HashMap<(GamepadId, bool), Stick> = HashMap::new();
@@ -421,7 +462,9 @@ fn read(sender: &mpsc::UnboundedSender<Press>) {
                     }
                 }
                 EventType::Connected => {
-                    log::info!("controller connected: {} ({of:?})", pad.name());
+                    // How its buttons are told apart says why, when they are taken wrong.
+                    let by = pad.mapping_source();
+                    log::info!("controller connected: {} ({of:?}, by {by:?})", pad.name());
                 }
                 EventType::Disconnected => {
                     log::info!("controller gone: {}", pad.name());
@@ -469,6 +512,17 @@ mod tests {
             cx.set_global(InUse(Kind::Nintendo));
             assert_eq!(legend(&says, cx).as_deref(), Some("A open   Y watched"));
         });
+    }
+
+    #[test]
+    fn a_window_takes_presses_in_front_and_before_it_was_ever_told_so() {
+        let mut window = InFront::default();
+        // No keyboard, no word from the window system: the controller is all there is.
+        assert!(window.takes(false));
+        assert!(window.takes(true));
+        // Once it has been in front, behind is behind.
+        assert!(!window.takes(false));
+        assert!(window.takes(true));
     }
 
     #[test]

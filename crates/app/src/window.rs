@@ -1316,17 +1316,24 @@ pub fn run<V: Render>(
         match opened {
             Ok(window) => {
                 // What controllers press goes to the window as keys, while it is the window in
-                // front: a controller is everybody's, not the front window's alone as the
-                // keyboard is.
+                // front (`pad::InFront`).
                 let mut presses = pad::listen();
+                let front = std::rc::Rc::new(std::cell::RefCell::new(pad::InFront::default()));
+                // Told when the window comes to the front, not only asked when something is
+                // pressed: it may have come and gone in between.
+                let told = std::rc::Rc::clone(&front);
+                window
+                    .update(cx, |_, window, cx| {
+                        cx.observe_window_activation(window, move |_, window, _| {
+                            told.borrow_mut().takes(window.is_window_active());
+                        })
+                        .detach();
+                    })
+                    .ok();
+                let window = gpui::AnyWindowHandle::from(window);
                 cx.spawn(async move |cx| {
                     while let Some(press) = presses.next().await {
-                        let sent = window.update(cx, |_, window, cx| {
-                            if window.is_window_active() {
-                                pad::press(press, window, cx);
-                            }
-                        });
-                        if sent.is_err() {
+                        if !pad::deliver(press, window, &front, cx) {
                             break;
                         }
                     }
@@ -1612,6 +1619,23 @@ mod tests {
                 Call::SetMuted(false)
             ]
         );
+    }
+
+    #[gpui::test]
+    fn a_press_from_outside_the_window_reaches_the_keys_of_its_root_view(cx: &mut TestAppContext) {
+        let (_view, handle, cx) = playing(cx);
+        let window = cx.update(|window, _| window.window_handle());
+        let front = RefCell::new(pad::InFront::default());
+        let press = pad::Press {
+            button: pad::Button::Accept,
+            kind: pad::Kind::Xbox,
+        };
+        // As the task that hears the reading thread does it: from no window's update. The
+        // player is the window's root view here and the key's handler is its own, so it must
+        // not be held meanwhile.
+        let app: &mut TestAppContext = cx;
+        assert!(app.update(|cx| pad::deliver(press, window, &front, cx)));
+        assert_eq!(handle.calls(), [Call::SetPaused(true)]);
     }
 
     #[gpui::test]

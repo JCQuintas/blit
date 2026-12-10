@@ -18,7 +18,10 @@ the keyboard and the pointer, for every screen of both programs.
   reports as an axis into buttons, and has a backend for Linux, macOS, Windows and the
   browser. On Linux it needs libudev to build.
 - **Only while the window is in front.** A controller is not the front window's alone the
-  way the keyboard is, and somebody playing a game must not be browsing here with it.
+  way the keyboard is, and somebody playing a game must not be browsing here with it. A
+  window that was never told it is in front takes presses all the same (`pad::InFront`): on
+  Wayland GPUI learns it with the keyboard's focus, and a machine with a controller and no
+  keyboard never gives any.
 - **Buttons go by what they are for, not by what is printed on them.** Of the two lower
   buttons on the right, the lower one accepts and the right one goes back; on a controller
   that reports as Nintendo's it is the other way round, as on their consoles. The kind is
@@ -69,6 +72,12 @@ the keyboard and the pointer, for every screen of both programs.
 
 - **`pageup` and `pagedown`** came with it for the keyboard: three rows of cards, or eleven
   rows of a list.
+- **What a controller is taken for can be seen without a window**:
+  `cargo run -p app --example pads` prints each press by its name here and by what is printed
+  on that controller, and with `BLIT_LOG=info` both programs say which controllers are there,
+  of which kind, and whether their buttons are told apart by SDL's list or by the driver's
+  codes. A controller that no list knows and that reports its buttons oddly can be described
+  in `SDL_GAMECONTROLLERCONFIG`, the way SDL and Steam take it: `gilrs` reads that.
 - **Scripted runs press buttons too**: `pad:<button>` among `--keys`, with the names `up`,
   `down`, `left`, `right`, `accept`, `back`, `west`, `north`, `lb`, `rb`, `lt`, `rt`,
   `select`, `start`, `ls`, `rs`. It goes the way a real press goes from the reading thread
@@ -106,7 +115,7 @@ the keyboard and the pointer, for every screen of both programs.
 | `west`; again | "7 Hills" watched; not watched |
 | `ls`; again | a favourite; not one |
 | `north`; `back` | the page about it; the grid again |
-| `start` | the list: Search, Go to a letter, Genre, Year, Everything, unwatched or favourites, Order, Play from the start, Sign out |
+| `start` | the list: Search; Go to a letter; Genre; Year; what is shown (worded "Unwatched, favourites, all" since); Order; Play from the start; Sign out |
 | `start` `back`; `start` `start` | closed, nothing changed |
 | `start` `down` `accept`, `rb` `down` `down` `accept` | the letters, then on "Marble Bars" |
 | `start`, to Genre, `accept`, `rt` `accept` | "Western", 11 items |
@@ -143,15 +152,52 @@ the keyboard and the pointer, for every screen of both programs.
   line under the title; the form with its line; the board of keys in the search and in the
   form, on its page of signs with shift on. Two flaws showed and were put right: the row a
   list is on was only as wide as its words, and the form's line read badly.
+- **Controllers made up in a Linux kernel** the same day (`docs/linux-runs.md`): in a virtual
+  machine, so that nothing else saw them, each as its Linux driver reports the real one
+  (names, numbers and codes as SDL's list records them for that driver), read by
+  `--example pads`:
+
+| Controller | As its driver reports it | Result |
+|---|---|---|
+| Xbox 360 (xpad) | X as the kernel's "north", the triggers as axes, the D-pad as a hat | 24 of 24 presses right, kind Xbox; the triggers are `lt` and `rt` |
+| DualSense (hid-playstation) | the triggers as a button and an axis at once, sticks resting at 128 | 24 of 24, kind PlayStation; one `lt` for one pull |
+| Switch Pro (hid-nintendo) | the lower button is B, the right one A | 24 of 24, kind Nintendo: A accepts, B goes back |
+| Logitech F310 switched to "D" | twelve numbered buttons | 24 of 24, through SDL's list |
+| one that no list knows | the kernel's codes for a gamepad, a D-pad of four buttons | 24 of 24, by the driver's codes |
+
+  Each of them plugged in while the program listened, and the Xbox one before it started
+  too; all of it once with udev and once with the watching of `/dev/input` that stands in for
+  udev. `BLIT_PAD_ACCEPT=east` changed A and B of the Xbox one, and a line in
+  `SDL_GAMECONTROLLERCONFIG` did the same for the one no list knows.
+- **In a window there** (Wayland, drawn without a graphics card, a seat with no keyboard):
+  the Xbox one went from home into Stacks (`RT`, D-pad left, `A`), a page down (`RB`) and to
+  the page about that movie (`Y`), which read "A plays it"; the DualSense opened the list of
+  what else and went a row down, the line under the grid reading "✕ pick ○ close".
+- **That window found what scripted presses could not.** The first real press ended the
+  program: "cannot update Root while it is already being updated". It was given to the
+  window from inside an update of the window's root view, and the key's handler is that
+  view's own. `pad::deliver` gives it through the untyped handle now, and
+  `a_press_from_outside_the_window_reaches_the_keys_of_its_root_view` holds that. The same
+  run is why a window that never had the keyboard takes presses, and why a row of the list
+  of what else was worded shorter: it was cut off in that system's font.
 
 ## Not done, not verified
 
-- **No real controller was used.** None is at hand. So that `gilrs` sees a controller, that
-  its buttons arrive as the ones meant, and that kinds are told right from real names is not
-  verified on any system; everything from the reading thread on is. See
-  `docs/qa-checklist.md`.
-- The line about the buttons was seen in an Xbox controller's words only; the others are
+- **No real controller was used.** None is at hand. On Linux the made-up ones stand in for
+  five kinds; that a real one's driver reports what SDL's list says of it is taken on trust.
+  On macOS nothing has read a controller, real or made up: that `gilrs` sees one there and
+  tells its buttons apart is not verified. See `docs/qa-checklist.md`.
+- The line about the buttons was seen in Xbox words and in PlayStation signs; Nintendo's are
   tested as text.
+- Where udev is not used (inside a Flatpak, or with `GILRS_DISABLE_UDEV`), `gilrs` lists a
+  pointing device with absolute axes as a controller: the virtual machine's mouse was.
+  Nothing came of it there; a tablet might move the selection. Not looked into, since
+  neither program is packaged that way.
+- With `BLIT_PAD_ACCEPT` the line about the buttons still names them as the controller's kind
+  has them: right for a controller printed Nintendo's way that reports as another, wrong for
+  an Xbox one whose owner would rather press B.
+- A window that opens behind another one, on a system with a keyboard, takes presses until
+  it has been in front once.
 - The board of keys is pressed by a controller, not clicked. It has the ASCII signs and a few
   more, no letters with accents; a held way crosses it at the pace of everything else.
 - A search that a controller opened in a run where the keyboard is used afterwards still

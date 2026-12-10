@@ -105,8 +105,13 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 
 ## Game controllers (0035)
 
-Nothing here was ever tried with a real controller: only with presses made up by a script.
+Nothing here was ever tried with a real controller: only with presses made up by a script,
+and with controllers made up in a Linux kernel (docs/linux-runs.md).
 
+- [ ] `cargo run -p app --example pads`, then every button, the D-pad and both sticks of
+  each controller at hand. It says when one comes and goes, of which kind it is, and prints
+  each press by its name here (`accept`, `back`, `west`, `north`, `lb`, `rt`...) and by what
+  is printed on that controller. Is each button the one meant?
 - [ ] Plug in an Xbox controller, by cable. In Blitfin: the D-pad and the left stick move
   the selection, and holding one goes on moving. A opens and plays, B goes back.
 - [ ] The same with a PlayStation controller (✕ accepts, ○ goes back) and a Nintendo one (A,

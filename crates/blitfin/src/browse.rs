@@ -531,7 +531,8 @@ impl Opt {
             Self::Letter => "Go to a letter",
             Self::Genre => "Genre",
             Self::Year => "Year",
-            Self::Shown => "Everything, unwatched or favourites",
+            // Short: the list is narrow, and a longer line was cut off on Linux.
+            Self::Shown => "Unwatched, favourites, all",
             Self::Order => "Order",
             Self::FromStart => "Play from the start",
             Self::SignOut => "Sign out",

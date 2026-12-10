@@ -53,7 +53,8 @@ Jellyfin client on GPUI (desktop + web).
 - Every screen, list and action has to be reachable with a game controller as well as with
   the keyboard and the pointer (docs/decisions/0035): bind its buttons where the keys are bound,
   and try it with `pad:` steps. `BLIT_PAD_ACCEPT=east` or `=south` says which of the two lower
-  buttons accepts.
+  buttons accepts. `cargo run -p app --example pads` prints what the buttons of the
+  controllers plugged in are taken for, without a window.
 - Blit must never depend on the `jellyfin` crate, directly or through `crates/app`:
   `cargo tree -p blit -e normal | grep -i jellyfin` has to print nothing. CI checks it.
 - `BLITFIN_TEST_SERVER=http://127.0.0.1:8096 cargo test -p jellyfin --test live` runs the Jellyfin
