@@ -2269,6 +2269,39 @@ mod tests {
     }
 
     #[gpui::test]
+    fn what_is_added_from_outside_plays_when_its_turn_comes(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing_items(1, PlayerOptions::default(), cx);
+        let ask = |command, cx: &mut VisualTestContext| {
+            view.update(cx, |this, cx| {
+                this.request(Request::Command(command), CommandSource::RemoteSession, cx);
+            });
+        };
+        let added = |name: &str| QueueItem::new(name, MediaKind::Video, name);
+        // One to the end, then two right after what plays, the second of them first: as a
+        // list is added to play next.
+        for (name, next) in [("last", false), ("second", true), ("first", true)] {
+            let item = added(name);
+            ask(PlaybackCommand::Enqueue { item, next }, cx);
+        }
+        hear(&view, &handle, cx);
+        handle.clear_calls();
+        for _ in 0..3 {
+            ask(PlaybackCommand::Next, cx);
+            hear(&view, &handle, cx);
+        }
+        let loaded = |name: &str| {
+            Call::Load(LoadRequest::new(
+                fake_url(&ItemId::from(name)),
+                MediaKind::Video,
+            ))
+        };
+        // What follows is also handed to the player ahead of its turn; that is not looked at.
+        let mut calls = handle.calls();
+        calls.retain(|call| matches!(call, Call::Load(_)));
+        assert_eq!(calls, [loaded("first"), loaded("second"), loaded("last")]);
+    }
+
+    #[gpui::test]
     fn what_follows_is_offered_near_the_end_to_take_or_to_leave(cx: &mut TestAppContext) {
         let (view, handle, cx) = playing_items(3, PlayerOptions::default(), cx);
         let finished = Rc::new(Cell::new(0));

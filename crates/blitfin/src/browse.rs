@@ -2549,12 +2549,12 @@ fn cards_of(sections: &[(String, usize)], name: &str) -> Option<std::ops::Range<
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use domain::UserData;
     use std::time::Duration;
 
-    fn item(kind: ItemKind, name: &str) -> MediaItem {
+    pub(crate) fn item(kind: ItemKind, name: &str) -> MediaItem {
         MediaItem {
             id: ItemId::from(name),
             name: name.to_owned(),

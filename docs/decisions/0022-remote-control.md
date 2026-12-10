@@ -54,9 +54,12 @@ Status: accepted (2026-12-04). Plan §6.4: other clients can tell Blitfin what t
   endpoints from a script and from the live test.
 - One item at a time: the other items of a play request, and "play next" or "play last" while
   something plays, are dropped with a warning. That needs a queue that outlives a player view.
+  (Not so since ADR 0044: the whole list plays, and what is sent to play next or last is
+  added to what plays.)
 - `Rewind`, `FastForward`, shuffles and mixes, messages to display, track selection, and
   everything that moves around the UI (`MoveUp`, `Select`, `GoHome`) are not taken.
-- Next and previous reach the session, which has one item.
+- Next and previous reach the session, which has one item. (Since ADR 0044 it has all
+  that was sent.)
 - The reconnecting was not exercised against a server that goes away; its timing is unit-tested
   (ADR 0015).
 - Full screen was not asked for in the real runs.

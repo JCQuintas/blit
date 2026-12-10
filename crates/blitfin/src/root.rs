@@ -5,11 +5,11 @@ use crate::{
     args::ServerArgs,
     browse::{self, Browse, Leave, Play},
     nearby,
-    server::{self, ByCode, Connection, Playing, Refused},
+    server::{self, ByCode, Connection, Listed, Playing, Refused},
     sign_in::{self, Filled, SignInForm},
 };
 use app::{Back, Check, Finished, PlayerOptions, PlayerView, Request};
-use domain::{ItemId, MediaItem};
+use domain::{ItemId, MediaItem, MediaKind, QueueItem};
 use futures::StreamExt as _;
 use gpui::{App, Context, Entity, Subscription, Task, Window, div, prelude::*, rgb};
 use jellyfin::{ItemQuery, PlayOrder, RemoteCommand};
@@ -32,6 +32,8 @@ enum Screen {
     Browsing,
     Playing {
         player: Entity<PlayerView>,
+        /// What its source knows of the items it plays, to add to.
+        listed: Listed,
         /// The ears for the player's wish to be left, and for its being done.
         _left: [Subscription; 2],
     },
@@ -339,8 +341,9 @@ impl Root {
             scripted: self.scripted,
             can_go_back: true,
         };
-        let source = Box::new(Playing::new(connection, items, start));
-        let player = cx.new(|cx| PlayerView::new(source, options, window, cx));
+        let source = Playing::new(connection, items, start);
+        let listed = source.listed();
+        let player = cx.new(|cx| PlayerView::new(Box::new(source), options, window, cx));
         let left = cx.subscribe_in(&player, window, |this, _, _: &Back, window, cx| {
             this.leave_player(window, cx);
         });
@@ -350,6 +353,7 @@ impl Root {
         });
         self.screen = Screen::Playing {
             player,
+            listed,
             _left: [left, done],
         };
         cx.notify();
@@ -403,9 +407,12 @@ impl Root {
         }
     }
 
-    /// Plays what another client sent: the one item it said to start with, from where it said.
-    // ponytail: one item at a time. The others that were sent, and "next" or "last" while
-    // something plays, need a queue that outlives a player view; there is none yet.
+    /// Plays what another client sent: all of it, starting with the one it said, from where
+    /// it said. Sent to play next or last while something plays, it is added to what plays;
+    /// while nothing does, it plays now.
+    // ponytail: all of them are asked about in one address. A list of thousands would make
+    // that too long; ask in parts when somebody sends one. (A series, a playlist or a folder
+    // sent as one id needs nothing here: the server opens it up before it passes it on.)
     fn play_sent(
         &mut self,
         items: Vec<ItemId>,
@@ -415,31 +422,56 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if order != PlayOrder::Now && matches!(self.screen, Screen::Playing { .. }) {
-            log::warn!("asked to queue something while something plays; there is no queue yet");
-            return;
-        }
         let (Some(connection), Some(wanted)) = (self.connection.clone(), items.get(first)) else {
             return;
         };
+        let wanted = wanted.clone();
         let asking = connection.items(ItemQuery {
-            ids: vec![wanted.clone()],
+            ids: items.clone(),
             ..ItemQuery::default()
         });
         cx.spawn_in(window, async move |this, cx| {
-            let found = asking.await.map(|page| page.items.into_iter().next());
+            let found = asking.await.map(|page| in_order(&page.items, &items));
             this.update_in(cx, |this, window, cx| match found {
-                Ok(Some(mut item)) => {
-                    // From where the other client said, not from where the user left off.
-                    item.user_data.resume_position = start;
-                    this.play(vec![item], 0, window, cx);
+                Ok(found) if found.is_empty() => {
+                    log::warn!("asked to play something the server does not list");
                 }
-                Ok(None) => log::warn!("asked to play something the server does not list"),
+                Ok(found) if order != PlayOrder::Now && this.add(&found, order, cx) => {}
+                Ok(mut found) => {
+                    let at = found.iter().position(|item| item.id == wanted);
+                    let at = at.unwrap_or(0);
+                    // From where the other client said, not from where the user left off.
+                    found[at].user_data.resume_position = start;
+                    this.play(found, at, window, cx);
+                }
                 Err(problem) => log::warn!("asked to play something, but: {problem}"),
             })
             .ok();
         })
         .detach();
+    }
+
+    /// Adds `items` to what plays, right after what plays now or at the end. False if
+    /// nothing plays.
+    fn add(&mut self, items: &[MediaItem], order: PlayOrder, cx: &mut Context<Self>) -> bool {
+        let Screen::Playing { player, listed, .. } = &self.screen else {
+            return false;
+        };
+        listed.borrow_mut().extend(items.iter().cloned());
+        let next = order == PlayOrder::Next;
+        // Each one put right after what plays: the last of them first, to keep their order.
+        let mut in_turn: Vec<&MediaItem> = items.iter().collect();
+        if next {
+            in_turn.reverse();
+        }
+        player.update(cx, |player, cx| {
+            for item in in_turn {
+                let item = QueueItem::new(item.id.clone(), MediaKind::Video, item.name.clone());
+                let add = PlaybackCommand::Enqueue { item, next };
+                player.request(Request::Command(add), CommandSource::RemoteSession, cx);
+            }
+        });
+        true
     }
 
     /// A scripted run's verdict: prints what the window shows and how that is going. True if
@@ -508,5 +540,31 @@ impl Render for Root {
             Screen::Playing { player, .. } => player.clone().into_any_element(),
         };
         div().size_full().child(screen)
+    }
+}
+
+/// What the server found, in the order it was asked for by `ids` and as many times, without
+/// what it did not find.
+fn in_order(found: &[MediaItem], ids: &[ItemId]) -> Vec<MediaItem> {
+    let of = |id: &ItemId| found.iter().find(|item| &item.id == id).cloned();
+    ids.iter().filter_map(of).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::browse::tests::item;
+    use domain::ItemKind;
+
+    #[test]
+    fn what_another_client_sent_plays_in_the_order_it_was_sent() {
+        let found = ["b", "c", "a"].map(|name| item(ItemKind::Movie, name));
+        let ids = ["a", "gone", "b", "a"].map(ItemId::from);
+        let names: Vec<String> = in_order(&found, &ids)
+            .into_iter()
+            .map(|item| item.name)
+            .collect();
+        assert_eq!(names, ["a", "b", "a"]);
+        assert!(in_order(&found, &[]).is_empty());
     }
 }

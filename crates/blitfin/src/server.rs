@@ -1037,11 +1037,15 @@ struct Negotiated {
     latest: Option<PlayMethod>,
 }
 
+/// The items a [`Playing`] knows, for whoever adds to what plays while it plays.
+pub(crate) type Listed = Rc<RefCell<Vec<MediaItem>>>;
+
 /// Items of a server as what the player plays, one after the other: each from where the user
 /// left off in it, with the server told how it goes.
 pub(crate) struct Playing {
     connection: Connection,
-    items: Vec<MediaItem>,
+    /// What is played, and whatever was added since: what the server said of each.
+    items: Listed,
     /// Which of them to start with.
     start: usize,
     /// Shared with the futures handed to the player, which run on the UI thread like
@@ -1056,11 +1060,17 @@ impl Playing {
     pub(crate) fn new(connection: Connection, items: Vec<MediaItem>, start: usize) -> Self {
         Self {
             connection,
-            items,
+            items: Rc::new(RefCell::new(items)),
             start,
             negotiated: Rc::default(),
             audio_wanted: HashMap::new(),
         }
+    }
+
+    /// The items it knows: add to them what is added to the player's queue, so that it
+    /// starts where the user left off in it and counts for its series.
+    pub(crate) fn listed(&self) -> Listed {
+        self.items.clone()
     }
 
     /// Keeps a pick for the series `item` is of: the language of the audio, or of the
@@ -1091,7 +1101,8 @@ impl Playing {
     /// Whose choice of tracks holds for `item`, and for what: the user's id and that of the
     /// series it is an episode of. `None` for what is of no series.
     fn series_of(&self, item: &ItemId) -> Option<(String, String)> {
-        let known = self.items.iter().find(|known| &known.id == item)?;
+        let items = self.items.borrow();
+        let known = items.iter().find(|known| &known.id == item)?;
         let user = self.connection.client.session()?.user_id.clone();
         Some((user, known.series.as_ref()?.0.clone()))
     }
@@ -1099,15 +1110,14 @@ impl Playing {
 
 impl Source for Playing {
     fn waiting(&self) -> String {
-        self.items
-            .get(self.start)
-            .map(|item| item.name.clone())
-            .unwrap_or_default()
+        let items = self.items.borrow();
+        let first = items.get(self.start);
+        first.map(|item| item.name.clone()).unwrap_or_default()
     }
 
     fn open(&mut self) -> Pending<Opened> {
-        let items = self
-            .items
+        let items = self.items.borrow();
+        let items = items
             .iter()
             .map(|item| QueueItem::new(item.id.clone(), MediaKind::Video, item.name.clone()))
             .collect();
@@ -1125,6 +1135,7 @@ impl Source for Playing {
             self.connection.max_bitrate(),
             // From where the user left off in this one.
             self.items
+                .borrow()
                 .iter()
                 .find(|known| &known.id == item)
                 .map(|known| known.user_data.resume_position)

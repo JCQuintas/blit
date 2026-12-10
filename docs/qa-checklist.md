@@ -186,13 +186,16 @@ and with controllers made up in a Linux kernel (docs/linux-runs.md).
 - [ ] With another window in front, the controller does nothing here.
 - [ ] Rest a thumb on a stick without pushing it: nothing moves.
 
-## Being controlled (0022, 0043)
+## Being controlled (0022, 0043, 0044)
 
 - [ ] In Jellyfin's web or mobile client, "Play on" lists Blitfin. Play something on it, pause,
   seek, change the volume, stop.
 - [ ] From there, on something with two languages: pick the other audio, other subtitles,
   no subtitles. Blitfin follows each. The same after turning Blitfin's quality down until
   it says "converted by the server". (0043)
+- [ ] From there: play a series, a playlist, a season on Blitfin: all of it plays, in order,
+  and "next" and "previous" go through it. While something plays, "play next" and "add to
+  queue" on something else: it comes right after, or last. (0044)
 
 ## Per platform
 
@@ -207,7 +210,6 @@ and with controllers made up in a Linux kernel (docs/linux-runs.md).
 
 - Subtitles jump up when the control bar shows and back down when it goes (0024).
 - The form's text field has no cursor to move and no selection (0028).
-- A play request from another client plays one item, not a list (0022).
 - A level's cards take their shape from its first item (0023).
 - Picking a movie plays it at once; its page is a key away (`i`). Other clients show the page
   first. Which should it be? (0031)
