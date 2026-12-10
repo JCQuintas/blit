@@ -12,6 +12,7 @@ use crate::{
     authority::{AuthorityCtx, CommandSource, Disposition, PlaybackAuthority, PlaybackCommand},
     player::{
         EndReason, LoadRequest, Player, PlayerError, PlayerEvent, SeekTarget, SubMeta, Track,
+        TrackId, TrackKind,
     },
     queue::{Advance, Queue},
 };
@@ -111,6 +112,53 @@ pub struct PlaybackSession {
     /// Subtitle files of the current and the upcoming item, until the player has the item
     /// open: only then can they be added.
     subtitle_files: HashMap<QueueId, Vec<(Url, SubMeta)>>,
+    /// What was chosen by hand since the queue was set, to choose the like of it in what
+    /// follows: for a kind of track its language, or `None` for none of that kind. By
+    /// language, since the tracks of the next file are others.
+    wished: HashMap<TrackKind, Option<String>>,
+}
+
+fn in_language(language: Option<&str>, wanted: &str) -> bool {
+    // ponytail: the same code both times ("eng" and "eng"). Tell "en" and "eng" to be the
+    // same when files turn up that say it the other way.
+    language.is_some_and(|language| language.eq_ignore_ascii_case(wanted))
+}
+
+/// The track of `kind` to switch to for `wish` to hold, where it does not hold yet and can:
+/// `Some(None)` is none of them. A language nothing is in leaves things as they are.
+fn wished_track(tracks: &[Track], kind: TrackKind, wish: Option<&str>) -> Option<Option<TrackId>> {
+    let mut of_kind = tracks.iter().filter(|track| track.kind == kind);
+    let on = tracks
+        .iter()
+        .find(|track| track.kind == kind && track.selected);
+    let Some(wanted) = wish else {
+        return on.map(|_| None);
+    };
+    if on.is_some_and(|track| in_language(track.language.as_deref(), wanted)) {
+        return None;
+    }
+    of_kind
+        .find(|track| in_language(track.language.as_deref(), wanted))
+        .map(|track| Some(track.id))
+}
+
+/// Says which of the subtitle `files` about to be added is switched to, where subtitles were
+/// chosen by hand: none of them if the wish is for none or holds already among `tracks`,
+/// else the first in the language wished for. With no file in it they stay as they came.
+fn wish_among_files(wish: Option<&str>, tracks: &[Track], files: &mut [(Url, SubMeta)]) {
+    let wanted = |language: Option<&str>| wish.is_some_and(|wish| in_language(language, wish));
+    let met = tracks.iter().any(|track| {
+        track.kind == TrackKind::Subtitle && track.selected && wanted(track.language.as_deref())
+    });
+    let first = files
+        .iter()
+        .position(|(_, meta)| wanted(meta.language.as_deref()));
+    if wish.is_some() && !met && first.is_none() {
+        return;
+    }
+    for (at, (_, meta)) in files.iter_mut().enumerate() {
+        meta.selected = !met && Some(at) == first;
+    }
 }
 
 impl PlaybackSession {
@@ -126,6 +174,25 @@ impl PlaybackSession {
             prefetching: None,
             appended: None,
             subtitle_files: HashMap::new(),
+            wished: HashMap::new(),
+        }
+    }
+
+    /// Switches to what was chosen by hand earlier in this queue, among the tracks of the
+    /// item just opened.
+    fn follow_wishes(&mut self) {
+        for kind in [TrackKind::Audio, TrackKind::Subtitle] {
+            let Some(wish) = self.wished.get(&kind) else {
+                continue;
+            };
+            let Some(id) = wished_track(&self.state.tracks, kind, wish.as_deref()) else {
+                continue;
+            };
+            self.player.select_track(kind, id);
+            let of_kind = |track: &&mut Track| track.kind == kind;
+            for track in self.state.tracks.iter_mut().filter(of_kind) {
+                track.selected = Some(track.id) == id;
+            }
         }
     }
 
@@ -173,11 +240,16 @@ impl PlaybackSession {
                 self.state.status = Status::Loaded;
                 self.state.duration = duration;
                 self.state.tracks = tracks;
+                self.follow_wishes();
                 let files = self
                     .state
                     .current
                     .and_then(|id| self.subtitle_files.remove(&id));
-                for (url, meta) in files.into_iter().flatten() {
+                let mut files = files.unwrap_or_default();
+                if let Some(wish) = self.wished.get(&TrackKind::Subtitle) {
+                    wish_among_files(wish.as_deref(), &self.state.tracks, &mut files);
+                }
+                for (url, meta) in files {
                     self.player.add_external_subtitle(url, meta);
                 }
                 self.changed();
@@ -326,6 +398,17 @@ impl PlaybackSession {
                     let same = |track: &Track| track.kind == kind && track.id == id;
                     self.state.tracks.iter().any(same)
                 };
+                // Wished for in what follows too. A track that says no language cannot be
+                // found again by it, so nothing is wished then.
+                let language = id.map(|id| {
+                    let same = |track: &&Track| track.kind == kind && track.id == id;
+                    let chosen = self.state.tracks.iter().find(same);
+                    chosen.and_then(|track| track.language.clone())
+                });
+                match language {
+                    Some(None) => self.wished.remove(&kind),
+                    wish => self.wished.insert(kind, wish.flatten()),
+                };
                 if id.is_none_or(offered) {
                     for track in self.state.tracks.iter_mut().filter(of_kind) {
                         track.selected = Some(track.id) == id;
@@ -334,6 +417,8 @@ impl PlaybackSession {
                 }
             }
             PlaybackCommand::SetQueue { items, start } => {
+                // Other things to play: what was chosen for the last ones says nothing here.
+                self.wished.clear();
                 self.queue.replace(items, start);
                 self.events.push(SessionEvent::QueueChanged);
                 self.start_current();
@@ -499,5 +584,74 @@ impl PlaybackSession {
         if self.events.last() != Some(&SessionEvent::StateChanged) {
             self.events.push(SessionEvent::StateChanged);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(kind: TrackKind, id: i64, language: Option<&str>, selected: bool) -> Track {
+        Track {
+            id: TrackId(id),
+            kind,
+            title: None,
+            language: language.map(str::to_owned),
+            codec: None,
+            selected,
+        }
+    }
+
+    #[test]
+    fn a_wish_names_the_track_to_switch_to_only_where_it_does_not_hold() {
+        use TrackKind::{Audio, Subtitle};
+        let tracks = [
+            track(Audio, 1, Some("eng"), true),
+            track(Audio, 2, Some("POR"), false),
+            track(Subtitle, 1, Some("eng"), true),
+            track(Subtitle, 2, None, false),
+        ];
+        let to = |kind, wish| wished_track(&tracks, kind, wish);
+        assert_eq!(to(Audio, Some("por")), Some(Some(TrackId(2))));
+        // On already; and a language nothing is in.
+        assert_eq!(to(Audio, Some("eng")), None);
+        assert_eq!(to(Audio, Some("jpn")), None);
+        // None of a kind: something to do only while one is on.
+        assert_eq!(to(Subtitle, None), Some(None));
+        assert_eq!(wished_track(&tracks[..2], Subtitle, None), None);
+    }
+
+    #[test]
+    fn a_wish_decides_which_subtitle_file_is_switched_to() {
+        let file = |name: &str, language: &str, selected: bool| {
+            let meta = SubMeta {
+                title: None,
+                language: Some(language.to_owned()),
+                selected,
+            };
+            (Url::parse(&format!("fake://{name}")).unwrap(), meta)
+        };
+        // As the source has them: the first is its pick.
+        let came = || {
+            vec![
+                file("a", "eng", true),
+                file("b", "por", false),
+                file("c", "por", false),
+            ]
+        };
+        let switched_to = |wish: Option<&str>, tracks: &[Track]| -> Vec<bool> {
+            let mut files = came();
+            wish_among_files(wish, tracks, &mut files);
+            files.iter().map(|(_, meta)| meta.selected).collect()
+        };
+        // The first in the language, and only that one.
+        assert_eq!(switched_to(Some("por"), &[]), [false, true, false]);
+        // None wished for: none.
+        assert_eq!(switched_to(None, &[]), [false, false, false]);
+        // A track inside the file is on in that language already: none of the files.
+        let inside = [track(TrackKind::Subtitle, 1, Some("por"), true)];
+        assert_eq!(switched_to(Some("por"), &inside), [false, false, false]);
+        // A language none of them is in: as they came.
+        assert_eq!(switched_to(Some("jpn"), &[]), [true, false, false]);
     }
 }

@@ -66,6 +66,8 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   default and set subtitles to "Always" in some language; play a file that has both inside
   (season 2 of "Spike Show" on the test server): it starts with those. Set subtitles to
   "None": a file that marks subtitles as its default starts without them.
+- [ ] Pick another audio track and other subtitles on an episode and let the next one
+  start: it has the same languages. Is the change of audio at its start heard?
 - [ ] Pick another audio track and other subtitles while something plays, leave, and play
   it again: it starts with what was picked. Another client of the server shows the same.
 - [ ] In Blitfin, play something with subtitle files beside it ("Spike Long" on the test

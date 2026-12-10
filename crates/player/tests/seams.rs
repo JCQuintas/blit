@@ -626,6 +626,91 @@ fn a_track_is_chosen_before_the_player_says_so() {
 }
 
 #[test]
+fn what_was_chosen_by_hand_is_chosen_again_in_what_follows_by_language() {
+    let mut f = Fixture::playing(3, Box::new(LocalAuthority));
+    let track = |kind, id, language: &str, selected| Track {
+        id: TrackId(id),
+        kind,
+        title: None,
+        language: Some(language.to_owned()),
+        codec: None,
+        selected,
+    };
+    // What a player says of a file once it is open: English audio on and no subtitles.
+    // In `swapped` the languages are the other way around.
+    let opened = |f: &mut Fixture, swapped: bool| {
+        let (first, second) = if swapped {
+            ("por", "eng")
+        } else {
+            ("eng", "por")
+        };
+        let tracks = vec![
+            track(TrackKind::Audio, 1, first, true),
+            track(TrackKind::Audio, 2, second, false),
+            track(TrackKind::Subtitle, 1, first, false),
+            track(TrackKind::Subtitle, 2, second, false),
+        ];
+        f.player.emit(PlayerEvent::Loaded {
+            duration: Some(Duration::from_secs(60)),
+            tracks,
+        });
+        let mark = f.mark();
+        f.settle();
+        f.calls_since(mark)
+    };
+    let on = |f: &Fixture, kind| -> Option<i64> {
+        let tracks = &f.session.state().tracks;
+        let on = tracks.iter().find(|t| t.kind == kind && t.selected);
+        on.map(|track| track.id.0)
+    };
+
+    // Nothing chosen yet: the file is left as the player opened it.
+    assert_eq!(opened(&mut f, false), []);
+    f.press(PlaybackCommand::SelectTrack(
+        TrackKind::Audio,
+        Some(TrackId(2)),
+    ));
+    f.press(PlaybackCommand::SelectTrack(
+        TrackKind::Subtitle,
+        Some(TrackId(2)),
+    ));
+
+    // The next file has them in another order: Portuguese is asked for where it is there.
+    f.finish_current();
+    assert_eq!(f.current(), Some(f.ids[1]));
+    assert_eq!(
+        opened(&mut f, true),
+        [Call::SelectTrack(TrackKind::Subtitle, Some(TrackId(1)))]
+    );
+    assert_eq!(
+        (on(&f, TrackKind::Audio), on(&f, TrackKind::Subtitle)),
+        (Some(1), Some(1))
+    );
+
+    // Subtitles off by hand: off in the next one too, where the player would have some on.
+    f.press(PlaybackCommand::SelectTrack(TrackKind::Subtitle, None));
+    f.finish_current();
+    let mark = f.mark();
+    f.player.emit(PlayerEvent::Loaded {
+        duration: None,
+        tracks: vec![
+            track(TrackKind::Audio, 1, "por", true),
+            track(TrackKind::Subtitle, 1, "eng", true),
+        ],
+    });
+    f.settle();
+    assert_eq!(
+        f.calls_since(mark),
+        [Call::SelectTrack(TrackKind::Subtitle, None)]
+    );
+
+    // Other things to play: nothing is wished any more.
+    let (_, items) = Fixture::new(1, Box::new(LocalAuthority));
+    f.press(PlaybackCommand::SetQueue { items, start: 0 });
+    assert_eq!(opened(&mut f, false), []);
+}
+
+#[test]
 fn a_seek_is_where_playback_is_before_the_player_says_so() {
     let mut f = Fixture::playing(1, Box::new(LocalAuthority));
     let mark = f.mark();

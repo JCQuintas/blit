@@ -93,8 +93,35 @@ what the file itself carries.
   server's pick for that item, before the user's language settings. A later report without
   numbers does not clear them, nor does marking the item unplayed; with remembering switched
   off, a report of progress does. Nothing passes to the next episode.
+- **A choice made by hand holds for what follows in the queue** (added 2026-12-10; the
+  plan's "per-series remembered choices", §6.3). The server keeps a choice for the item it
+  was made on only, so the playback session carries it: a track picked (by key, from a
+  list, or by another client) is remembered by its language, "none" as none, and when the
+  next item of the queue is open the session switches to the first track in that language,
+  or to none. It does so over what the source asked the item to start with, since the
+  choice is the newer word. Subtitle files are switched to by the same rule as they are
+  added. A language the next item does not have leaves it as the source has it; a track
+  that says no language is not carried; setting another queue forgets all of it. It is the
+  session's doing, so Blit carries a choice from file to file too.
 
 ## Verified
+
+- A choice carried on (2026-12-10). Tests: which track a wish asks for, and that it asks
+  for nothing where it holds already or cannot; which subtitle file is switched to; with
+  the fake player and three items, audio and subtitles picked on the first are asked for by
+  language on the second, whose tracks come in another order, "none" is asked for on the
+  third, and a new queue asks for nothing. Blitfin with real mpv on macOS, S02E01 found by
+  a search, the server's settings as it makes a user unless said:
+
+  | Run | S02E02 plays with |
+  |---|---|
+  | `a` (por), `s` (eng), then `n` | por, eng |
+  | the same choices, S02E01 left to run out | por, eng |
+  | nothing chosen, `n` | eng, none: the server's pick |
+  | the server set to por subtitles always; `s` to none, then `n` | eng, none |
+
+  And on the long clip, `s` to the Portuguese file and then `q`: the item is located again
+  and the Portuguese file is on.
 
 - Telling the server (2026-12-10). Tests: a report names the tracks that are on, a change
   is reported once and at once, the end names them too; the bodies sent carry the numbers;
@@ -168,8 +195,10 @@ what the file itself carries.
 - **Only what the file carries and what comes as files beside it.** When the server converts,
   it sends one audio track; choosing then means asking the server again with the choice,
   which is not built. Nor are burned-in subtitles, or remembering a choice per series.
-- **A choice does not pass to the next episode**: the server keeps it for the item it was
-  made on, and nothing here carries it over. Other clients do that themselves, by language.
+- **A choice is carried within a queue only**: an episode picked from the grid later starts
+  as the server picks. The next item starts as the source asked and is switched a moment
+  later, which for audio may be heard; not measured. Languages are compared as written
+  ("eng" is not "en").
 - What the server picked by itself is reported like a choice, so it is kept for the item
   too, and a later change of the user's language settings does not reach an item already
   played. Not tried with remembering switched off, where the server should keep nothing.
