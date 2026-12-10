@@ -11,7 +11,7 @@ use domain::{MediaKind, QueueId, QueueItem};
 use player::{
     AuthorityCtx, CommandSource, Disposition, EndReason, Instant, LoadRequest, LocalAuthority,
     PlaybackAuthority, PlaybackCommand, PlaybackSession, PlayerError, PlayerEvent, RepeatMode,
-    SessionEvent, SourcePurpose, Status, SubMeta,
+    SessionEvent, SourcePurpose, Status, SubMeta, Track, TrackId, TrackKind,
     fake::{Call, FakeHandle, FakePlayer, fake_url, settle},
 };
 use std::{
@@ -582,6 +582,47 @@ fn an_item_that_starts_in_the_middle_is_there_from_the_first_moment() {
     f.settle();
     assert_eq!(f.session.state().status, Status::Loaded);
     assert_eq!(f.session.state().position, Duration::from_secs(90));
+}
+
+#[test]
+fn a_track_is_chosen_before_the_player_says_so() {
+    let mut f = Fixture::playing(1, Box::new(LocalAuthority));
+    let subtitles = |on: Option<i64>| -> Vec<Track> {
+        [1, 2]
+            .into_iter()
+            .map(|id| Track {
+                id: TrackId(id),
+                kind: TrackKind::Subtitle,
+                title: None,
+                language: None,
+                codec: None,
+                selected: on == Some(id),
+            })
+            .collect()
+    };
+    let choose = |f: &mut Fixture, id: Option<i64>| {
+        f.press(PlaybackCommand::SelectTrack(
+            TrackKind::Subtitle,
+            id.map(TrackId),
+        ));
+    };
+    f.player
+        .emit(PlayerEvent::TracksChanged(subtitles(Some(1))));
+    f.settle();
+
+    // The fake player never answers a choice: what is on is what was asked for.
+    choose(&mut f, Some(2));
+    assert_eq!(f.session.state().tracks, subtitles(Some(2)));
+    choose(&mut f, None);
+    assert_eq!(f.session.state().tracks, subtitles(None));
+    // A track that is not there is passed on all the same, and nothing is assumed about it.
+    choose(&mut f, Some(7));
+    assert_eq!(f.session.state().tracks, subtitles(None));
+    // And the player has the last word.
+    f.player
+        .emit(PlayerEvent::TracksChanged(subtitles(Some(1))));
+    f.settle();
+    assert_eq!(f.session.state().tracks, subtitles(Some(1)));
 }
 
 #[test]

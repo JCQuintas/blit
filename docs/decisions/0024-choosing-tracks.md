@@ -15,7 +15,9 @@ what the file itself carries.
 - **A track is called by its title and language**, whichever it has, or by its place among its
   kind.
 - **Picking is a command like any other** (`PlaybackCommand::SelectTrack` into the session).
-  What is on is what the player reports back, not what was asked for.
+  What is on is what the player reports back. Until it does, the session takes the choice as
+  made (changed 2026-12-10): two presses of `s` faster than the player answered both started
+  from what was on before, and the second repeated the first.
 - The scripted check prints the audio track and the subtitles that are on.
 - **Subtitles keep clear of the control bar** (added 2026-12-10). The window tells the player
   how much of the picture's bottom its controls cover, as a fraction of the height, whenever

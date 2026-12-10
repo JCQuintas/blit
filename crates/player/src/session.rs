@@ -316,7 +316,23 @@ impl PlaybackSession {
                 self.state.muted = muted;
                 self.changed();
             }
-            PlaybackCommand::SelectTrack(kind, id) => self.player.select_track(kind, id),
+            PlaybackCommand::SelectTrack(kind, id) => {
+                self.player.select_track(kind, id);
+                // Taken as done before the player says so, so that a second choice goes on
+                // from this one. What the player reports afterwards still has the last word.
+                let of_kind = |track: &&mut Track| track.kind == kind;
+                // Ids count within a kind.
+                let offered = |id| {
+                    let same = |track: &Track| track.kind == kind && track.id == id;
+                    self.state.tracks.iter().any(same)
+                };
+                if id.is_none_or(offered) {
+                    for track in self.state.tracks.iter_mut().filter(of_kind) {
+                        track.selected = Some(track.id) == id;
+                    }
+                    self.changed();
+                }
+            }
             PlaybackCommand::SetQueue { items, start } => {
                 self.queue.replace(items, start);
                 self.events.push(SessionEvent::QueueChanged);
