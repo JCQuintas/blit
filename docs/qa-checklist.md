@@ -36,7 +36,8 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] Press `/` and type part of a name on the keyboard: results come as the typing pauses.
   Escape leaves the search.
 - [ ] On something half-watched, enter goes on from there and shift-enter starts it over.
-- [ ] Play an episode from "Next up" on home and let it end: the next of its season follows.
+- [ ] Play an episode from "Next up" on home and let it end: the next one follows. Play the
+  last episode of a season: the first of the next season follows.
 - [ ] In a library, `o` or a click on the order at the top right changes the order; it is the
   same after closing and starting again. On a real library: do "latest release first" and
   "best rated first" look right?

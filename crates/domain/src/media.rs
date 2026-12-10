@@ -85,8 +85,8 @@ pub struct MediaItem {
     pub index_number: Option<i32>,
     /// For episodes: the season number.
     pub parent_index_number: Option<i32>,
-    /// For episodes: the season they are in.
-    pub season: Option<ItemId>,
+    /// For episodes and seasons: the series they are of.
+    pub series: Option<ItemId>,
     pub user_data: UserData,
     pub primary_image: Option<ItemImage>,
     /// The first backdrop, if the item has any.

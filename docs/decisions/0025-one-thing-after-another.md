@@ -37,6 +37,15 @@ missing above it.
   the second; from an episode's page, `p` goes to the one before. Tested: which episodes come
   along and where the run starts, and that an episode not among what was listed plays alone.
 
+- **An episode brings its series, not only its season** (added 2026-12-10, replacing the
+  two entries above where they say "season"). Wherever an episode is picked, its season's
+  level included, the episodes of its series are asked for first, by the id the episode
+  carries (`MediaItem::series`, the server's `SeriesId`): everything of kind episode under
+  the series, by sort name, which the server makes of the season's and the episode's numbers.
+  All that play are queued and the one picked starts, so the last episode of a season is
+  followed by the first of the next, and `p` goes back across seasons. If the series cannot
+  be listed, or the episode is not in what comes back, it plays alone. Asked of the test
+  server (12.4.0): S01E01, S01E02, S02E01, S02E02, in that order.
 - **What follows is said before it starts** (added 2026-12-10). In the last ten seconds of
   what plays, a card above the control bar names what comes next and counts the seconds
   down. "Play now" on it is the `Next` command (`n`, as always). "Stop after this", or
@@ -61,6 +70,17 @@ missing above it.
 | play the first, `n` | the second plays |
 | play the second, `p` | the first plays |
 
+- A series (2026-12-10), Blitfin with real mpv on macOS, two seasons of two episodes:
+
+| Run | Result |
+|---|---|
+| S01E02 found by a search, stop 14 s in | `item 2/4`; the card says "Spike Show S02E01 in 6 s" |
+| the same, left to run | S02E01 plays (`item 3/4`, 8.12 s in) |
+| S02E01 found by a search, `p` | S01E02 plays (`item 2/4`) |
+| S02E02 found by a search, left to run | back at the search when it ends |
+| "Next up" on home | `item 2/4` |
+| S01E02 picked in its season | `item 2/4` |
+
 - The card (2026-12-10), tested with the fake player and three items: nothing is offered with
   30 s left; with 5.5 s left the second is, "in 6 s"; a click on "Play now" plays it and
   offers nothing at its beginning; escape with the card up takes the third from the queue
@@ -83,7 +103,9 @@ missing above it.
   off for good. The card cannot be put away without deciding, has no picture of what
   follows, and was not clicked with a real mouse (only in the test window). Not run on
   Linux yet.
-- The run ends with the season: the first episode of the next season does not follow.
+- The series comes in one answer, however long it is. Specials (season 0) sort first, not
+  where they belong among the others. Episodes the server lists but has no file for were not
+  tried; only what plays is queued.
 - An episode named on the command line (`--item`) or sent by another client still plays
   alone.
 - Whether the change from one episode to the next is without a gap was not measured here (the

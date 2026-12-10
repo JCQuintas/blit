@@ -462,9 +462,9 @@ impl Order {
     }
 }
 
-/// What picking `picked` among the `episodes` of its season plays: all of them that play, in
+/// What picking `picked` among the `episodes` of its series plays: all of them that play, in
 /// their order, starting with the one picked. Alone if it is not among them after all.
-fn season_play(episodes: &[MediaItem], picked: &MediaItem) -> Play {
+fn series_play(episodes: &[MediaItem], picked: &MediaItem) -> Play {
     let items: Vec<MediaItem> = episodes
         .iter()
         .filter(|item| item.playable == Some(MediaKind::Video))
@@ -514,8 +514,8 @@ pub(crate) struct Browse {
     only: Only,
     /// Where home, which is longer than a window, is scrolled to.
     home_scroll: ScrollHandle,
-    /// An episode was picked away from its season, which is being asked for.
-    sending_for_season: Task<()>,
+    /// An episode was picked, and the episodes of its series are being asked for.
+    sending_for_series: Task<()>,
     /// Marks the user made that the server has not been told yet, oldest first: the item, the
     /// mark, on or off, and the item's marks before.
     marks_to_send: VecDeque<(ItemId, Mark, bool, UserData)>,
@@ -559,7 +559,7 @@ impl Browse {
             order: Order::Name,
             only: Only::Everything,
             home_scroll: ScrollHandle::new(),
-            sending_for_season: Task::ready(()),
+            sending_for_series: Task::ready(()),
             marks_to_send: VecDeque::new(),
             marking: false,
             pictures: HashMap::new(),
@@ -1033,9 +1033,9 @@ impl Browse {
         cx.notify();
     }
 
-    /// Plays what was picked. An episode brings its season along, so that the next one
-    /// follows: the season is here when the episode was picked in it, and is sent for when
-    /// it was picked elsewhere (home, a search, a page). Anything else plays alone.
+    /// Plays what was picked. An episode brings its series along, so that the next one
+    /// follows, into the next season too: the episodes are sent for first, wherever it was
+    /// picked. Anything else plays alone.
     fn play_picked(&mut self, item: MediaItem, from_start: bool, cx: &mut Context<Self>) {
         let start_over = move |mut play: Play| {
             if from_start && let Some(picked) = play.items.get_mut(play.start) {
@@ -1043,41 +1043,42 @@ impl Browse {
             }
             play
         };
-        let level = self.level();
-        let in_its_season = !self.at_home() && level.search.is_none() && level.about.is_none();
-        let season = item
-            .season
+        let series = item
+            .series
             .clone()
             .filter(|_| item.kind == ItemKind::Episode);
-        match season {
-            Some(_) if in_its_season => cx.emit(start_over(season_play(&level.items, &item))),
-            Some(season) => {
-                let asking = self.connection.items(ItemQuery {
-                    parent: Some(season),
-                    sort: Some(SortBy::Name),
-                    ..ItemQuery::default()
-                });
-                // A second pick while this one waits takes its place.
-                self.sending_for_season = cx.spawn(async move |this, cx| {
-                    // Without its season the episode still plays.
-                    let episodes = asking.await.map_or_else(
-                        |problem| {
-                            log::warn!("an episode's season could not be listed: {problem}");
-                            Vec::new()
-                        },
-                        |page| page.items,
-                    );
-                    this.update(cx, |_, cx| {
-                        cx.emit(start_over(season_play(&episodes, &item)));
-                    })
-                    .ok();
-                });
-            }
-            None => cx.emit(start_over(Play {
+        let Some(series) = series else {
+            return cx.emit(start_over(Play {
                 items: vec![item],
                 start: 0,
-            })),
-        }
+            }));
+        };
+        // ponytail: the whole series in one answer. Ask for what is around the episode only
+        // (`startItemId` and `limit` of `/Shows/{id}/Episodes`) if one is ever too long for
+        // that.
+        let asking = self.connection.items(ItemQuery {
+            parent: Some(series),
+            recursive: true,
+            kinds: vec![ItemKind::Episode],
+            // Season after season: an episode's sort name starts with both its numbers.
+            sort: Some(SortBy::Name),
+            ..ItemQuery::default()
+        });
+        // A second pick while this one waits takes its place.
+        self.sending_for_series = cx.spawn(async move |this, cx| {
+            // Without its series the episode still plays.
+            let episodes = asking.await.map_or_else(
+                |problem| {
+                    log::warn!("an episode's series could not be listed: {problem}");
+                    Vec::new()
+                },
+                |page| page.items,
+            );
+            this.update(cx, |_, cx| {
+                cx.emit(start_over(series_play(&episodes, &item)));
+            })
+            .ok();
+        });
     }
 
     /// Every card's item where the user is, to change the ones that are the same item.
@@ -1748,7 +1749,7 @@ mod tests {
             series_name: None,
             index_number: None,
             parent_index_number: None,
-            season: None,
+            series: None,
             user_data: UserData::default(),
             primary_image: None,
             backdrop_image: None,
@@ -1917,13 +1918,13 @@ mod tests {
     }
 
     #[test]
-    fn an_episode_brings_the_ones_that_play_of_its_season() {
+    fn an_episode_brings_the_ones_that_play_of_its_series() {
         let episode = |name: &str| {
             let mut episode = item(ItemKind::Episode, name);
             episode.playable = Some(MediaKind::Video);
             episode
         };
-        // A season with something in it that does not play.
+        // A series with something in it that does not play.
         let season = [
             episode("one"),
             item(ItemKind::Other, "a leaflet"),
@@ -1933,7 +1934,7 @@ mod tests {
         let names = |play: &Play| -> Vec<String> {
             play.items.iter().map(|item| item.name.clone()).collect()
         };
-        let play = season_play(&season, &season[2]);
+        let play = series_play(&season, &season[2]);
         assert_eq!(
             (names(&play), play.start),
             (
@@ -1944,7 +1945,7 @@ mod tests {
         // Not in what was listed, or nothing listed at all: it plays alone.
         let stray = episode("four");
         for listed in [&season[..], &[]] {
-            let play = season_play(listed, &stray);
+            let play = series_play(listed, &stray);
             assert_eq!((names(&play), play.start), (vec!["four".to_owned()], 0));
         }
     }
