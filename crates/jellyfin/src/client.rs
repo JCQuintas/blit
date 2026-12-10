@@ -37,6 +37,25 @@ impl fmt::Debug for Session {
     }
 }
 
+/// A sign-in that waits to be let in by somebody who is signed in already: they type `code`
+/// into a client of theirs ("Quick Connect"). The rest is this device's own side of it, and
+/// stays here.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CodeSignIn {
+    /// What the user reads off this device and types on the other.
+    pub code: String,
+    secret: String,
+}
+
+impl fmt::Debug for CodeSignIn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CodeSignIn")
+            .field("code", &self.code)
+            .field("secret", &"<redacted>")
+            .finish()
+    }
+}
+
 /// A connection to one Jellyfin server, with or without a signed-in user.
 pub struct Jellyfin {
     base_url: String,
@@ -106,6 +125,54 @@ impl Jellyfin {
             .send()
             .await?
             .into_inner();
+        self.signed_in(answer)
+    }
+
+    /// Asks the server for a code to sign in with. Nobody is signed in by it until somebody
+    /// who is has typed it into their client; [`Jellyfin::sign_in_with_code`] finds out. A
+    /// server that has this switched off answers `Unauthorized`.
+    pub async fn sign_in_code(&self) -> Result<CodeSignIn> {
+        let answer = self.api.initiate_quick_connect().send().await?.into_inner();
+        let given = |part: Option<String>| {
+            part.filter(|part| !part.is_empty())
+                .ok_or_else(|| Error::invalid("the server gave no code to sign in with"))
+        };
+        Ok(CodeSignIn {
+            code: given(answer.code)?,
+            secret: given(answer.secret)?,
+        })
+    }
+
+    /// Asks whether the code has been let in, and signs in if it has: every later call then
+    /// carries the new token. `None` while nobody has typed the code. A code the server no
+    /// longer knows, as after some minutes, is `NotFound`.
+    pub async fn sign_in_with_code(&mut self, waiting: &CodeSignIn) -> Result<Option<&Session>> {
+        let state = self
+            .api
+            .get_quick_connect_state()
+            .secret(waiting.secret.clone())
+            .send()
+            .await?
+            .into_inner();
+        if state.authenticated != Some(true) {
+            return Ok(None);
+        }
+        let secret = waiting
+            .secret
+            .parse()
+            .map_err(|_| Error::invalid("the server's side of the code is empty"))?;
+        let answer = self
+            .api
+            .authenticate_with_quick_connect()
+            .body(types::QuickConnectDto { secret })
+            .send()
+            .await?
+            .into_inner();
+        self.signed_in(answer).map(Some)
+    }
+
+    /// Takes the session out of the server's answer to a sign-in.
+    fn signed_in(&mut self, answer: types::AuthenticationResult) -> Result<&Session> {
         let user = answer
             .user
             .ok_or_else(|| Error::invalid("sign-in answer without a user"))?;

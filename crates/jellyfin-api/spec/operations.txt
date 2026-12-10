@@ -26,3 +26,6 @@ GetLatestMedia
 GetItem
 GetSimilarItems
 GetQueryFiltersLegacy
+InitiateQuickConnect
+GetQuickConnectState
+AuthenticateWithQuickConnect

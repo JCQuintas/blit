@@ -10,8 +10,8 @@ use domain::{
 use futures::channel::mpsc;
 use images::ImageRequest;
 use jellyfin::{
-    ClientIdentity, Filters, ItemQuery, Jellyfin, NowPlaying, PlayMethod, RemoteCommand, Session,
-    SortBy,
+    ClientIdentity, CodeSignIn, Filters, ItemQuery, Jellyfin, NowPlaying, PlayMethod,
+    RemoteCommand, ServerInfo, Session, SortBy,
 };
 use platform::storage::{FileSecrets, FileValues, KeychainSecrets, KvStore, SecretStore};
 use player::{
@@ -22,7 +22,7 @@ use std::{
     cell::RefCell,
     cmp::Reverse,
     collections::HashMap,
-    path::Path,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{
         Arc, Mutex, PoisonError,
@@ -168,6 +168,8 @@ pub(crate) enum Entry {
     /// With the sign-in kept from an earlier run.
     Kept,
     Password,
+    /// With a code that somebody signed in elsewhere let in.
+    Code,
 }
 
 /// The sign-in kept for a user of that name on that server, if there is one.
@@ -262,20 +264,162 @@ async fn sign_in(
             Ok(client)
         })
         .await?;
-    if let Some(session) = client.session() {
-        let keeping = SignIn {
-            server_id: server.id.clone(),
-            address: address.to_owned(),
-            server_name: server.name,
-            user_id: session.user_id.clone(),
-            user_name: session.user_name.clone(),
-            token: session.access_token.clone(),
+    keep(store, address, &server, &client).await;
+    Ok((client, Entry::Password, server.id))
+}
+
+/// Keeps a client's sign-in for the next run.
+async fn keep(store: &Store, address: &str, server: &ServerInfo, client: &Jellyfin) {
+    let Some(session) = client.session() else {
+        return;
+    };
+    let keeping = SignIn {
+        server_id: server.id.clone(),
+        address: address.to_owned(),
+        server_name: server.name.clone(),
+        user_id: session.user_id.clone(),
+        user_name: session.user_name.clone(),
+        token: session.access_token.clone(),
+    };
+    if let Err(error) = store.remember(&keeping).await {
+        log::warn!("the sign-in could not be kept, so it is needed again next time: {error}");
+    }
+}
+
+/// What signing in starts from, however it is done: where requests run, what this
+/// installation goes by, the limit on quality, and where sign-ins are kept.
+struct Setup {
+    network: Network,
+    config: PathBuf,
+    device_id: String,
+    max_bitrate: u32,
+    store: Store,
+}
+
+impl Setup {
+    /// To be awaited on the UI's executor: the settings directory is read here, and the
+    /// store's futures cannot leave that executor. `limit` is the command line's on quality.
+    async fn new(limit: Option<u32>) -> Result<Self, String> {
+        let network = Network::new()?;
+        let config = paths::config_dir()?;
+        let values = FileValues::new(&config);
+        let device_id = device_id(&values).await?;
+        // What the command line says holds for this run; otherwise what was last picked.
+        let max_bitrate = match limit {
+            Some(limit) => limit,
+            None => kept_limit(values.get(QUALITY).await.unwrap_or_else(|problem| {
+                log::warn!("the quality chosen last time could not be read: {problem}");
+                None
+            })),
         };
-        if let Err(error) = store.remember(&keeping).await {
-            log::warn!("the sign-in could not be kept, so the password is needed again: {error}");
+        let store = Store::new(Box::new(values), secrets(&config)?);
+        Ok(Self {
+            network,
+            config,
+            device_id,
+            max_bitrate,
+            store,
+        })
+    }
+
+    /// The connection of a client that is signed in.
+    fn connection(self, client: Jellyfin, entry: Entry, server_id: String) -> Connection {
+        Connection {
+            network: self.network,
+            client: Arc::new(client),
+            server_id,
+            entry,
+            device_id: self.device_id,
+            max_bitrate: Arc::new(AtomicU32::new(self.max_bitrate)),
+            settings: Arc::new(FileValues::new(&self.config)),
         }
     }
-    Ok((client, Entry::Password, server.id))
+}
+
+/// How often the server is asked whether a code has been let in.
+const CODE_ASKED_EVERY: Duration = Duration::from_secs(2);
+
+/// A sign-in with a code the server gave ("Quick Connect"), waiting for somebody who is
+/// signed in to let it in by typing the code into a client of theirs.
+pub(crate) struct ByCode {
+    setup: Setup,
+    address: String,
+    server: ServerInfo,
+    client: Jellyfin,
+    waiting: CodeSignIn,
+}
+
+impl ByCode {
+    /// Asks the server at `address` for a code. To be awaited on the UI's executor, like
+    /// [`Connection::open`].
+    pub(crate) async fn ask(address: &str, limit: Option<u32>) -> Result<Self, String> {
+        let setup = Setup::new(limit).await?;
+        let client = Jellyfin::new(address, identity(setup.device_id.clone()))
+            .map_err(|error| error.to_string())?;
+        let asking = async move {
+            let server = client
+                .server_info()
+                .await
+                .map_err(|error| format!("asking the server who it is: {error}"))?;
+            let waiting = client.sign_in_code().await.map_err(|error| match error {
+                jellyfin::Error::Unauthorized => {
+                    "this server gives out no codes to sign in with".to_owned()
+                }
+                error => format!("asking the server for a code: {error}"),
+            })?;
+            Ok((client, server, waiting))
+        };
+        let (client, server, waiting) = setup.network.run(asking).await?;
+        Ok(Self {
+            setup,
+            address: address.to_owned(),
+            server,
+            client,
+            waiting,
+        })
+    }
+
+    /// What is to be typed on a device that is signed in.
+    pub(crate) fn code(&self) -> &str {
+        &self.waiting.code
+    }
+
+    /// Waits until the code has been let in, asking the server every other second, and is
+    /// signed in then; the sign-in is kept like any other. Dropped, it asks no more.
+    pub(crate) async fn admitted(self) -> Result<Connection, String> {
+        let Self {
+            setup,
+            address,
+            server,
+            mut client,
+            waiting,
+        } = self;
+        loop {
+            let asked = waiting.clone();
+            let asking = async move {
+                tokio::time::sleep(CODE_ASKED_EVERY).await;
+                let in_now = client.sign_in_with_code(&asked).await;
+                let in_now =
+                    in_now
+                        .map(|session| session.is_some())
+                        .map_err(|error| match error {
+                            // The server keeps a code for some minutes.
+                            jellyfin::Error::NotFound => {
+                                "the code was not let in in time; ask for another".to_owned()
+                            }
+                            error => format!("signing in with the code: {error}"),
+                        })?;
+                Ok((client, in_now))
+            };
+            let in_now;
+            (client, in_now) = setup.network.run(asking).await?;
+            if in_now {
+                break;
+            }
+        }
+        keep(&setup.store, &address, &server, &client).await;
+        Ok(setup.connection(client, Entry::Code, server.id))
+    }
 }
 
 /// What a user can put on an item.
@@ -372,42 +516,22 @@ impl Connection {
         args: &ServerArgs,
         who: &mut Option<(String, String)>,
     ) -> Result<Option<Self>, String> {
-        let network = Network::new()?;
-        let config = paths::config_dir()?;
-        let values = FileValues::new(&config);
-        let device_id = device_id(&values).await?;
-        // What the command line says holds for this run; otherwise what was last picked.
-        let max_bitrate = match args.max_bitrate {
-            Some(limit) => limit,
-            None => kept_limit(values.get(QUALITY).await.unwrap_or_else(|problem| {
-                log::warn!("the quality chosen last time could not be read: {problem}");
-                None
-            })),
-        };
-        let store = Store::new(Box::new(values), secrets(&config)?);
+        let setup = Setup::new(args.max_bitrate).await?;
         if who.is_none() {
-            *who = last_time(&store).await?;
+            *who = last_time(&setup.store).await?;
         }
         let Some((address, user)) = who.clone().filter(|(_, user)| !user.is_empty()) else {
             return Ok(None);
         };
         let (client, entry, server_id) = sign_in(
-            &network,
-            &store,
+            &setup.network,
+            &setup.store,
             (&address, &user),
             args.password.as_ref(),
-            device_id.clone(),
+            setup.device_id.clone(),
         )
         .await?;
-        Ok(Some(Self {
-            network,
-            client: Arc::new(client),
-            server_id,
-            entry,
-            device_id,
-            max_bitrate: Arc::new(AtomicU32::new(max_bitrate)),
-            settings: Arc::new(FileValues::new(&config)),
-        }))
+        Ok(Some(setup.connection(client, entry, server_id)))
     }
 
     fn max_bitrate(&self) -> Option<u32> {

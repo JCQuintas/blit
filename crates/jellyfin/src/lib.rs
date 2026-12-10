@@ -18,7 +18,7 @@ mod reporting;
 mod socket;
 mod thumbnails;
 
-pub use client::{Jellyfin, ServerInfo, Session};
+pub use client::{CodeSignIn, Jellyfin, ServerInfo, Session};
 pub use clock::{ClockSample, ServerClock, ServerTime};
 pub use error::{Error, Result};
 pub use identity::ClientIdentity;

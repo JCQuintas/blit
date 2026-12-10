@@ -11,7 +11,10 @@ use gpui::{
     actions, div, prelude::*, px, rgb,
 };
 
-actions!(sign_in, [NextField, PreviousField, Submit, Paste, Keys]);
+actions!(
+    sign_in,
+    [NextField, PreviousField, Submit, Paste, Keys, Code, Cancel]
+);
 
 /// The platform's key for pasting.
 const PASTE_KEY: &str = if cfg!(target_os = "macos") {
@@ -25,6 +28,9 @@ const CONTEXT: &str = "SignIn";
 /// And while the board of keys is on screen: no bindings, every key is for the board or is
 /// typed (`keyboard`).
 const TYPING: &str = "SignInTyping";
+/// And while a code is on screen that somebody is to type elsewhere: the one thing to do
+/// here is to give it up.
+const WAITING: &str = "SignInCode";
 
 pub(crate) fn bind_keys(cx: &mut App) {
     let context = Some(CONTEXT);
@@ -40,16 +46,27 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("down", NextField, context),
         KeyBinding::new("padaccept", Keys, context),
         KeyBinding::new("padstart", Submit, context),
+        // Without a name and a password: with a code that somebody signed in lets in.
+        KeyBinding::new("shift-enter", Code, context),
+        KeyBinding::new("padnorth", Code, context),
+    ]);
+    let waiting = Some(WAITING);
+    cx.bind_keys([
+        KeyBinding::new("escape", Cancel, waiting),
+        KeyBinding::new("padback", Cancel, waiting),
     ]);
 }
 
 /// What a controller's buttons do in the form, for the line that says so.
-const PAD_LEGEND: [(pad::Button, &str); 3] = [
+const PAD_LEGEND: [(pad::Button, &str); 4] = [
     // Both ways, said as one.
     (pad::Button::Up, "↓ field"),
     (pad::Button::Accept, "type"),
     (pad::Button::Start, "sign in"),
+    (pad::Button::North, "with a code"),
 ];
+/// And while a code is on screen.
+const PAD_WAITING: [(pad::Button, &str); 1] = [(pad::Button::Back, "give up")];
 
 /// The fields, in the order they are shown and gone through.
 const ADDRESS: usize = 0;
@@ -66,6 +83,19 @@ pub(crate) struct Filled {
 
 impl EventEmitter<Filled> for SignInForm {}
 
+/// The user would rather be let in with a code than type a name and a password: the server
+/// at `address` is to be asked for one.
+pub(crate) struct ByCode {
+    pub address: String,
+}
+
+impl EventEmitter<ByCode> for SignInForm {}
+
+/// The user gave up waiting for the code to be let in.
+pub(crate) struct Cancelled;
+
+impl EventEmitter<Cancelled> for SignInForm {}
+
 pub(crate) struct SignInForm {
     fields: [String; 3],
     /// Which field takes what is typed.
@@ -74,6 +104,9 @@ pub(crate) struct SignInForm {
     problem: Option<String>,
     /// Sent off and not answered yet: nothing is taken meanwhile.
     busy: bool,
+    /// The code the server gave, to be typed on a device that is signed in. The form waits
+    /// while it is there.
+    code: Option<String>,
     /// The board of keys, while somebody types with a controller.
     keyboard: Option<Keyboard>,
     focus: FocusHandle,
@@ -90,6 +123,7 @@ impl SignInForm {
             current,
             problem: None,
             busy: false,
+            code: None,
             keyboard: None,
             focus: cx.focus_handle(),
         }
@@ -102,7 +136,7 @@ impl SignInForm {
 
     /// The server said no, or could not be reached: the form is the user's again.
     pub(crate) fn refused(&mut self, problem: String, cx: &mut Context<Self>) {
-        (self.busy, self.problem) = (false, Some(problem));
+        (self.busy, self.problem, self.code) = (false, Some(problem), None);
         // The password went with the attempt; it is what has to be typed again.
         self.current = PASSWORD;
         cx.notify();
@@ -123,10 +157,44 @@ impl SignInForm {
             self.problem,
             if self.keyboard.is_some() {
                 format!(" keyboard=open field={}", self.current)
+            } else if self.code.is_some() {
+                " code=shown".to_owned()
             } else {
                 String::new()
             }
         )
+    }
+
+    /// Asks to be let in with a code. The address is all that takes.
+    fn by_code(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        if self.fields[ADDRESS].trim().is_empty() {
+            self.current = ADDRESS;
+            self.problem = Some(format!("{} is missing", LABELS[ADDRESS]));
+            return cx.notify();
+        }
+        (self.busy, self.problem, self.keyboard) = (true, None, None);
+        cx.emit(ByCode {
+            address: self.fields[ADDRESS].trim().to_owned(),
+        });
+        cx.notify();
+    }
+
+    /// The server gave a code: it is shown until it has been let in, or is given up.
+    pub(crate) fn show_code(&mut self, code: String, cx: &mut Context<Self>) {
+        self.code = Some(code);
+        cx.notify();
+    }
+
+    /// Gives the code up: the form is the user's again.
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        if self.code.take().is_some() {
+            self.busy = false;
+            cx.emit(Cancelled);
+            cx.notify();
+        }
     }
 
     fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
@@ -256,8 +324,9 @@ impl Render for SignInForm {
             .collect();
         let (note, wrong) = match (&self.problem, self.busy) {
             (Some(problem), _) => (problem.clone(), true),
-            (None, true) => ("signing in".to_owned(), false),
-            (None, false) => (String::new(), false),
+            // The code says what is waited for.
+            (None, true) if self.code.is_none() => ("signing in".to_owned(), false),
+            (None, _) => (String::new(), false),
         };
         let typing = self.keyboard.is_some();
         let kind = cx
@@ -279,29 +348,56 @@ impl Render for SignInForm {
             .cursor_pointer()
             .child("Sign in")
             .on_click(cx.listener(|this, _, _, cx| this.submit(cx)));
+        let quiet = rgb(0x9ca3af);
+        let with_code = div()
+            .id("with-code")
+            .debug_selector(|| "with-code".to_owned())
+            .text_sm()
+            .text_color(rgb(0x60a5fa))
+            .cursor_pointer()
+            .child("Or with a code from a device that is signed in (Quick Connect)")
+            .on_click(cx.listener(|this, _, _, cx| this.by_code(cx)));
+        // A code on screen takes the place of the fields: there is nothing to fill in.
+        let waiting = self.code.clone().map(|code| {
+            [
+                div().text_xl().child("Sign in with a code"),
+                div().text_sm().text_color(quiet).child(
+                    "On a device that is signed in to this server, open Quick Connect and enter",
+                ),
+                div()
+                    .debug_selector(|| "code".to_owned())
+                    .text_3xl()
+                    .child(code),
+                div()
+                    .text_sm()
+                    .text_color(quiet)
+                    .child("Waiting to be let in. Escape gives it up."),
+            ]
+        });
+        let coded = waiting.is_some();
+        let says: &[(pad::Button, &str)] = if coded { &PAD_WAITING } else { &PAD_LEGEND };
         let form = div()
             .w(px(360.))
             .flex()
             .flex_col()
             .gap_4()
             // The board takes the room of the heading and the button while it is there.
-            .when(!typing, |form| {
+            .when(!typing && !coded, |form| {
                 form.child(div().text_xl().child("Sign in to a Jellyfin server"))
             })
-            .children(fields)
-            .when(!typing, |form| form.child(submit))
+            .when(!coded, |form| form.children(fields))
+            .when(!typing && !coded, |form| {
+                form.child(submit).child(with_code)
+            })
+            .children(waiting.into_iter().flatten())
             // What a controller's buttons do here, once one has been used.
-            .children(
-                pad::legend(&PAD_LEGEND, cx)
-                    .filter(|_| !typing)
-                    .map(|legend| {
-                        div()
-                            .text_xs()
-                            .text_color(rgb(0x9ca3af))
-                            .debug_selector(|| "pad-legend".to_owned())
-                            .child(legend)
-                    }),
-            )
+            .children(pad::legend(says, cx).filter(|_| !typing).map(|legend| {
+                div()
+                    .text_xs()
+                    .text_color(rgb(0x9ca3af))
+                    .debug_selector(|| "pad-legend".to_owned())
+                    .child(legend)
+            }))
             .child(
                 div()
                     .h(px(40.))
@@ -316,7 +412,15 @@ impl Render for SignInForm {
             .bg(rgb(0x0b0f19))
             .text_color(rgb(0xf9fafb))
             .track_focus(&self.focus)
-            .key_context(if typing { TYPING } else { CONTEXT })
+            .key_context(if coded {
+                WAITING
+            } else if typing {
+                TYPING
+            } else {
+                CONTEXT
+            })
+            .on_action(cx.listener(|this, _: &Code, _, cx| this.by_code(cx)))
+            .on_action(cx.listener(|this, _: &Cancel, _, cx| this.cancel(cx)))
             .on_action(cx.listener(|this, _: &NextField, _, cx| this.step(true, cx)))
             .on_action(cx.listener(|this, _: &PreviousField, _, cx| this.step(false, cx)))
             .on_action(cx.listener(|this, _: &Submit, _, cx| this.submit(cx)))
@@ -348,7 +452,10 @@ impl Render for SignInForm {
 mod tests {
     use super::*;
     use gpui::{ClipboardItem, Entity, Modifiers, TestAppContext, VisualTestContext};
-    use std::{cell::RefCell, rc::Rc};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
 
     type Sent = Rc<RefCell<Vec<(String, String, String)>>>;
 
@@ -462,6 +569,59 @@ mod tests {
             *sent.borrow(),
             [("qW".to_owned(), "w_x".to_owned(), "_".to_owned())]
         );
+    }
+
+    #[gpui::test]
+    fn a_code_takes_the_address_alone_and_can_be_given_up(cx: &mut TestAppContext) {
+        let (view, sent, cx) = form("", "", cx);
+        let asked: Rc<RefCell<Vec<String>>> = Rc::default();
+        let given_up = Rc::new(Cell::new(0));
+        let (heard, counted) = (asked.clone(), given_up.clone());
+        cx.update(|_, cx| {
+            cx.subscribe(&view, move |_, asked: &ByCode, _| {
+                heard.borrow_mut().push(asked.address.clone());
+            })
+            .detach();
+            cx.subscribe(&view, move |_, _: &Cancelled, _| {
+                counted.set(counted.get() + 1);
+            })
+            .detach();
+        });
+        let says = |what: &str, cx: &mut VisualTestContext| {
+            view.read_with(cx, |form, _| form.summary().contains(what))
+        };
+
+        // Without an address there is nobody to ask for a code.
+        cx.simulate_keystrokes("shift-enter");
+        assert!(asked.borrow().is_empty());
+        assert!(says("Server address is missing", cx));
+        // With one, a controller's button asks, and no name or password is wanted.
+        cx.simulate_keystrokes("h t t p : / / a . b padnorth");
+        assert_eq!(*asked.borrow(), ["http://a.b"]);
+        assert!(cx.debug_bounds("code").is_none());
+
+        // The code takes the fields' place, and nothing is typed or sent off meanwhile.
+        view.update(cx, |form, cx| form.show_code("123456".to_owned(), cx));
+        assert!(cx.debug_bounds("code").is_some() && cx.debug_bounds("field-0").is_none());
+        assert!(says("code=shown", cx));
+        cx.simulate_keystrokes("x enter shift-enter");
+        assert!(sent.borrow().is_empty());
+        assert_eq!(asked.borrow().len(), 1);
+        // Back gives it up: the form again, as it was.
+        cx.simulate_keystrokes("padback");
+        assert_eq!(given_up.get(), 1);
+        assert!(cx.debug_bounds("code").is_none() && cx.debug_bounds("field-0").is_some());
+        assert_eq!(fields(&view, cx), ["http://a.b", "", ""]);
+
+        // A click on the line under the button asks as well. A server that gives no codes:
+        // the form says so and is the user's again.
+        let at = cx.debug_bounds("with-code").unwrap().center();
+        cx.simulate_click(at, Modifiers::none());
+        assert_eq!(asked.borrow().len(), 2);
+        view.update(cx, |form, cx| form.refused("no codes here".to_owned(), cx));
+        assert!(says("no codes here", cx) && !says("code=shown", cx));
+        cx.simulate_keystrokes("escape");
+        assert_eq!(given_up.get(), 1);
     }
 
     #[gpui::test]

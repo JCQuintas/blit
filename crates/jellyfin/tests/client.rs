@@ -153,6 +153,102 @@ async fn sign_in_keeps_the_session_and_later_calls_carry_its_token() {
 }
 
 #[tokio::test]
+async fn a_code_signs_in_once_somebody_has_let_it_in() {
+    let server = MockServer::start().await;
+    let state = |let_in: bool| {
+        ResponseTemplate::new(200).set_body_json(json!({
+            "Authenticated": let_in, "Code": "123456", "Secret": "its-own-side",
+            "DeviceId": "device-1", "DeviceName": "Test Device", "AppName": "Blitfin",
+            "AppVersion": "0.1.0", "DateAdded": "2026-12-10T20:00:00.0000000Z"
+        }))
+    };
+    Mock::given(method("POST"))
+        .and(path("/QuickConnect/Initiate"))
+        .respond_with(state(false))
+        .expect(1)
+        .mount(&server)
+        .await;
+    // Asked twice: nobody has typed the code the first time.
+    Mock::given(method("GET"))
+        .and(path("/QuickConnect/Connect"))
+        .and(query_param("secret", "its-own-side"))
+        .respond_with(state(false))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/QuickConnect/Connect"))
+        .and(query_param("secret", "its-own-side"))
+        .respond_with(state(true))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/Users/AuthenticateWithQuickConnect"))
+        .and(body_json(json!({ "Secret": "its-own-side" })))
+        .respond_with(recorded("authenticate_by_name"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/Users/Me"))
+        .respond_with(recorded("users_me"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let mut client = Jellyfin::new(&server.uri(), identity()).unwrap();
+
+    let waiting = client.sign_in_code().await.unwrap();
+    assert_eq!(waiting.code, "123456");
+    // Its own side of the code is not for anybody's eyes.
+    assert!(!format!("{waiting:?}").contains("its-own-side"));
+    assert_eq!(client.sign_in_with_code(&waiting).await.unwrap(), None);
+    assert!(client.session().is_none());
+
+    let session = client.sign_in_with_code(&waiting).await.unwrap().cloned();
+    assert_eq!(session.unwrap().user_name, "spike");
+    // Signed in like anybody: what is asked next carries the token.
+    client.check_session().await.unwrap();
+    assert_eq!(
+        authorization_headers(&server).await,
+        [ANONYMOUS, ANONYMOUS, ANONYMOUS, ANONYMOUS, SIGNED_IN]
+    );
+}
+
+#[tokio::test]
+async fn a_server_without_codes_and_a_code_it_forgot_are_told_apart() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/QuickConnect/Initiate"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+    let client = Jellyfin::new(&server.uri(), identity()).unwrap();
+    assert_eq!(client.sign_in_code().await, Err(Error::Unauthorized));
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/QuickConnect/Initiate"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "Authenticated": false, "Code": "123456", "Secret": "its-own-side"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/QuickConnect/Connect"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    let mut client = Jellyfin::new(&server.uri(), identity()).unwrap();
+    let waiting = client.sign_in_code().await.unwrap();
+    assert_eq!(
+        client.sign_in_with_code(&waiting).await,
+        Err(Error::NotFound)
+    );
+}
+
+#[tokio::test]
 async fn items_sends_the_query_and_maps_the_answer() {
     let server = MockServer::start().await;
     let client = signed_in(&server).await;

@@ -8,7 +8,7 @@ brackets has the background.
 
 Start the test server as `CLAUDE.md` says, or use a real one.
 
-## Signing in (0019, 0028)
+## Signing in (0019, 0028, 0038)
 
 - [ ] Start `blitfin` with nothing known: the form shows. **Type** an address, a name and a
   password on the keyboard. Every character arrives, also ones that need shift or a dead key.
@@ -20,6 +20,13 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   macOS, Seahorse or KWallet on Linux), and a second start reads it without asking, or asks
   once and then no more.
 - [ ] "Sign out" on home, by click: the form comes back; the next start shows the form too.
+- [ ] With only the address filled in, click "Or with a code…" (or shift-enter, or Y on a
+  controller): a code shows. In Jellyfin's own web client, signed in, under the user's
+  settings, Quick Connect: type it. Blitfin is in as that user within a couple of seconds,
+  and stays in at the next start. (0038)
+- [ ] Ask for a code and press escape: the form is back. Ask for one and leave it for a
+  quarter of an hour: does the form say that it was not let in in time? On a server with
+  Quick Connect switched off (Dashboard, General): does it say that there are no codes?
 - [ ] A server behind `https://`: signing in works, and so does remote control (0022), which
   opens a secure socket of its own.
 

@@ -63,9 +63,9 @@ the keyboard and the pointer, for every screen of both programs.
 |---|---|---|---|
 | D-pad, sticks | up and down the fields | move in what was found | move over the keys |
 | accept | the board of keys | open, play | type the key |
-| back | | back | put the board away |
+| back | give a code up, while one waits (ADR 0038) | back | put the board away |
 | west | | the board of keys | erase |
-| north | | the page about it | space |
+| north | sign in with a code (ADR 0038) | the page about it | space |
 | left, right bumper | | a page up, down | shift, the signs |
 | left, right trigger | | the first, the last card | the field before, after |
 | start | sign in | | put the board away |

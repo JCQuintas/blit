@@ -4,7 +4,7 @@
 use crate::{
     args::ServerArgs,
     browse::{self, Browse, Leave, Play},
-    server::{Connection, Playing, Refused},
+    server::{ByCode, Connection, Playing, Refused},
     sign_in::{self, Filled, SignInForm},
 };
 use app::{Back, Check, Finished, PlayerOptions, PlayerView, Request};
@@ -20,8 +20,9 @@ enum Screen {
     /// Nobody is signed in, or the server would not have them: the form asks.
     SigningIn {
         form: Entity<SignInForm>,
-        /// The ear for the form being sent off.
-        _filled: Subscription,
+        /// The ears for the form being sent off, for a code being asked for, and for its
+        /// being given up.
+        _heard: [Subscription; 3],
     },
     /// On the way out: the server is being told.
     SigningOut,
@@ -47,6 +48,9 @@ pub(crate) struct Root {
     /// What the command line asked to be played at once, by part of its name.
     wanted: Option<String>,
     max_bitrate: Option<u32>,
+    /// A code is on screen and the server is asked now and then whether it has been let in.
+    /// Dropping it ends the asking.
+    by_code: Option<Task<()>>,
     /// Waits for the last word to the server when the program ends.
     _on_quit: Option<Subscription>,
     /// Hears what other clients ask of this one. Dropping it ends the listening.
@@ -78,6 +82,7 @@ impl Root {
             scripted,
             wanted: args.item.clone(),
             max_bitrate: args.max_bitrate,
+            by_code: None,
             _on_quit: None,
             _remote: None,
         };
@@ -96,22 +101,72 @@ impl Root {
                 _ => None,
             };
             this.update_in(cx, |this, window, cx| {
-                match (connection, wanted) {
-                    (Ok(connection), wanted) => {
-                        this.connected(connection, window, cx);
-                        match wanted {
-                            Some(Ok(item)) => this.play(vec![item], 0, window, cx),
-                            Some(Err(problem)) => this.screen = Screen::Failed(problem),
-                            None => this.browse(window, cx),
-                        }
-                    }
-                    (Err(refused), _) => this.ask(refused, window, cx),
-                }
-                cx.notify();
+                this.arrive(connection, wanted, window, cx);
             })
             .ok();
         })
         .detach();
+    }
+
+    /// Asks the server at `address` for a code to sign in with, has the form show it, and
+    /// goes on as [`Root::connect`] does once somebody signed in elsewhere has let it in.
+    fn connect_by_code(
+        &mut self,
+        address: String,
+        form: &Entity<SignInForm>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (item, limit, scripted) = (self.wanted.clone(), self.max_bitrate, self.scripted);
+        let form = form.downgrade();
+        self.by_code = Some(cx.spawn_in(window, async move |this, cx| {
+            let connection = async {
+                let waiting = ByCode::ask(&address, limit).await?;
+                if scripted {
+                    // For whoever drives the run to let it in. It is on screen as well.
+                    println!("check: code={}", waiting.code());
+                }
+                let code = waiting.code().to_owned();
+                form.update(cx, |form, cx| form.show_code(code, cx)).ok();
+                waiting.admitted().await
+            }
+            .await;
+            let connection = connection.map_err(|problem| Refused {
+                who: Some((address, String::new())),
+                problem: Some(problem),
+            });
+            let wanted = match (&connection, item) {
+                (Ok(connection), Some(name)) => Some(connection.find(Some(name)).await),
+                _ => None,
+            };
+            this.update_in(cx, |this, window, cx| {
+                this.arrive(connection, wanted, window, cx);
+            })
+            .ok();
+        }));
+    }
+
+    /// Goes on from a sign-in that worked: to what the command line asked to be played, else
+    /// to the grid. From one that did not, to the form.
+    fn arrive(
+        &mut self,
+        connection: Result<Connection, Refused>,
+        wanted: Option<Result<MediaItem, String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match (connection, wanted) {
+            (Ok(connection), wanted) => {
+                self.connected(connection, window, cx);
+                match wanted {
+                    Some(Ok(item)) => self.play(vec![item], 0, window, cx),
+                    Some(Err(problem)) => self.screen = Screen::Failed(problem),
+                    None => self.browse(window, cx),
+                }
+            }
+            (Err(refused), _) => self.ask(refused, window, cx),
+        }
+        cx.notify();
     }
 
     /// Shows the form, with what was tried filled in and what went wrong said; or, if it is
@@ -139,11 +194,21 @@ impl Root {
             };
             this.connect(args, window, cx);
         });
+        let by_code = cx.subscribe_in(
+            &form,
+            window,
+            |this, form, asked: &sign_in::ByCode, window, cx| {
+                this.connect_by_code(asked.address.clone(), form, window, cx);
+            },
+        );
+        let cancelled = cx.subscribe(&form, |this, _, _: &sign_in::Cancelled, _| {
+            this.by_code = None;
+        });
         let keyboard = form.read(cx).focus_handle();
         window.focus(&keyboard, cx);
         self.screen = Screen::SigningIn {
             form,
-            _filled: filled,
+            _heard: [filled, by_code, cancelled],
         };
     }
 

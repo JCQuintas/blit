@@ -943,6 +943,56 @@ async fn watched_and_favourite_are_kept_by_the_server() {
 }
 
 #[tokio::test]
+async fn a_code_lets_a_second_device_in_once_the_first_says_so() {
+    let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
+        eprintln!("skipped: BLITFIN_TEST_SERVER is not set");
+        return;
+    };
+    let device = |id: &str| ClientIdentity {
+        client: "Blitfin".into(),
+        device: "Live test".into(),
+        device_id: id.into(),
+        version: "0.1.0".into(),
+    };
+    // Somebody signed in, on one device.
+    let mut first = Jellyfin::new(&server, device("blitfin-live-code-first")).unwrap();
+    let user = first.sign_in("spike", "spike").await.unwrap().clone();
+    // And a second device, which asks for a code and is nobody until the code is let in.
+    let mut second = Jellyfin::new(&server, device("blitfin-live-code-second")).unwrap();
+    let waiting = second.sign_in_code().await.unwrap();
+    assert!(waiting.code.chars().all(|sign| sign.is_ascii_digit()));
+    assert!(waiting.code.len() >= 6, "a code of {}", waiting.code.len());
+    assert_eq!(second.sign_in_with_code(&waiting).await.unwrap(), None);
+
+    // The first lets it in, as its user would by typing the code: `AuthorizeQuickConnect` in
+    // the spec, which this client has no call for.
+    let hyphenated = uuid::Uuid::parse_str(&user.user_id).unwrap().to_string();
+    let status = reqwest::Client::new()
+        .post(format!("{server}/QuickConnect/Authorize"))
+        .query(&[("code", waiting.code.as_str()), ("userId", &hyphenated)])
+        .header(
+            "Authorization",
+            format!("MediaBrowser Token=\"{}\"", user.access_token),
+        )
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert!(status.is_success(), "{status}");
+
+    let session = second.sign_in_with_code(&waiting).await.unwrap().cloned();
+    let session = session.unwrap();
+    assert_eq!(session.user_name, "spike");
+    assert_eq!(session.user_id, user.user_id);
+    assert_ne!(session.access_token, user.access_token);
+    second.check_session().await.unwrap();
+    // Both are still in, and each is told when it leaves.
+    first.check_session().await.unwrap();
+    second.sign_out().await.unwrap();
+    first.sign_out().await.unwrap();
+}
+
+#[tokio::test]
 async fn signing_out_ends_the_sign_in_on_the_server() {
     let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
         eprintln!("skipped: BLITFIN_TEST_SERVER is not set");

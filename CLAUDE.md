@@ -23,7 +23,8 @@ Jellyfin client on GPUI (desktop + web).
   Linux libudev to build (`libudev-dev`), for game controllers.
 - Two programs (docs/decisions/0016). Blit, the player: `cargo run -p blit -- <file or address>`.
   Blitfin, the Jellyfin client: `cargo run -p blitfin` shows a form to sign in the first
-  time and goes back to that server afterwards (docs/decisions/0019, 0028). For scripts,
+  time, by name and password or by a code that somebody signed in lets in, and goes back
+  to that server afterwards (docs/decisions/0019, 0028, 0038). For scripts,
   `-- --server <address> --user <name>` with the password in `BLITFIN_PASSWORD` does without
   the form. It shows what the server has to pick from; `--item <part of a name>`
   plays that at once (docs/decisions/0021, 0023, 0026, 0029, 0031, 0034). Video output exists for macOS and Linux (on X11 the picture covers the
