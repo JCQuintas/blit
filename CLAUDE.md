@@ -41,7 +41,8 @@ Jellyfin client on GPUI (desktop + web).
   (docs/decisions/0018, 0032), the grid's in `crates/blitfin/src/browse.rs`. How many times
   `down` it is from the top of home to the libraries depends on the window's width; `end` is
   the last card there, the server's folder for playlists, so `end left enter` opens the last
-  library ("Stacks" on the test server) and `end left left left enter` the first.
+  library ("Stacks" on the test server) and `end left left left enter` the first, Movies;
+  the server's folder for collections comes before that one (docs/decisions/0037).
 - `BLIT_LOG=info` or `BLITFIN_LOG=info` makes a program say more on standard error (default
   `warn`), including what mpv itself reports, such as the decoder it picked. `debug` adds a
   great deal from the graphics stack. Blitfin's settings live under the identifier `dev.jcquintas.blitfin`;
@@ -63,7 +64,8 @@ Jellyfin client on GPUI (desktop + web).
   about them (`.nfo` files), and a library of 120 small movies ("Stacks") for grids to scroll
   included, come from
   `spikes/fixtures/make-media.sh`;
-  `spikes/fixtures/jellyfin_setup.py` makes the server pick up what was added, and make the
-  small pictures a seek bar shows (docs/decisions/0033).
+  `spikes/fixtures/jellyfin_setup.py` makes the server pick up what was added, make the
+  small pictures a seek bar shows (docs/decisions/0033), and puts together a playlist
+  ("Spike Mix") and a collection ("Spike Pair").
 - Logging goes through the `log` crate. Never log an address with its query or a header: both
   can carry an access token.

@@ -100,6 +100,6 @@ Against the local Jellyfin 12.4.0 server:
 - The shape of a level's cards is guessed from its first item, which is wrong for a mixed
   folder.
 - Music is listed and does not play: audio items are refused with a line in the log.
-- The server's folder for playlists is shown although it is empty here; what a playlist looks
-  like inside was not tried.
+- (A playlist and a collection came with ADR 0037.) The server's folder for playlists is
+  shown although it is empty here; what a playlist looks like inside was not tried.
 - Run on Linux since (`docs/linux-runs.md`). Only keys were used, no click.

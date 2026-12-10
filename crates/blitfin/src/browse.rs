@@ -369,6 +369,9 @@ struct Level {
     year: Option<i32>,
     /// What is here is what this person had a part in, wherever on the server it is.
     person: Option<ItemId>,
+    /// What is here is a playlist: it comes in the order somebody gave it, and what is picked
+    /// brings along what follows it there.
+    playlist: bool,
     /// This is a page about one item: the item is the first card, then come its people, and
     /// then what the server finds to be like it.
     about: Option<ItemId>,
@@ -399,6 +402,7 @@ impl Level {
             genre: None,
             year: None,
             person: None,
+            playlist: false,
             about: None,
             details: None,
             page_scroll: ScrollHandle::new(),
@@ -733,10 +737,11 @@ impl Order {
     }
 }
 
-/// What picking `picked` among the `episodes` of its series plays: all of them that play, in
-/// their order, starting with the one picked. Alone if it is not among them after all.
-fn series_play(episodes: &[MediaItem], picked: &MediaItem) -> Play {
-    let items: Vec<MediaItem> = episodes
+/// What picking `picked` plays among `items` that follow one another, the episodes of its
+/// series or a playlist: all of them that play, in their order, starting with the one picked.
+/// Alone if it is not among them after all.
+fn play_among(items: &[MediaItem], picked: &MediaItem) -> Play {
+    let items: Vec<MediaItem> = items
         .iter()
         .filter(|item| item.playable == Some(MediaKind::Video))
         .cloned()
@@ -1371,6 +1376,7 @@ impl Browse {
         let parent = self.level().parent.clone();
         let search = self.level().search.clone();
         let person = self.level().person.clone();
+        let playlist = self.level().playlist;
         let (sort, descending) = if self.level().sortable {
             self.order.query()
         } else {
@@ -1454,7 +1460,9 @@ impl Browse {
                 };
                 let page = connection
                     .items(ItemQuery {
-                        sort: Some(sort),
+                        // A playlist comes as it was put together, which is how the server
+                        // lists it when no order is asked for.
+                        sort: (!playlist).then_some(sort),
                         descending,
                         start,
                         limit: Some(PAGE),
@@ -1652,6 +1660,7 @@ impl Browse {
         } else if item.is_folder {
             let mut level = Level::new(item.name, Some(item.id));
             level.sortable = item.kind == ItemKind::Folder;
+            level.playlist = item.kind == ItemKind::Playlist;
             self.levels.push(level);
             self.reload(cx);
             cx.notify();
@@ -1695,6 +1704,11 @@ impl Browse {
             }
             play
         };
+        // In a playlist what comes after it there follows, whatever it is.
+        // ponytail: of what has been fetched of the playlist so far, a hundred at a time.
+        if self.level().playlist {
+            return cx.emit(start_over(play_among(&self.level().items, &item)));
+        }
         let series = item
             .series
             .clone()
@@ -1727,7 +1741,7 @@ impl Browse {
                 |page| page.items,
             );
             this.update(cx, |_, cx| {
-                cx.emit(start_over(series_play(&episodes, &item)));
+                cx.emit(start_over(play_among(&episodes, &item)));
             })
             .ok();
         });
@@ -1982,7 +1996,8 @@ impl Browse {
         let favourite = item.user_data.favorite;
         // Away from its season, an episode says which series it is of.
         let level = self.level();
-        let away = self.at_home() || level.search.is_some() || level.about.is_some();
+        let away =
+            self.at_home() || level.search.is_some() || level.about.is_some() || level.playlist;
         let name = if level.about.as_ref() == Some(&item.id) {
             String::new()
         } else {
@@ -2730,7 +2745,7 @@ mod tests {
         let names = |play: &Play| -> Vec<String> {
             play.items.iter().map(|item| item.name.clone()).collect()
         };
-        let play = series_play(&season, &season[2]);
+        let play = play_among(&season, &season[2]);
         assert_eq!(
             (names(&play), play.start),
             (
@@ -2741,7 +2756,7 @@ mod tests {
         // Not in what was listed, or nothing listed at all: it plays alone.
         let stray = episode("four");
         for listed in [&season[..], &[]] {
-            let play = series_play(listed, &stray);
+            let play = play_among(listed, &stray);
             assert_eq!((names(&play), play.start), (vec!["four".to_owned()], 0));
         }
     }

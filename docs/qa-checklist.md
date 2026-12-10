@@ -23,7 +23,7 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] A server behind `https://`: signing in works, and so does remote control (0022), which
   opens a secure socket of its own.
 
-## Browsing (0021, 0023, 0026, 0027, 0029, 0031, 0034, 0036)
+## Browsing (0021, 0023, 0026, 0027, 0029, 0031, 0034, 0036, 0037)
 
 - [ ] Home shows "Continue watching" and "Next up" when there is something for them, and the
   libraries. Pictures appear, blurred first on a slow connection.
@@ -61,6 +61,11 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   a picture where the server has one (never seen: the test server has none), the name and
   the part. Click one, or move onto it and press enter: what that person is in, movies and
   series from every library. Back returns to the page, on that card. (0036)
+- [ ] At home, Playlists, then "Spike Mix": an episode, the long clip and the 4K movie, in
+  that order. Play the episode: when it ends the long clip follows, and N and P go along
+  the playlist. With a real playlist of more than a hundred: does it scroll, and does what
+  follows still follow? (0037)
+- [ ] At home, Collections, then "Spike Pair": its two movies. One plays alone. (0037)
 
 ## Playing (0013, 0017, 0018, 0024, 0025, 0030, 0032, 0033)
 

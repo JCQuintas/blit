@@ -131,6 +131,26 @@ for _ in range(120):
         break
     time.sleep(2)
 
+# A playlist and a collection, for a client to look into and to play (CreatePlaylist and
+# CreateCollection in the spec). The playlist is not in the order of its names, starts with
+# something short, and has an episode among the movies; the collection is two of the movies.
+by_name = {i["Name"]: i["Id"] for i in items + episodes}
+
+
+def named(part):
+    return next(found for name, found in by_name.items() if part in name)
+
+
+made = {i["Name"] for i in call("GET", "/Items", token=token,
+                                query={"userId": user_id, "recursive": "true",
+                                       "includeItemTypes": "Playlist,BoxSet"})["Items"]}
+if "Spike Mix" not in made:
+    call("POST", "/Playlists", {"Name": "Spike Mix", "UserId": user_id, "MediaType": "Video",
+                                "Ids": [named("S01E02"), named("Long"), named("4K")]}, token=token)
+if "Spike Pair" not in made:
+    call("POST", "/Collections", token=token,
+         query={"name": "Spike Pair", "ids": ",".join([named("4K"), named("1080p")])})
+
 out = {
     "base_url": BASE,
     "server_version": info["Version"],

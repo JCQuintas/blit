@@ -148,6 +148,48 @@ async fn sign_in_and_browse() {
     let similar = client.similar(&found.items[0].id, 6).await.unwrap();
     assert!(!similar.is_empty());
     assert!(similar.iter().all(|item| item.id != found.items[0].id));
+    // A playlist comes as it was put together when no order is asked for, and by name when
+    // one is; a collection holds its two movies (spikes/fixtures/jellyfin_setup.py).
+    let inside = async |kind: ItemKind, sort: Option<SortBy>| {
+        let holders = client
+            .items(&ItemQuery {
+                recursive: true,
+                kinds: vec![kind],
+                ..ItemQuery::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(holders.items.len(), 1);
+        assert!(holders.items[0].is_folder);
+        let query = ItemQuery {
+            parent: Some(holders.items[0].id.clone()),
+            sort,
+            ..ItemQuery::default()
+        };
+        let held = client.items(&query).await.unwrap().items;
+        held.into_iter().map(|item| item.name).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        inside(ItemKind::Playlist, None).await,
+        [
+            "Spike Show S01E02",
+            "Spike Long 480p (2026)",
+            "Spike 4K HDR10 (2026)"
+        ]
+    );
+    // (An episode sorts by its numbers, ahead of names.)
+    assert_eq!(
+        inside(ItemKind::Playlist, Some(SortBy::Name)).await,
+        [
+            "Spike Show S01E02",
+            "Spike 4K HDR10 (2026)",
+            "Spike Long 480p (2026)"
+        ]
+    );
+    assert_eq!(
+        inside(ItemKind::Collection, Some(SortBy::Name)).await,
+        ["Spike 4K HDR10 (2026)", "Spike 1080p H264 (2026)"]
+    );
     // By rating and by date the fixtures have a first of their own each.
     assert_eq!(by["CommunityRating"][0], "Spike 4K HDR10 (2026)");
     assert_eq!(by["PremiereDate"][0], "Spike 1080p H264 (2026)");
