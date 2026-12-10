@@ -83,4 +83,4 @@ Gate: format, lint for both targets and the tests pass.
   (It is since ADR 0043.)
 - In the program nobody listened: that it was Portuguese is what the server said it sent.
   The pitch was measured of what the server sends, asked the same way from a script.
-- Not run on Linux.
+- Run on Linux since, under sway (`docs/linux-runs.md`, at `8b13616`).

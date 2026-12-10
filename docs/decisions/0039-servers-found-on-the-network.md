@@ -80,4 +80,5 @@ Gate: format, lint for both targets and the tests pass.
   published address set, is offered all the same, and signing in then fails with what the
   form says about any address that does not answer.
 - Several servers and users to pick from once signed in: came with ADR 0040.
-- Not run on Linux.
+- Run on Linux since, under sway (`docs/linux-runs.md`, at `8b13616`). The broadcast went out there without error too,
+  and nobody answered it.

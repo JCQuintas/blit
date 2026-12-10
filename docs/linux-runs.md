@@ -176,3 +176,57 @@ keyboard on the seat, 1280x720), against the test server through a tunnel:
 
 The host's own controllers stayed one, before and after. The container, its image and the
 scratch directory were removed afterwards.
+
+## 2026-12-10, at `8b13616` (signing in, a series' tracks, conversions, another client)
+
+ADRs 0038 to 0044. The same host, a fresh Arch container (mpv 0.42.0, sway 1.12, the NVIDIA
+card, 1920x1080), the Mac's test server reached through a tunnel. Built without debugging
+information, on half the cores. Format, lint and the build clean; 251 tests pass (those that
+need the server skip themselves there).
+
+Signing in (ADRs 0038, 0039, 0040), each group with settings of its own:
+
+| Run | Result |
+|---|---|
+| the address typed, `shift-enter`; the test user lets the code in from the Mac | a code shown; Home, 5 libraries |
+| the next start | Home, without asking |
+| signing out by controller | the form; no token kept |
+| by controller: north, a code shown, back | the form again, no code |
+| two made-up servers answering in the container | `kept=0 nearby=2 on=0`; in the picture both under "Found on this network" |
+| accept on the first; right and enter for the second | its address in the field, each time |
+| by controller alone: north on the first found, a code, let in | Home; signed out after, no token kept |
+| the network itself asked (a broadcast, twice) | sent without error; nobody answered there |
+| the first user, then the second, by name and password | Home as each |
+| the next start | the second user |
+| `ctrl-shift-s` | the form, `kept=2`, both offered in the picture |
+| then enter | Home as the first user, no password asked; the next start is that user |
+| by controller: the list, switch user, accept on who is offered | Home as the second user |
+| that one signs out | the form, the other offered, one token kept; the next start goes in as the other |
+| the other signs out | the form; no token kept |
+
+Tracks (ADRs 0041, 0042), the server reset between the groups:
+
+| Run | Result |
+|---|---|
+| S02E01, nothing kept | English audio |
+| S02E01, `a`; S02E02 after; a movie after | Portuguese; starts in Portuguese; the movie as the server has it |
+| S02E01 by controller: the audio list, down, accept; the subtitles' list, down, accept | Portuguese audio, English subtitles |
+| S02E02 after; then the subtitles' list, the row for none; S02E01 after | starts with both; none; starts without subtitles, in Portuguese |
+| S02E01 at 100 kbps, nothing kept | converted, "English - AAC - Mono - Default" |
+| the same, `a` | "Portuguese - AAC - Mono", still converted, playing on |
+| S02E02 converted after; then as it is | Portuguese both times |
+| the audio list of a conversion, opened by controller | in the picture both rows, the check by the Portuguese one, "A pick  B close" |
+| S02E01 converted, by controller: the subtitles' list, down, accept; S02E02 converted after | English subtitles; starts with them |
+
+Another client (ADRs 0043, 0044): a script on the Mac asking the server, Blitfin in the
+container:
+
+| Run | Result |
+|---|---|
+| S02E01 as it is: audio 2, subtitles 4 | the server lists 9 commands; Portuguese audio and subtitles; kept for the series |
+| S02E02 converted: audio 1 | English, still converted |
+| at home: three sent to play, then next | `2/3`, the second of them |
+| a movie plays: one sent last, two next, then next | `2/5`, the first of the two |
+| at home: a series as one id | `1/4`, its first episode |
+
+The container, its image and the scratch directory were removed afterwards.

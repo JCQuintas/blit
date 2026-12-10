@@ -79,4 +79,5 @@ Gate: format, lint for both targets and the tests pass.
   no password either.
 - The server's name is what the server calls itself, which for one in a container is a row
   of letters and digits.
-- Not run on Linux. No person has tried it with a real controller.
+- Run on Linux since, under sway (`docs/linux-runs.md`, at `8b13616`). No person has tried it with a real
+  controller.

@@ -54,4 +54,4 @@ Gate: format, lint for both targets and the tests pass.
 
 - No real client of Jellyfin's was the other one: a script sent what its web client sends.
 - Picture subtitles of a conversion (burned in) are not built, and the test media has none.
-- Not run on Linux.
+- Run on Linux since, under sway (`docs/linux-runs.md`, at `8b13616`).
