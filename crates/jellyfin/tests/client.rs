@@ -9,14 +9,14 @@ use domain::{
     PlayerCapabilities, UserData, VideoCapabilities, VideoFormat,
 };
 use jellyfin::{
-    ClientIdentity, Error, ItemQuery, Jellyfin, NowPlaying, PlayMethod, ServerClock, ServerTime,
-    Session, SortBy,
+    ClientIdentity, Error, ItemQuery, Jellyfin, NowPlaying, Only, PlayMethod, ServerClock,
+    ServerTime, Session, SortBy,
 };
 use serde_json::{Value, json};
 use std::time::Duration;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
-    matchers::{body_json, body_partial_json, method, path, query_param},
+    matchers::{body_json, body_partial_json, method, path, query_param, query_param_is_missing},
 };
 
 const ANONYMOUS: &str =
@@ -342,6 +342,36 @@ async fn a_home_screen_has_what_was_left_in_the_middle_and_what_comes_next() {
         (Some(1), Some(2))
     );
     assert!(!episode.user_data.played);
+}
+
+#[tokio::test]
+async fn only_some_of_a_listing_is_asked_for_with_a_filter() {
+    let server = MockServer::start().await;
+    for filter in ["IsUnplayed", "IsFavorite"] {
+        Mock::given(method("GET"))
+            .and(path("/Items"))
+            .and(query_param("filters", filter))
+            .respond_with(recorded("items_movies"))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    // Everything is asked for by naming no filter at all.
+    Mock::given(method("GET"))
+        .and(path("/Items"))
+        .and(query_param_is_missing("filters"))
+        .respond_with(recorded("items_movies"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = signed_in(&server).await;
+    for only in [Only::Unplayed, Only::Favorites, Only::Everything] {
+        let query = ItemQuery {
+            only,
+            ..ItemQuery::default()
+        };
+        client.items(&query).await.unwrap();
+    }
 }
 
 #[tokio::test]

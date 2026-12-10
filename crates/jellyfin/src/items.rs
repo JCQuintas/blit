@@ -18,6 +18,16 @@ pub enum SortBy {
     Random,
 }
 
+/// Which of what a query matches to list, by where the user stands with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Only {
+    #[default]
+    Everything,
+    /// What the user has not watched to the end. For a series: one with such an episode.
+    Unplayed,
+    Favorites,
+}
+
 /// What to list. The default lists the direct children of nothing, so set at least `parent` or
 /// `recursive`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -31,6 +41,7 @@ pub struct ItemQuery {
     /// Look in subfolders too, e.g. all episodes of a series.
     pub recursive: bool,
     pub search: Option<String>,
+    pub only: Only,
     pub sort: Option<SortBy>,
     pub descending: bool,
     pub start: usize,
@@ -65,6 +76,11 @@ impl Jellyfin {
         }
         if let Some(search) = &query.search {
             request = request.search_term(search.clone());
+        }
+        match query.only {
+            Only::Everything => {}
+            Only::Unplayed => request = request.filters(vec![types::ItemFilter::IsUnplayed]),
+            Only::Favorites => request = request.filters(vec![types::ItemFilter::IsFavorite]),
         }
         if let Some(sort) = query.sort {
             let order = if query.descending {

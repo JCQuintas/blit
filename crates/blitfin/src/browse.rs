@@ -18,7 +18,7 @@ use gpui::{
     uniform_list,
 };
 use images::{ImageRequest, Images, blurhash};
-use jellyfin::{ItemQuery, SortBy};
+use jellyfin::{ItemQuery, Only, SortBy};
 use platform::storage::{FileBlobs, FileValues, KvStore};
 use std::{
     collections::{HashMap, VecDeque},
@@ -45,6 +45,7 @@ actions!(
         Search,
         OpenFromStart,
         ChangeOrder,
+        ChangeShown,
         About
     ]
 );
@@ -73,6 +74,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-o", SignOut, context),
         KeyBinding::new("/", Search, context),
         KeyBinding::new("o", ChangeOrder, context),
+        KeyBinding::new("u", ChangeShown, context),
         KeyBinding::new("i", About, context),
         KeyBinding::new("alt-enter", About, context),
     ]);
@@ -393,6 +395,15 @@ fn page_hint(item: &MediaItem) -> String {
     }
 }
 
+/// What the user reads for which of a library's items are shown, and what a check prints.
+fn shown_label(only: Only) -> &'static str {
+    match only {
+        Only::Everything => "everything",
+        Only::Unplayed => "unwatched",
+        Only::Favorites => "favourites",
+    }
+}
+
 /// The order a library's items are shown in.
 // ponytail: one order for every library, each with the direction that suits it. An order per
 // library and a way to turn one around when somebody asks for them.
@@ -480,6 +491,10 @@ pub(crate) struct Browse {
     home_loading: Task<()>,
     /// The order libraries are shown in. Kept between runs.
     order: Order,
+    /// Which of a library's items are shown. Everything again at the next start.
+    // ponytail: unwatched or favourites, for every library at once. Genres, years and a
+    // letter to jump to want a panel to choose them in, not one more key.
+    only: Only,
     /// Where home, which is longer than a window, is scrolled to.
     home_scroll: ScrollHandle,
     /// Marks the user made that the server has not been told yet, oldest first: the item, the
@@ -523,6 +538,7 @@ impl Browse {
             shelves: Vec::new(),
             home_loading: Task::ready(()),
             order: Order::Name,
+            only: Only::Everything,
             home_scroll: ScrollHandle::new(),
             marks_to_send: VecDeque::new(),
             marking: false,
@@ -561,6 +577,24 @@ impl Browse {
         })
         .detach();
         this
+    }
+
+    /// Shows the next choice of a library's items, from the top: everything, what is still to
+    /// watch, the favourites.
+    fn change_shown(&mut self, cx: &mut Context<Self>) {
+        if !self.level().sortable {
+            return;
+        }
+        self.only = match self.only {
+            Only::Everything => Only::Unplayed,
+            Only::Unplayed => Only::Favorites,
+            Only::Favorites => Only::Everything,
+        };
+        let level = self.level_mut();
+        (level.selected, level.moved) = (0, false);
+        level.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.reload(cx);
+        cx.notify();
     }
 
     /// Shows libraries in the next order, from the top, and keeps that for next time.
@@ -693,6 +727,11 @@ impl Browse {
         } else {
             (SortBy::Name, false)
         };
+        let only = if self.level().sortable {
+            self.only
+        } else {
+            Only::Everything
+        };
         if let Some(item) = self.level().about.clone() {
             let asking = connection.about(item);
             self.level_mut().loading = cx.spawn(async move |this, cx| {
@@ -752,8 +791,21 @@ impl Browse {
                         search: Some(term.trim().to_owned()),
                         ..ItemQuery::default()
                     },
+                    None if only == Only::Everything => ItemQuery {
+                        parent: parent.clone(),
+                        ..ItemQuery::default()
+                    },
+                    // Only some of it. A 12.4.0 server filters a plain listing by marks as
+                    // they once were: a favourite is not found, and what was just watched
+                    // still counts as unwatched. Asked for everything underneath, it goes by
+                    // the marks as they are, so that is what is asked; naming the kinds
+                    // keeps folders, seasons and episodes out of the answer.
+                    // ponytail: movies and series, which is what the libraries here hold.
                     None => ItemQuery {
                         parent: parent.clone(),
+                        recursive: true,
+                        kinds: vec![ItemKind::Movie, ItemKind::Series],
+                        only,
                         ..ItemQuery::default()
                     },
                 };
@@ -847,7 +899,11 @@ impl Browse {
             .as_ref()
             .map_or_else(String::new, |term| format!(" search={term:?}"));
         let order = if level.sortable {
-            format!(" order={}", self.order.key())
+            format!(
+                " order={} shown={}",
+                self.order.key(),
+                shown_label(self.only)
+            )
         } else {
             String::new()
         };
@@ -1485,11 +1541,12 @@ impl Browse {
                 .child("Sign out")
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(Leave)))
         });
-        // In a library, at the far end of the line: the order, which a click changes.
-        let order = self.level().sortable.then(|| {
+        // In a library, at the far end of the line: which items and in what order. A click
+        // on either changes it.
+        let choice = |id: &'static str, label: &'static str| {
             div()
-                .id("order")
-                .debug_selector(|| "order".to_owned())
+                .id(id)
+                .debug_selector(move || id.to_owned())
                 .px_2()
                 .py_1()
                 .rounded_md()
@@ -1497,7 +1554,14 @@ impl Browse {
                 .text_color(rgb(0x9ca3af))
                 .cursor_pointer()
                 .hover(|style| style.bg(rgb(0x1f2937)))
-                .child(self.order.label())
+                .child(label)
+        };
+        let shown = self.level().sortable.then(|| {
+            choice("shown", shown_label(self.only))
+                .on_click(cx.listener(|this, _, _, cx| this.change_shown(cx)))
+        });
+        let order = self.level().sortable.then(|| {
+            choice("order", self.order.label())
                 .on_click(cx.listener(|this, _, _, cx| this.change_order(cx)))
         });
         let (status, wrong) = self.status();
@@ -1532,6 +1596,7 @@ impl Browse {
                     .text_color(if wrong { rgb(0xfca5a5) } else { rgb(0x9ca3af) })
                     .child(status),
             )
+            .children(shown)
             .children(order)
             .children(leave)
     }
@@ -1579,6 +1644,7 @@ impl Render for Browse {
             .key_context(if searching { SEARCHING } else { CONTEXT })
             .on_action(cx.listener(|this, _: &Search, _, cx| this.search(cx)))
             .on_action(cx.listener(|this, _: &ChangeOrder, _, cx| this.change_order(cx)))
+            .on_action(cx.listener(|this, _: &ChangeShown, _, cx| this.change_shown(cx)))
             .on_action(cx.listener(|this, _: &About, _, cx| {
                 this.about(this.level().selected, cx);
             }))

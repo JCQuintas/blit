@@ -35,8 +35,30 @@ at the top, and down through whatever opens to what plays.
   search finds keep their own order. It is kept between runs among the settings, under
   `library-order`, read and written off the UI thread.
 
+- **A library shows everything, what is still to watch, or the favourites** (added
+  2026-12-10): `u`, or a click on the choice next to the order, goes to the next. As with the
+  order it is one choice for all libraries and applies where what is listed belongs to a
+  library or a folder; unlike the order it is not kept, and a new start shows everything.
+- **What is shown in part is asked for differently, because the server gets it wrong
+  otherwise.** A Jellyfin 12.4.0 server filters a plain listing of a library (`GET /Items`
+  with `parentId`, not recursive, `filters=IsUnplayed` or `IsFavorite`) by marks as they were
+  at some earlier time: a movie just made a favourite is not among the favourites, and a
+  movie the same answer calls watched is listed as unwatched. Waiting does not change it;
+  `isFavorite=true` and `isPlayed=false` do the same. Asked recursively it goes by the marks
+  as they are. So with a choice other than everything Blitfin asks for all movies and series
+  underneath (`recursive` with those two kinds, which also keeps the library's own folder
+  and the episodes out of the answer). A library with folders in it is therefore shown flat
+  while it is shown in part.
+
 ## Verified
 
+- What is shown (2026-12-10), against the same server: with the first movie marked watched
+  and a favourite, `u` lists the other two, `u` again lists that one, `u` again all three; in
+  Shows, unwatched lists the series, and going into it shows both seasons. A live test marks
+  an episode and looks for it among the favourites and among what is unwatched, before and
+  after; a test with recorded answers checks which filter is named and that none is named
+  for everything. What the server does with a plain listing was seen with a script, not
+  pinned in a test: a test of somebody else's fault fails the day they mend it.
 - The order (2026-12-10), against the same server: in Movies the first card by name is "Spike
   4K HDR10" (the server sorts names with numbers by their value, 4 before 1080), after `o` it
   is "Spike Long 480p", added last; a new run opens Movies in that order, and the settings
@@ -71,8 +93,9 @@ Against the local Jellyfin 12.4.0 server:
   watching", "next up" or "latest".
 - (A page about one item came with ADR 0031; it is asked for, and picking still plays.) No
   detail page: a movie or an episode plays at once, with no overview, cast or choices first.
-- (Search came with ADR 0029, the order on 2026-12-10.) No filter (genre, year, watched) and
-  no jump to a letter. A series is not offered "play next unwatched".
+- (Search came with ADR 0029, the order and unwatched or favourites on 2026-12-10.) No
+  filter by genre or year and no jump to a letter; those want a panel to choose in. What is
+  shown in part lists movies and series only. A series is not offered "play next unwatched".
 - The shape of a level's cards is guessed from its first item, which is wrong for a mixed
   folder.
 - Music is listed and does not play: audio items are refused with a line in the log.

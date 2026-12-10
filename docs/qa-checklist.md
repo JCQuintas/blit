@@ -39,6 +39,9 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] In a library, `o` or a click on the order at the top right changes the order; it is the
   same after closing and starting again. On a real library: do "latest release first" and
   "best rated first" look right?
+- [ ] In a library, `u` or a click on "everything" at the top right shows only what is
+  unwatched, then only the favourites, then everything again. Mark something in Jellyfin's
+  own web client and look again: it is there, or gone, at once.
 - [ ] `i` on a card, or the other mouse button, shows a page about it: plot, people, "more
   like this". Enter there plays it; escape goes back. With a real film: is a long plot or a
   long cast readable?

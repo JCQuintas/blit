@@ -17,7 +17,7 @@ use domain::{
     VideoCapabilities, VideoCodec, VideoFormat,
 };
 use jellyfin::{
-    ClientIdentity, Error, Incoming, ItemQuery, Jellyfin, NowPlaying, PlayMethod, PlayOrder,
+    ClientIdentity, Error, Incoming, ItemQuery, Jellyfin, NowPlaying, Only, PlayMethod, PlayOrder,
     PlaybackSource, RemoteCommand, ServerClock, SocketHandlers, SocketProtocol, SortBy,
 };
 
@@ -804,12 +804,30 @@ async fn watched_and_favourite_are_kept_by_the_server() {
     let marked = client.set_favorite(&item, true).await.unwrap();
     assert!(marked.favorite && marked.played);
     assert!(episode().await.user_data.favorite);
+    // Among the favourites now, and no longer among what is still to watch.
+    let listed = async |only| {
+        let episodes = client
+            .items(&ItemQuery {
+                recursive: true,
+                kinds: vec![ItemKind::Episode],
+                only,
+                ..ItemQuery::default()
+            })
+            .await
+            .unwrap();
+        episodes.items.iter().any(|episode| episode.id == item)
+    };
+    assert!(listed(Only::Everything).await);
+    assert!(listed(Only::Favorites).await);
+    assert!(!listed(Only::Unplayed).await);
 
     let cleared = client.set_played(&item, false).await.unwrap();
     assert!(!cleared.played && cleared.favorite);
     let cleared = client.set_favorite(&item, false).await.unwrap();
     assert!(!cleared.played && !cleared.favorite);
     assert_eq!(episode().await.user_data, domain::UserData::default());
+    assert!(!listed(Only::Favorites).await);
+    assert!(listed(Only::Unplayed).await);
 
     // As it was found.
     if was.played {
