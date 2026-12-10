@@ -13,6 +13,7 @@ use gpui::{
     MouseDownEvent, Subscription, Task, TitlebarOptions, Window, WindowBackgroundAppearance,
     WindowBounds, WindowOptions, div, point, prelude::*, px, rgb, rgba, size,
 };
+use platform::wake::KeepAwake;
 use player::{
     CommandSource, Instant, LocalAuthority, PlaybackCommand, PlaybackSession, PlaybackState,
     Player as _, PlayerEvent, SessionEvent, Status, TrackId, TrackKind,
@@ -216,6 +217,9 @@ pub struct PlayerView {
     notes: HashMap<QueueId, String>,
     /// Something has been playing, so that going idle means it ended.
     started: bool,
+    /// Held while something plays and is not paused: nobody touches the keyboard then, and
+    /// the display must stay on all the same.
+    awake: Option<KeepAwake>,
     /// When the source is due to hear about playback.
     reports: ReportSchedule,
     /// Which item each queue entry the session asked about is, for the reports.
@@ -278,6 +282,7 @@ impl PlayerView {
             capabilities: PlayerCapabilities::default(),
             notes: HashMap::new(),
             started: false,
+            awake: None,
             reports: ReportSchedule::new(),
             items: HashMap::new(),
             problem: None,
@@ -607,6 +612,14 @@ impl PlayerView {
             let (position, duration) = (session.state().position, session.state().duration);
             self.seek_bar
                 .update(cx, |bar, cx| bar.set(position, duration, cx));
+            // The display stays on while something plays, and only then.
+            let state = session.state();
+            let watching = state.status == Status::Loaded && !state.paused;
+            if watching && self.awake.is_none() {
+                self.awake = Some(KeepAwake::new("playing video"));
+            } else if !watching {
+                self.awake = None;
+            }
             // The window is called after what plays.
             if let Some(current) = session.queue().current() {
                 self.title.clone_from(&current.title);
@@ -661,6 +674,7 @@ impl PlayerView {
     /// then the player goes, which stops the drawing before mpv shuts down. Dropping the view
     /// does the same; this is for when the view outlives what it played, as at quitting.
     pub fn stop(&mut self) {
+        self.awake = None;
         if let Some(report) = self.reports.finish() {
             self.report(report);
         }

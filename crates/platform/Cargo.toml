@@ -14,5 +14,9 @@ workspace = true
 blocking = "1"
 keyring = "4"
 
+# For telling the system that something is being watched.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }

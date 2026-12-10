@@ -36,7 +36,7 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] Press `/` and type part of a name on the keyboard: results come as the typing pauses.
   Escape leaves the search.
 
-## Playing (0013, 0017, 0018, 0024, 0025)
+## Playing (0013, 0017, 0018, 0024, 0025, 0030)
 
 - [ ] Sound comes out, in step with the picture.
 - [ ] Click the picture: pause. Double click: full screen and back.
@@ -50,6 +50,8 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] Close the window while something plays, and quit from the system's menu: Jellyfin's web
   client shows where playback stopped.
 - [ ] A 4K HDR file: does it look right on an HDR display, and on an SDR one?
+- [ ] Play something longer than the display's sleep time without touching anything: on macOS
+  the display stays on; paused, it sleeps as usual. (On Linux it sleeps either way: not built.)
 
 ## Being controlled (0022)
 

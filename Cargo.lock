@@ -214,6 +214,7 @@ dependencies = [
  "gpui_platform",
  "log",
  "objc2 0.6.5",
+ "platform",
  "player",
  "player-mpv",
  "raw-window-handle",
@@ -4400,6 +4401,7 @@ version = "0.1.0"
 dependencies = [
  "blocking",
  "keyring",
+ "objc2 0.6.5",
  "tokio",
 ]
 

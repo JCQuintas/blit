@@ -22,6 +22,7 @@ gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b
     "font-kit", "runtime_shaders", "wayland", "x11",
 ] }
 log.workspace = true
+platform = { path = "../platform" }
 player = { path = "../player" }
 player-mpv = { path = "../player-mpv" }
 # For the window's native handles: the picture is attached to them, and a scripted run's
