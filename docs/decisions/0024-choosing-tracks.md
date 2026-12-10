@@ -17,6 +17,12 @@ what the file itself carries.
 - **Picking is a command like any other** (`PlaybackCommand::SelectTrack` into the session).
   What is on is what the player reports back, not what was asked for.
 - The scripted check prints the audio track and the subtitles that are on.
+- **Subtitles keep clear of the control bar** (added 2026-12-10). The window tells the player
+  how much of the picture's bottom its controls cover, as a fraction of the height, whenever
+  that changes (`Player::set_covered_bottom`, through the session but not as a playback
+  command: it is about where things are drawn). mpv moves its subtitles up by that much
+  (`sub-pos`), never past the middle. Seen with real mpv on macOS: the line sits just above
+  the bar. Tested with the fake player: told when the controls show, told zero when they go.
 
 ## Verified
 
@@ -39,7 +45,8 @@ what the file itself carries.
   choice, which is not built. Nor are subtitles the server offers as separate files, burned-in
   subtitles, or remembering a choice per series.
 - The lists were opened only in tests; a scripted run has no way to click.
-- Subtitles are drawn at the bottom of the picture, under the control bar while that shows.
+- Subtitles jump up and down as the controls come and go; nothing eases the move. Whether
+  picture-based subtitles (PGS, VobSub) move too was not tried.
 - No choice of video track, no delay or size settings for subtitles.
 - Not run through Blitfin (its test files have one audio track and no subtitles). The keys
   were run on Linux since (`docs/linux-runs.md`).

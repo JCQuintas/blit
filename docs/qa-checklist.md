@@ -67,7 +67,7 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 
 ## Known rough edges, to judge rather than to check
 
-- Subtitles are drawn under the control bar while it shows (0024).
+- Subtitles jump up when the control bar shows and back down when it goes (0024).
 - The form's text field has no cursor to move and no selection (0028).
 - A play request from another client plays one item, not a list (0022).
 - A level's cards take their shape from its first item (0023).

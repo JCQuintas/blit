@@ -162,6 +162,10 @@ pub trait Player: Send {
     fn set_muted(&mut self, muted: bool);
     fn select_track(&mut self, kind: TrackKind, id: Option<TrackId>);
     fn add_external_subtitle(&mut self, url: Url, meta: SubMeta);
+    /// How much of the bottom of the picture is covered by something drawn over it, such as
+    /// controls, as a fraction of its height. Subtitles are kept above it. A player that draws
+    /// no subtitles has nothing to do.
+    fn set_covered_bottom(&mut self, _fraction: f32) {}
     fn attach_surface(&mut self, surface: VideoSurface) -> Result<()>;
     fn detach_surface(&mut self);
     fn stop(&mut self);

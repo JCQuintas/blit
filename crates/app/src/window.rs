@@ -25,6 +25,9 @@ use std::{collections::HashMap, path::PathBuf, time::Duration};
 const STEP: Duration = Duration::from_secs(10);
 /// How many key presses it takes from silent to full volume.
 const VOLUME_STEPS: f32 = 20.;
+/// How much of the window's bottom the control bar takes with the space under it and a little
+/// above, in pixels before the display's scale.
+const CONTROLS_HEIGHT: f32 = 76.;
 /// How long the controls stay after the last sign of life from the user.
 const HIDE_AFTER: Duration = Duration::from_secs(3);
 
@@ -228,6 +231,9 @@ pub struct PlayerView {
     hide: Option<Task<()>>,
     /// The list of tracks that is open, if one is: audio tracks or subtitles.
     menu: Option<TrackKind>,
+    /// What the player was last told about how much of the picture's bottom the controls
+    /// cover, to tell it only when that changes.
+    covered: f32,
     options: PlayerOptions,
     _seeks: Subscription,
     /// Where the picture goes in this window. Declared after `session` so the player, which
@@ -280,6 +286,7 @@ impl PlayerView {
             idle: false,
             hide: None,
             menu: None,
+            covered: 0.,
             options,
             _seeks: seeks,
             picture: None,
@@ -893,6 +900,19 @@ impl Render for PlayerView {
             picture.sync(window);
         }
         let shown = self.controls_shown(cx);
+        // Subtitles keep clear of the control bar while it shows.
+        let height = f32::from(window.viewport_size().height);
+        let covered = if shown && height > 0. {
+            CONTROLS_HEIGHT / height
+        } else {
+            0.
+        };
+        if covered != self.covered {
+            self.covered = covered;
+            if let Some(session) = &mut self.session {
+                session.set_covered_bottom(covered);
+            }
+        }
         let heading = shown.then(|| self.heading(cx));
         let controls = shown.then(|| self.controls(window, cx));
         let menu = self.menu.map(|kind| self.track_menu(kind, cx));
@@ -1448,6 +1468,21 @@ mod tests {
         cx.simulate_keystrokes("escape");
         assert_eq!(backs.get(), 0);
         assert_eq!(cx.debug_bounds("back"), None);
+    }
+
+    #[gpui::test]
+    fn subtitles_are_kept_clear_of_the_controls_while_they_show(cx: &mut TestAppContext) {
+        let (_view, handle, cx) = playing(cx);
+        let height = cx.update(|window, _| f32::from(window.viewport_size().height));
+        assert_eq!(handle.covered_bottom(), CONTROLS_HEIGHT / height);
+
+        cx.executor()
+            .advance_clock(HIDE_AFTER + Duration::from_millis(100));
+        cx.run_until_parked();
+        assert_eq!(handle.covered_bottom(), 0.);
+
+        cx.simulate_mouse_move(point(px(200.), px(200.)), None, Modifiers::none());
+        assert_eq!(handle.covered_bottom(), CONTROLS_HEIGHT / height);
     }
 
     #[gpui::test]

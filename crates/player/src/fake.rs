@@ -49,6 +49,7 @@ struct Shared {
     sampled_at: Instant,
     paused: bool,
     rate: f64,
+    covered_bottom: f32,
 }
 
 impl Shared {
@@ -88,6 +89,7 @@ impl FakePlayer {
             sampled_at: Instant::now(),
             paused: false,
             rate: 1.,
+            covered_bottom: 0.,
         }));
         (
             Self {
@@ -168,6 +170,11 @@ impl Player for FakePlayer {
         self.note(Call::AddExternalSubtitle(url));
     }
 
+    /// Kept, not noted among the calls: it follows what is drawn, not what anyone asked for.
+    fn set_covered_bottom(&mut self, fraction: f32) {
+        lock(&self.shared).covered_bottom = fraction;
+    }
+
     fn attach_surface(&mut self, surface: VideoSurface) -> Result<()> {
         self.note(Call::AttachSurface(surface));
         Ok(())
@@ -204,6 +211,11 @@ impl Player for FakePlayer {
 }
 
 impl FakeHandle {
+    /// What the player was last told about how much of the picture's bottom is covered.
+    pub fn covered_bottom(&self) -> f32 {
+        lock(&self.shared).covered_bottom
+    }
+
     pub fn calls(&self) -> Vec<Call> {
         lock(&self.shared).calls.clone()
     }

@@ -312,6 +312,13 @@ impl Player for MpvPlayer {
         self.set("mute", yes_no(muted));
     }
 
+    fn set_covered_bottom(&mut self, fraction: f32) {
+        // mpv places subtitles by a percentage of the picture's height, 100 being where they
+        // are by themselves. Never above the middle, whatever is asked.
+        let position = 100. - fraction.clamp(0., 0.5) * 100.;
+        self.set("sub-pos", &format!("{position:.1}"));
+    }
+
     fn select_track(&mut self, kind: TrackKind, id: Option<TrackId>) {
         let property = match kind {
             TrackKind::Video => "vid",

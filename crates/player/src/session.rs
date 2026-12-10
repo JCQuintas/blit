@@ -131,6 +131,13 @@ impl PlaybackSession {
         &self.state
     }
 
+    /// Tells the player how much of the picture's bottom the UI covers, so that subtitles keep
+    /// clear of it. Not a playback command: it is about where things are drawn, changes
+    /// nothing anyone else should know, and no authority has a say in it.
+    pub fn set_covered_bottom(&mut self, fraction: f32) {
+        self.player.set_covered_bottom(fraction);
+    }
+
     pub fn queue(&self) -> &Queue {
         &self.queue
     }
