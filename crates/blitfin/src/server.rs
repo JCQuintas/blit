@@ -10,7 +10,7 @@ use domain::{
 use futures::channel::mpsc;
 use images::ImageRequest;
 use jellyfin::{
-    ClientIdentity, CodeSignIn, Filters, ItemQuery, Jellyfin, NowPlaying, PlayMethod,
+    AudioChoice, ClientIdentity, CodeSignIn, Filters, ItemQuery, Jellyfin, NowPlaying, PlayMethod,
     PlaybackSource, RemoteCommand, ServerInfo, Session, SortBy,
 };
 use platform::storage::{FileSecrets, FileValues, KeychainSecrets, KvStore, SecretStore};
@@ -808,14 +808,24 @@ async fn negotiate(
     max_bitrate: Option<u32>,
     start: Duration,
     wanted: tracks::Choice,
+    audio: Option<AudioChoice>,
 ) -> Result<(LoadRequest, Agreed), String> {
+    let ask = async |audio: Option<&AudioChoice>| {
+        let (kind, can) = (MediaKind::Video, &capabilities);
+        let asked = client.playback_source_with(&item, kind, can, max_bitrate, audio);
+        asked.await.map_err(|error| error.to_string())
+    };
     // What small pictures there are of it is asked alongside. Playback does without them.
-    let (source, thumbnails) = futures::future::join(
-        client.playback_source(&item, MediaKind::Video, &capabilities, max_bitrate),
-        client.thumbnails(&item),
-    )
-    .await;
-    let mut source = source.map_err(|error| error.to_string())?;
+    let (source, thumbnails) =
+        futures::future::join(ask(audio.as_ref()), client.thumbnails(&item)).await;
+    let mut source = source?;
+    // A conversion has one audio stream in it. Where somebody picked a language for the
+    // series and the server put in another, it is asked again, for that one.
+    if audio.is_none()
+        && let Some(other) = other_audio(&wanted, &source)
+    {
+        source = ask(Some(&other)).await?;
+    }
     let thumbnails = thumbnails
         .inspect_err(|error| {
             log::warn!("an item's small pictures could not be asked about: {error}")
@@ -872,9 +882,25 @@ async fn negotiate(
         playing,
         audio: source.audio_streams,
         subtitles: source.subtitle_streams,
+        audio_choices: source.audio_choices,
         thumbnails,
     };
     Ok((request, agreed))
+}
+
+/// The audio stream a conversion is to be asked for anew with: the first in the language
+/// somebody picked for the series, where the one the server put in is in another. `None`
+/// for a file played as it is, which has them all.
+fn other_audio(wanted: &tracks::Choice, source: &PlaybackSource) -> Option<AudioChoice> {
+    let wanted = wanted.audio.as_deref()?;
+    let same =
+        |said: &Option<String>| said.as_deref().and_then(tracks::word).as_deref() == Some(wanted);
+    let converted = source.method == PlayMethod::Transcode;
+    if !converted || source.audio_languages.first().is_some_and(same) {
+        return None;
+    }
+    let mut offered = source.audio_choices.iter();
+    offered.find(|choice| same(&choice.language)).cloned()
 }
 
 /// Starts a file played as it is with what somebody picked for its series: the audio in
@@ -925,8 +951,30 @@ struct Agreed {
     playing: NowPlaying,
     audio: Vec<i32>,
     subtitles: Vec<i32>,
+    /// Every audio stream the item has, whichever of them plays.
+    audio_choices: Vec<AudioChoice>,
     /// The small pictures the server has of the media source that plays.
     thumbnails: Option<Thumbnails>,
+}
+
+/// The server's number for a track of the player's, which counts those of a kind from 1.
+fn stream_of(numbers: &[i32], TrackId(track): TrackId) -> Option<i32> {
+    let at = usize::try_from(track - 1).ok()?;
+    numbers.get(at).copied()
+}
+
+/// The audio a conversion can be had with, the one in it on: `wanted` if one was asked for
+/// since. Nothing for a file played as it is, whose audio the player chooses among.
+fn audio_offered(agreed: &Agreed, wanted: Option<i32>) -> Vec<Quality> {
+    if agreed.playing.method != PlayMethod::Transcode {
+        return Vec::new();
+    }
+    let on = wanted.or(agreed.audio.first().copied());
+    let offered = agreed.audio_choices.iter().map(|choice| Quality {
+        name: choice.name.clone(),
+        on: Some(choice.stream) == on,
+    });
+    offered.collect()
 }
 
 /// The server's numbers for the audio and the subtitles a report says are on. A player
@@ -935,13 +983,11 @@ struct Agreed {
 // ponytail: a subtitle file that could not be added makes the ones after it one track
 // earlier than this takes them for. Tell them by what they are called if that ever shows.
 fn streams_told(agreed: &Agreed, report: &Report) -> (Option<i32>, Option<i32>) {
-    let number = |numbers: &[i32], TrackId(track): TrackId| {
-        let at = usize::try_from(track - 1).ok()?;
-        numbers.get(at).copied()
-    };
-    let audio = report.audio.and_then(|track| number(&agreed.audio, track));
+    let audio = report
+        .audio
+        .and_then(|track| stream_of(&agreed.audio, track));
     let subtitles = match report.subtitles {
-        Some(track) => number(&agreed.subtitles, track),
+        Some(track) => stream_of(&agreed.subtitles, track),
         None => report.audio.map(|_| -1),
     };
     (audio, subtitles)
@@ -980,6 +1026,9 @@ pub(crate) struct Playing {
     /// Shared with the futures handed to the player, which run on the UI thread like
     /// everything else here.
     negotiated: Rc<RefCell<Negotiated>>,
+    /// The audio stream somebody picked for an item: what a conversion of it is asked for
+    /// with.
+    audio_wanted: HashMap<ItemId, AudioChoice>,
 }
 
 impl Playing {
@@ -989,7 +1038,33 @@ impl Playing {
             items,
             start,
             negotiated: Rc::default(),
+            audio_wanted: HashMap::new(),
         }
+    }
+
+    /// Keeps a pick for the series `item` is of: the language of the audio, or of the
+    /// subtitles, or (`None`) that there are to be no subtitles.
+    fn keep_for_series(&self, item: &ItemId, kind: TrackKind, language: Option<Option<String>>) {
+        let Some((user, series)) = self.series_of(item) else {
+            return;
+        };
+        let kept = {
+            let kept = self.connection.series_tracks.lock();
+            let mut kept = kept.unwrap_or_else(PoisonError::into_inner);
+            let mut choice = tracks::read(&kept, &user, &series);
+            match (kind, language) {
+                (TrackKind::Audio, Some(Some(language))) => choice.audio = Some(language),
+                (TrackKind::Subtitle, None) => choice.subtitles = Some(None),
+                (TrackKind::Subtitle, Some(Some(language))) => {
+                    choice.subtitles = Some(Some(language));
+                }
+                // A track that says no language: nothing to know it by in the next episode.
+                _ => return,
+            }
+            *kept = tracks::write(&kept, &user, &series, &choice);
+            kept.clone()
+        };
+        self.connection.keep(SERIES_TRACKS, kept);
     }
 
     /// Whose choice of tracks holds for `item`, and for what: the user's id and that of the
@@ -1043,6 +1118,7 @@ impl Source for Playing {
                         &series,
                     )
                 }),
+            self.audio_wanted.get(item).cloned(),
         ));
         let (negotiated, item) = (self.negotiated.clone(), item.clone());
         let (network, client) = (
@@ -1109,27 +1185,43 @@ impl Source for Playing {
     }
 
     fn picked(&mut self, item: &ItemId, kind: TrackKind, track: Option<&Track>) {
-        let Some((user, series)) = self.series_of(item) else {
+        // A conversion of it later, as after a change of quality, is asked for with the
+        // same audio.
+        if let (TrackKind::Audio, Some(track)) = (kind, track) {
+            let negotiated = self.negotiated.borrow();
+            let picked = negotiated.by_item.get(item).and_then(|agreed| {
+                let stream = stream_of(&agreed.audio, track.id)?;
+                let mut offered = agreed.audio_choices.iter();
+                offered.find(|choice| choice.stream == stream).cloned()
+            });
+            if let Some(picked) = picked {
+                self.audio_wanted.insert(item.clone(), picked);
+            }
+        }
+        let language = track.map(|track| track.language.as_deref().and_then(tracks::word));
+        self.keep_for_series(item, kind, language);
+    }
+
+    fn audio(&self, item: &ItemId) -> Vec<Quality> {
+        let negotiated = self.negotiated.borrow();
+        let wanted = self.audio_wanted.get(item).map(|choice| choice.stream);
+        let agreed = negotiated.by_item.get(item);
+        agreed.map_or_else(Vec::new, |agreed| audio_offered(agreed, wanted))
+    }
+
+    fn set_audio(&mut self, item: &ItemId, index: usize) {
+        let picked = {
+            let negotiated = self.negotiated.borrow();
+            let agreed = negotiated.by_item.get(item);
+            agreed.and_then(|agreed| agreed.audio_choices.get(index).cloned())
+        };
+        let Some(picked) = picked else {
             return;
         };
-        let language = track.map(|track| track.language.as_deref().and_then(tracks::word));
-        let kept = {
-            let kept = self.connection.series_tracks.lock();
-            let mut kept = kept.unwrap_or_else(PoisonError::into_inner);
-            let mut choice = tracks::read(&kept, &user, &series);
-            match (kind, language) {
-                (TrackKind::Audio, Some(Some(language))) => choice.audio = Some(language),
-                (TrackKind::Subtitle, None) => choice.subtitles = Some(None),
-                (TrackKind::Subtitle, Some(Some(language))) => {
-                    choice.subtitles = Some(Some(language));
-                }
-                // A track that says no language: nothing to know it by in the next episode.
-                _ => return,
-            }
-            *kept = tracks::write(&kept, &user, &series, &choice);
-            kept.clone()
-        };
-        self.connection.keep(SERIES_TRACKS, kept);
+        // For its series too, as a track picked in the player is.
+        let language = picked.language.as_deref().and_then(tracks::word);
+        self.audio_wanted.insert(item.clone(), picked);
+        self.keep_for_series(item, TrackKind::Audio, Some(language));
     }
 
     // `finish` stays the default, which does nothing: leaving the player must not wait for the
@@ -1202,6 +1294,7 @@ mod tests {
             subtitle_streams: Vec::new(),
             audio_languages: languages(audio),
             subtitle_languages: languages(&[inside, files].concat()),
+            audio_choices: Vec::new(),
         };
         let mut request = LoadRequest::new("http://h/v".parse().unwrap(), MediaKind::Video);
         request.audio_track = Some(TrackId(1));
@@ -1273,6 +1366,69 @@ mod tests {
     }
 
     #[test]
+    fn a_conversion_is_asked_for_with_the_audio_somebody_picked() {
+        let choice = |stream, language: &str| AudioChoice {
+            source: "source".to_owned(),
+            stream,
+            name: format!("Audio in {language}"),
+            language: Some(language.to_owned()),
+        };
+        // English, English again (people talking over it), Portuguese; English is in it.
+        let (mut source, _) = file(&["eng"], &[], &[]);
+        source.method = PlayMethod::Transcode;
+        source.audio_streams = vec![1];
+        source.audio_choices = vec![choice(1, "eng"), choice(2, "ENG"), choice(3, "por")];
+        let wanted = |language: Option<&str>| tracks::Choice {
+            audio: language.map(str::to_owned),
+            subtitles: None,
+        };
+        // Nothing picked for the series, or what is in it already: asked once.
+        let other = |language, source: &PlaybackSource| {
+            other_audio(&wanted(language), source).map(|choice| choice.stream)
+        };
+        assert_eq!(other(None, &source), None);
+        assert_eq!(other(Some("eng"), &source), None);
+        // Another language: asked again, with the server's number for it.
+        assert_eq!(other(Some("por"), &source), Some(3));
+        // A language it does not have: as the server picks.
+        assert_eq!(other(Some("deu"), &source), None);
+        // The second English one is in it: it is in the language, and stays.
+        source.audio_streams = vec![2];
+        assert_eq!(other(Some("eng"), &source), None);
+        // A file played as it is has them all inside, and is asked about once.
+        source.method = PlayMethod::DirectPlay;
+        assert_eq!(other(Some("por"), &source), None);
+
+        // What the window is offered: all of them for a conversion, the one in it on, or
+        // the one asked for since; none for a file played as it is.
+        let agreed = |method| Agreed {
+            playing: NowPlaying {
+                item: ItemId::from("item"),
+                media_source_id: "source".to_owned(),
+                play_session_id: None,
+                method,
+                position: Duration::ZERO,
+                paused: false,
+                audio_stream: None,
+                subtitle_stream: None,
+            },
+            audio: vec![2],
+            subtitles: Vec::new(),
+            audio_choices: source.audio_choices.clone(),
+            thumbnails: None,
+        };
+        let on = |agreed: &Agreed, wanted| -> Vec<bool> {
+            let offered = audio_offered(agreed, wanted);
+            offered.iter().map(|audio| audio.on).collect()
+        };
+        let converted = agreed(PlayMethod::Transcode);
+        assert_eq!(on(&converted, None), [false, true, false]);
+        assert_eq!(on(&converted, Some(3)), [false, false, true]);
+        assert_eq!(audio_offered(&converted, None)[2].name, "Audio in por");
+        assert!(audio_offered(&agreed(PlayMethod::DirectPlay), Some(3)).is_empty());
+    }
+
+    #[test]
     fn the_tracks_that_are_on_are_told_by_the_servers_numbers() {
         let agreed = Agreed {
             playing: NowPlaying {
@@ -1288,6 +1444,7 @@ mod tests {
             // Two subtitle files, numbered first, then what is inside the file.
             audio: vec![3, 4],
             subtitles: vec![5, 0, 1],
+            audio_choices: Vec::new(),
             thumbnails: None,
         };
         let told = |audio: Option<i64>, subtitles: Option<i64>| {

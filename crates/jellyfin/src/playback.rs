@@ -50,6 +50,22 @@ pub struct PlaybackSource {
     /// for `subtitle_streams`: for going back to a language somebody picked.
     pub audio_languages: Vec<Option<String>>,
     pub subtitle_languages: Vec<Option<String>>,
+    /// Every audio stream the item has, whatever plays: a conversion has one of them in it,
+    /// and another is had by asking again ([`Jellyfin::playback_source_with`]).
+    pub audio_choices: Vec<AudioChoice>,
+}
+
+/// One of the audio streams an item has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AudioChoice {
+    /// The media source it is a stream of. The server takes a stream's number only
+    /// together with this (seen on 12.4.0: alone, the number is passed over).
+    pub source: String,
+    /// The server's number for it.
+    pub stream: i32,
+    /// What the server calls it: its words for the language, the format and the channels.
+    pub name: String,
+    pub language: Option<String>,
 }
 
 /// Subtitles the server hands out as a file of their own, apart from the video.
@@ -155,6 +171,21 @@ impl Jellyfin {
         capabilities: &PlayerCapabilities,
         max_bitrate: Option<u32>,
     ) -> Result<PlaybackSource> {
+        self.playback_source_with(item, kind, capabilities, max_bitrate, None)
+            .await
+    }
+
+    /// The same, with the audio stream the server is to put into a conversion: one of
+    /// [`PlaybackSource::audio_choices`] of an earlier answer. `None` leaves the pick to the
+    /// server. A file played as it is has all of them anyway, and starts with that one.
+    pub async fn playback_source_with(
+        &self,
+        item: &ItemId,
+        kind: MediaKind,
+        capabilities: &PlayerCapabilities,
+        max_bitrate: Option<u32>,
+        audio: Option<&AudioChoice>,
+    ) -> Result<PlaybackSource> {
         let user_id = self.user_id()?;
         let item_id = parse_id(item)?;
         let profile = device_profile(capabilities, max_bitrate);
@@ -162,6 +193,8 @@ impl Jellyfin {
             user_id: Some(user_id),
             max_streaming_bitrate: profile.max_streaming_bitrate,
             device_profile: Some(profile),
+            media_source_id: audio.map(|audio| audio.source.clone()),
+            audio_stream_index: audio.map(|audio| audio.stream),
             ..Default::default()
         };
         let answer = self
@@ -225,6 +258,21 @@ impl Jellyfin {
         } else {
             (None, None)
         };
+        let audio_choices = streams
+            .iter()
+            .filter(|stream| stream.type_ == Some(types::MediaStreamType::Audio))
+            .filter_map(|stream| {
+                let number = stream.index?;
+                let called = [&stream.display_title, &stream.title, &stream.language];
+                let name = called.into_iter().flatten().next().cloned();
+                Some(AudioChoice {
+                    source: media_source_id.clone(),
+                    stream: number,
+                    name: name.unwrap_or_else(|| format!("Audio {number}")),
+                    language: stream.language.clone(),
+                })
+            })
+            .collect();
         let said: Vec<(i32, Option<String>)> = streams
             .iter()
             .filter_map(|stream| Some((stream.index?, stream.language.clone())))
@@ -295,6 +343,7 @@ impl Jellyfin {
             subtitle_streams,
             audio_languages,
             subtitle_languages,
+            audio_choices,
         })
     }
 }

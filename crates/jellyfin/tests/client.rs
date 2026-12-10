@@ -1150,6 +1150,46 @@ async fn the_tracks_the_server_picks_inside_a_file_are_counted_as_a_player_count
     );
     assert_eq!(picked.audio_languages, languages(&["por"]));
     assert_eq!(picked.subtitle_languages, languages(&[]));
+    // What else there is to ask for is said all the same.
+    let choices: Vec<_> = picked
+        .audio_choices
+        .iter()
+        .map(|choice| (choice.stream, choice.language.as_deref()))
+        .collect();
+    assert_eq!(choices, [(1, Some("eng")), (2, Some("por"))]);
+    assert!(
+        picked
+            .audio_choices
+            .iter()
+            .all(|choice| !choice.name.is_empty())
+    );
+
+    // Asked for with the other one: the server is told its number and which media source
+    // it is of, and the conversion it answers with has that one in it.
+    converted["MediaSources"][0]["DefaultAudioStreamIndex"] = json!(1);
+    let of = converted["MediaSources"][0]["Id"].clone();
+    assert_eq!(json!(picked.audio_choices[0].source), of);
+    Mock::given(method("POST"))
+        .and(path(format!("/Items/{}/PlaybackInfo", hyphenated(id))))
+        .and(body_partial_json(
+            json!({ "AudioStreamIndex": 1, "MediaSourceId": of }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(converted.clone()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let english = client
+        .playback_source_with(
+            &ItemId(id.to_owned()),
+            MediaKind::Video,
+            &plays_any_video(),
+            None,
+            Some(&picked.audio_choices[0]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(english.audio_streams, [1]);
+    assert_eq!(english.audio_languages, languages(&["eng"]));
 }
 
 /// The clip the playback fixtures were recorded for.

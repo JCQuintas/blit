@@ -90,7 +90,7 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   follows still follow? (0037)
 - [ ] At home, Collections, then "Spike Pair": its two movies. One plays alone. (0037)
 
-## Playing (0013, 0017, 0018, 0024, 0025, 0030, 0032, 0033, 0041)
+## Playing (0013, 0017, 0018, 0024, 0025, 0030, 0032, 0033, 0041, 0042)
 
 - [ ] On an episode with audio in two languages, pick the other one, and subtitles. Leave,
   and play another episode of that series from the grid: it starts in that language with
@@ -98,6 +98,12 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   episode of another series, start as the server has them. (0041)
 - [ ] Pick "none" for the subtitles of a series whose episodes the server gives subtitles:
   the next episode has none.
+- [ ] Turn the quality down until the title says "converted by the server", on something
+  with audio in two languages. The audio list still has both; pick the other: after a
+  moment it goes on from where it was, and it sounds like the other language. Turn the
+  quality back up: still that language. (0042)
+- [ ] Play something as it is, pick the other audio, then turn the quality down until it
+  is converted: still the audio picked. (0042; not tried by script)
 
 - [ ] Sound comes out, in step with the picture.
 - [ ] Click the picture: pause. Double click: full screen and back.

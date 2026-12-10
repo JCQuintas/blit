@@ -194,7 +194,7 @@ what the file itself carries.
 
 - **Only what the file carries and what comes as files beside it.** When the server converts,
   it sends one audio track; choosing then means asking the server again with the choice,
-  which is not built. Nor are burned-in subtitles. (Remembering a choice per series came
+  which is not built (it is since, for the audio: ADR 0042). Nor are burned-in subtitles. (Remembering a choice per series came
   with ADR 0041.)
 - **A choice is carried within a queue only** by the session. (In Blitfin a series now
   keeps it besides, so an episode picked from the grid later starts with it: ADR 0041.) The next item starts as the source asked and is switched a moment

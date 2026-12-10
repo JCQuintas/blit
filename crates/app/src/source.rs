@@ -69,6 +69,17 @@ pub trait Source {
     /// now on comes in it; the window has what is playing located again right away.
     fn set_quality(&mut self, _index: usize) {}
 
+    /// The audio `item` can be had with, where that is the source's to choose and not the
+    /// player's: what plays has one audio track in it, as a conversion has, and another
+    /// means asking for it anew. Fewer than two, as by default, is no choice.
+    fn audio(&self, _item: &ItemId) -> Vec<Quality> {
+        Vec::new()
+    }
+
+    /// The user picked the one at `index` of [`Source::audio`] for `item`. The window has it
+    /// located again right away.
+    fn set_audio(&mut self, _item: &ItemId, _index: usize) {}
+
     /// Something about the playback of `item` is due to be told to whoever keeps track of it
     /// (see `player::reporting`). Nobody waits for it.
     fn report(&mut self, _item: &ItemId, _report: Report) {}

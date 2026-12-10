@@ -1228,3 +1228,86 @@ async fn many_small_movies_come_in_pages_and_are_narrowed_down() {
     };
     assert_eq!(ask(western).await.0, 5);
 }
+
+#[tokio::test]
+async fn a_conversion_comes_with_the_audio_asked_for() {
+    let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
+        eprintln!("skipped: BLITFIN_TEST_SERVER is not set");
+        return;
+    };
+    let identity = ClientIdentity {
+        client: "Blitfin".into(),
+        device: "live test".into(),
+        device_id: "blitfin-live-audio".into(),
+        version: "0.1.0".into(),
+    };
+    let mut client = Jellyfin::new(&server, identity).unwrap();
+    client.sign_in("spike", "spike").await.unwrap();
+    // An episode with English and Portuguese audio, of some 140 000 bits a second.
+    let found = client
+        .items(&ItemQuery {
+            recursive: true,
+            kinds: vec![ItemKind::Episode],
+            search: Some("S02E02".into()),
+            ..ItemQuery::default()
+        })
+        .await
+        .unwrap();
+    let item = found.items.into_iter().next().expect("the episode").id;
+    let anything = PlayerCapabilities {
+        video: VideoCapabilities {
+            direct: vec![VideoFormat::default()],
+            converted: Some(VideoFormat {
+                containers: vec![Container::Ts],
+                video_codecs: vec![VideoCodec::H264],
+                audio_codecs: vec![AudioCodec::Aac],
+            }),
+        },
+        ..PlayerCapabilities::default()
+    };
+    let languages = |source: &PlaybackSource| -> Vec<String> {
+        source.audio_languages.iter().flatten().cloned().collect()
+    };
+
+    // Under a limit below what the file takes, the server converts, with one audio stream
+    // in it, and says what else there is.
+    let limit = Some(100_000);
+    let converted = client
+        .playback_source(&item, MediaKind::Video, &anything, limit)
+        .await
+        .unwrap();
+    assert_eq!(converted.method, PlayMethod::Transcode);
+    assert_eq!(converted.audio_streams.len(), 1);
+    let offered: Vec<_> = converted.audio_choices.iter().collect();
+    let said: Vec<_> = offered
+        .iter()
+        .map(|choice| choice.language.as_deref())
+        .collect();
+    assert_eq!(said, [Some("eng"), Some("por")]);
+    assert!(offered.iter().all(|choice| !choice.name.is_empty()));
+
+    for choice in offered {
+        // Asked for with either, that one is in it.
+        let with = client
+            .playback_source_with(&item, MediaKind::Video, &anything, limit, Some(choice))
+            .await
+            .unwrap();
+        assert_eq!(with.method, PlayMethod::Transcode);
+        assert_eq!(with.audio_streams, [choice.stream]);
+        assert_eq!(languages(&with), [choice.language.clone().unwrap()]);
+        let named = format!("AudioStreamIndex={}", choice.stream);
+        assert!(with.url.contains(&named));
+
+        // The file as it is has both, and starts with the one asked for.
+        let whole = client
+            .playback_source_with(&item, MediaKind::Video, &anything, None, Some(choice))
+            .await
+            .unwrap();
+        assert_eq!(whole.method, PlayMethod::DirectPlay);
+        assert_eq!(languages(&whole), ["eng", "por"]);
+        let streams = whole.audio_streams.iter();
+        let at = streams.clone().position(|stream| *stream == choice.stream);
+        let track = at.and_then(|at| u32::try_from(at + 1).ok());
+        assert_eq!(whole.audio_track, track);
+    }
+}

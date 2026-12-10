@@ -65,7 +65,8 @@ Gate: format, lint for both targets and the tests pass.
 
 - **A conversion keeps the server's pick.** When the server converts, it sends one audio
   track; starting it with what was picked means asking the server with the stream's number,
-  which is not built (ADR 0024 says the same of choosing at all).
+  which is not built (ADR 0024 says the same of choosing at all). (Built since, for the
+  audio: ADR 0042. The subtitles of a conversion are still the server's.)
 - By language alone: of two tracks in one language, as with a commentary, it is the first.
 - Languages are compared as the file writes them, without regard to case: "eng" is not "en".
 - Kept on this machine only. Another machine, or the same user in another client, knows

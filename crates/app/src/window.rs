@@ -3,7 +3,7 @@ use crate::{
     keys, pad,
     picture::{Picture, TRANSPARENT_WINDOW},
     seek_bar::{SeekBar, SeekTo},
-    source::{Located, Opened, Previews, Source},
+    source::{Located, Opened, Previews, Quality, Source},
     tracks,
 };
 use domain::{ItemId, PlayerCapabilities, QueueId};
@@ -230,6 +230,8 @@ enum MenuPick {
     Track(TrackKind, Option<TrackId>),
     /// A quality, by its place among the source's.
     Quality(usize),
+    /// The audio the source is to deliver with, by its place among what it offers.
+    Audio(usize),
 }
 
 /// A row of an open list.
@@ -615,6 +617,11 @@ impl PlayerView {
 
     /// Switches to the next audio track or the next subtitles, if there is a choice.
     fn next_track(&mut self, kind: TrackKind, cx: &mut Context<Self>) {
+        let offered = self.source_audio();
+        if kind == TrackKind::Audio && !offered.is_empty() {
+            let on = offered.iter().position(|audio| audio.on);
+            return self.set_audio(on.map_or(0, |on| (on + 1) % offered.len()), cx);
+        }
         if let Some(next) = tracks::next(self.tracks(), kind) {
             self.press(PlaybackCommand::SelectTrack(kind, next), cx);
         }
@@ -714,6 +721,36 @@ impl PlayerView {
     /// on from where it is.
     fn set_quality(&mut self, index: usize, cx: &mut Context<Self>) {
         self.source.set_quality(index);
+        self.again(cx);
+    }
+
+    /// The item that plays, as the source knows it.
+    fn playing_item(&self) -> Option<&ItemId> {
+        let current = self.session.as_ref()?.state().current?;
+        self.items.get(&current)
+    }
+
+    /// The audio there is to choose from where the choice is the source's: what plays has
+    /// no second audio track in it, and the source can deliver it with another.
+    fn source_audio(&self) -> Vec<Quality> {
+        let inside = tracks::of_kind(self.tracks(), TrackKind::Audio).count();
+        let offered = self.playing_item().map(|item| self.source.audio(item));
+        offered
+            .filter(|offered| inside < 2 && offered.len() > 1)
+            .unwrap_or_default()
+    }
+
+    /// Has the source deliver what plays with the audio at `index` of what it offers.
+    fn set_audio(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(item) = self.playing_item().cloned() {
+            self.source.set_audio(&item, index);
+            self.again(cx);
+        }
+    }
+
+    /// Has what plays located anew, after the source was told to deliver it differently,
+    /// and goes on from where it was.
+    fn again(&mut self, cx: &mut Context<Self>) {
         let Some(state) = self.session.as_ref().map(PlaybackSession::state) else {
             return;
         };
@@ -744,6 +781,7 @@ impl PlayerView {
         match menu {
             Menu::Tracks(TrackKind::Audio) => {
                 tracks::of_kind(self.tracks(), TrackKind::Audio).count() > 1
+                    || !self.source_audio().is_empty()
             }
             Menu::Tracks(kind) => tracks::of_kind(self.tracks(), kind).count() > 0,
             Menu::Quality => !self.source.qualities().is_empty(),
@@ -763,6 +801,19 @@ impl PlayerView {
     /// quality.
     fn menu_entries(&self, menu: Menu) -> Vec<MenuEntry> {
         match menu {
+            // The source's audio, where the choice is its own.
+            Menu::Tracks(TrackKind::Audio) if !self.source_audio().is_empty() => self
+                .source_audio()
+                .into_iter()
+                .enumerate()
+                .map(|(index, audio)| MenuEntry {
+                    key: index,
+                    selector: format!("audio-{index}"),
+                    name: audio.name,
+                    on: audio.on,
+                    pick: MenuPick::Audio(index),
+                })
+                .collect(),
             Menu::Tracks(kind) => {
                 let offered: Vec<MenuEntry> = tracks::of_kind(self.tracks(), kind)
                     .enumerate()
@@ -823,6 +874,7 @@ impl PlayerView {
         match pick {
             MenuPick::Track(kind, to) => self.press(PlaybackCommand::SelectTrack(kind, to), cx),
             MenuPick::Quality(index) => self.set_quality(index, cx),
+            MenuPick::Audio(index) => self.set_audio(index, cx),
         }
         cx.notify();
     }
@@ -1147,13 +1199,11 @@ impl PlayerView {
             }))
             .child(self.seek_bar.clone())
             // Offered where there is a choice: a second audio track, any subtitles at all.
-            .children(
-                (tracks::of_kind(self.tracks(), TrackKind::Audio).count() > 1).then(|| {
-                    button("audio", Icon::Audio).on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_menu(Menu::Tracks(TrackKind::Audio), cx);
-                    }))
-                }),
-            )
+            .children(self.offers(Menu::Tracks(TrackKind::Audio)).then(|| {
+                button("audio", Icon::Audio).on_click(cx.listener(|this, _, _, cx| {
+                    this.toggle_menu(Menu::Tracks(TrackKind::Audio), cx);
+                }))
+            }))
             .children(
                 (tracks::of_kind(self.tracks(), TrackKind::Subtitle).count() > 0).then(|| {
                     button("subtitles", Icon::Subtitles).on_click(cx.listener(|this, _, _, cx| {
@@ -1223,8 +1273,12 @@ impl PlayerView {
                 .position(|item| item.queue_id == current.queue_id)?;
             Some(format!("{}/{}", at + 1, queue.len()))
         });
+        // Where the audio is the source's to choose, it is the source that knows which.
+        let delivered = self.source_audio().into_iter().find(|audio| audio.on);
         let (audio, subtitles) = (
-            tracks::selected(self.tracks(), TrackKind::Audio),
+            delivered
+                .map(|audio| audio.name)
+                .or_else(|| tracks::selected(self.tracks(), TrackKind::Audio)),
             tracks::selected(self.tracks(), TrackKind::Subtitle),
         );
         let next = self
@@ -1475,7 +1529,7 @@ pub fn run<V: Render>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::{Pending, Quality};
+    use crate::source::Pending;
     use domain::{MediaKind, QueueItem, Thumbnails};
     use gpui::{Modifiers, Pixels, Point, TestAppContext, VisualTestContext};
     use player::reporting::ReportKind;
@@ -1663,6 +1717,75 @@ mod tests {
         hear(&view, &handle, cx);
         assert_eq!(picked.get(), 1);
         assert_eq!(handle.calls(), [Call::Load(again)]);
+    }
+
+    /// One video that comes with either of two languages of audio, one at a time, as a
+    /// conversion does. It notes which was picked.
+    struct Dubbed(Rc<Cell<usize>>);
+
+    impl Source for Dubbed {
+        fn open(&mut self) -> Pending<Opened> {
+            Items(1).open()
+        }
+
+        fn locate(&mut self, item: &ItemId, can: &PlayerCapabilities) -> Pending<Located> {
+            Items(1).locate(item, can)
+        }
+
+        fn audio(&self, _: &ItemId) -> Vec<Quality> {
+            let languages = ["English", "Portuguese"].into_iter().enumerate();
+            languages
+                .map(|(index, name)| Quality {
+                    name: name.to_owned(),
+                    on: index == self.0.get(),
+                })
+                .collect()
+        }
+
+        fn set_audio(&mut self, _: &ItemId, index: usize) {
+            self.0.set(index);
+        }
+    }
+
+    #[gpui::test]
+    fn the_sources_audio_is_picked_where_what_plays_has_one_track(cx: &mut TestAppContext) {
+        let on = Rc::new(Cell::new(0));
+        let source = Box::new(Dubbed(on.clone()));
+        let (view, handle, cx) = playing_from(source, PlayerOptions::default(), cx);
+        let click = |on: &'static str, cx: &mut VisualTestContext| {
+            let at = cx.debug_bounds(on).unwrap().center();
+            cx.simulate_click(at, Modifiers::none());
+        };
+        handle.advance_time(Duration::from_secs(60), Instant::now());
+        hear(&view, &handle, cx);
+        handle.clear_calls();
+
+        // The list is the source's: what it offers, the one in use on.
+        click("audio", cx);
+        assert!(cx.debug_bounds("audio-0").is_some() && cx.debug_bounds("audio-1").is_some());
+        click("audio-1", cx);
+        hear(&view, &handle, cx);
+        assert_eq!(on.get(), 1);
+        assert_eq!(cx.debug_bounds("audio-1"), None, "the list closes");
+        // The item is located again and goes on from where it was.
+        let mut again = LoadRequest::new(fake_url(&ItemId::from("item-1")), MediaKind::Video);
+        again.start = Duration::from_secs(60);
+        assert_eq!(handle.calls(), [Call::Load(again.clone())]);
+        // The key goes to the next, and round.
+        handle.clear_calls();
+        cx.simulate_keystrokes("a");
+        hear(&view, &handle, cx);
+        assert_eq!(on.get(), 0);
+        assert_eq!(handle.calls(), [Call::Load(again)]);
+
+        // With two audio tracks inside what plays, the choice is the player's again.
+        handle.emit(offers(1, None));
+        hear(&view, &handle, cx);
+        handle.clear_calls();
+        cx.simulate_keystrokes("a");
+        let second = Call::SelectTrack(TrackKind::Audio, Some(TrackId(2)));
+        assert_eq!(handle.calls(), [second]);
+        assert_eq!(on.get(), 0);
     }
 
     fn playing_from(

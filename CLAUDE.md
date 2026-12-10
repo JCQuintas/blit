@@ -55,6 +55,9 @@ Jellyfin client on GPUI (desktop + web).
   `BLITFIN_CONFIG_DIR` moves them, `BLITFIN_CACHE_DIR` its cached pictures. Among them is
   what was picked for each series, its audio and its subtitles (`k-series-tracks`,
   docs/decisions/0041): remove it before a scripted run that looks at which tracks are on.
+  `k-max-bitrate` is the quality limit kept, in bits a second: one below what a file takes
+  makes the server convert it (`100000` does for the second season's episodes;
+  docs/decisions/0042).
 - Blitfin keeps access tokens in the system's keychain. For scripted runs, and on machines
   without one, set `BLITFIN_SECRETS=file` together with a `BLITFIN_CONFIG_DIR` of the run's own:
   the tokens then go to plain files there, and nobody's real keychain is touched.

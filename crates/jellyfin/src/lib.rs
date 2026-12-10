@@ -25,7 +25,7 @@ pub use discovery::{DISCOVERY_PORT, DISCOVERY_QUESTION, NearbyServer};
 pub use error::{Error, Result};
 pub use identity::ClientIdentity;
 pub use items::{Filters, ItemQuery, Only, SortBy};
-pub use playback::{PlayMethod, PlaybackSource, SubtitleFile};
+pub use playback::{AudioChoice, PlayMethod, PlaybackSource, SubtitleFile};
 pub use remote::{PlayOrder, RemoteCommand};
 pub use reporting::NowPlaying;
 pub use socket::{Incoming, Received, SocketHandlers, SocketProtocol, SocketRequest};
