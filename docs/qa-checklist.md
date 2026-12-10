@@ -204,7 +204,7 @@ and with controllers made up in a Linux kernel (docs/linux-runs.md).
 - [ ] With another window in front, the controller does nothing here.
 - [ ] Rest a thumb on a stick without pushing it: nothing moves.
 
-## Being controlled (0022, 0043, 0044)
+## Being controlled (0022, 0043, 0044, 0047)
 
 - [ ] In Jellyfin's web or mobile client, "Play on" lists Blitfin. Play something on it, pause,
   seek, change the volume, stop.
@@ -214,6 +214,12 @@ and with controllers made up in a Linux kernel (docs/linux-runs.md).
 - [ ] From there: play a series, a playlist, a season on Blitfin: all of it plays, in order,
   and "next" and "previous" go through it. While something plays, "play next" and "add to
   queue" on something else: it comes right after, or last. (0044)
+- [ ] From there, the remote's arrows, select and back move around Blitfin's grid as its
+  own keys do, and its rewind and fast-forward step through what plays. Text sent from
+  there goes into an open search. With "Switch user" showing, none of it does anything.
+  (0047)
+- [ ] From the server's dashboard, send a message to Blitfin's session: it shows over the
+  grid and over a movie, and goes by itself. (0047)
 
 ## Per platform
 

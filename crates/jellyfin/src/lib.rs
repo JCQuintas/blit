@@ -26,6 +26,6 @@ pub use error::{Error, Result};
 pub use identity::ClientIdentity;
 pub use items::{Filters, ItemQuery, Only, SortBy};
 pub use playback::{AudioChoice, PlayMethod, PlaybackSource, SubtitleFile};
-pub use remote::{PlayOrder, RemoteCommand};
+pub use remote::{PlayOrder, RemoteCommand, RemoteKey};
 pub use reporting::NowPlaying;
 pub use socket::{Incoming, Received, SocketHandlers, SocketProtocol, SocketRequest};

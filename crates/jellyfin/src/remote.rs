@@ -33,6 +33,21 @@ pub enum RemoteCommand {
     Seek(Duration),
     Next,
     Previous,
+    /// A step back or on, as far as a step goes here.
+    Rewind,
+    FastForward,
+    /// A key of the remote that another client shows.
+    Key(RemoteKey),
+    /// Text to type where the user is, as into a search: no more than [`TYPED_AT_MOST`]
+    /// characters, none of them a control character.
+    Type(String),
+    /// Something to tell whoever sits before this client: [`MESSAGE_AT_MOST`] characters
+    /// at most in all, on one line each. `shown_for` is how long the sender wants it up.
+    Message {
+        header: String,
+        text: String,
+        shown_for: Option<Duration>,
+    },
     /// From 0 to 100.
     SetVolume(u8),
     VolumeUp,
@@ -55,9 +70,31 @@ pub enum RemoteCommand {
     },
 }
 
+/// The keys of the remote another client shows, for moving about without touching this one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemoteKey {
+    Up,
+    Down,
+    Left,
+    Right,
+    Select,
+    Back,
+    PageUp,
+    PageDown,
+    /// To where something can be searched for.
+    Search,
+    /// To what else there is to do where the user is.
+    Menu,
+}
+
+/// How much text is taken from another client to type or to show. What comes from outside
+/// is not trusted to be short.
+pub const TYPED_AT_MOST: usize = 200;
+pub const MESSAGE_AT_MOST: usize = 500;
+
 /// The general commands this client takes, which is what the server is told and what other
 /// clients then offer. Keep it in step with [`RemoteCommand::read`].
-const GENERAL_COMMANDS: [types::GeneralCommandType; 9] = [
+const GENERAL_COMMANDS: [types::GeneralCommandType; 21] = [
     types::GeneralCommandType::VolumeUp,
     types::GeneralCommandType::VolumeDown,
     types::GeneralCommandType::Mute,
@@ -67,6 +104,18 @@ const GENERAL_COMMANDS: [types::GeneralCommandType; 9] = [
     types::GeneralCommandType::ToggleFullscreen,
     types::GeneralCommandType::SetAudioStreamIndex,
     types::GeneralCommandType::SetSubtitleStreamIndex,
+    types::GeneralCommandType::MoveUp,
+    types::GeneralCommandType::MoveDown,
+    types::GeneralCommandType::MoveLeft,
+    types::GeneralCommandType::MoveRight,
+    types::GeneralCommandType::Select,
+    types::GeneralCommandType::Back,
+    types::GeneralCommandType::PageUp,
+    types::GeneralCommandType::PageDown,
+    types::GeneralCommandType::GoToSearch,
+    types::GeneralCommandType::ToggleContextMenu,
+    types::GeneralCommandType::SendString,
+    types::GeneralCommandType::DisplayMessage,
 ];
 
 impl RemoteCommand {
@@ -84,6 +133,12 @@ impl RemoteCommand {
             Value::String(number) => number.trim().parse::<f64>().ok(),
             number => number.as_f64(),
         };
+        // A text among the arguments, on one line, cut to `at_most` characters.
+        let argument = |name: &str, at_most: usize| {
+            let text = data.get("Arguments")?.get(name)?.as_str()?;
+            let kept = text.chars().map(|c| if c.is_control() { ' ' } else { c });
+            Some(kept.take(at_most).collect::<String>().trim().to_owned())
+        };
         // A stream's number, whole and small; the server says -1 for none.
         let stream = || {
             let stream = number("Index")?;
@@ -98,6 +153,8 @@ impl RemoteCommand {
                 "NextTrack" => Some(Self::Next),
                 "PreviousTrack" => Some(Self::Previous),
                 "Seek" => Some(Self::Seek(ticks("SeekPositionTicks"))),
+                "Rewind" => Some(Self::Rewind),
+                "FastForward" => Some(Self::FastForward),
                 _ => None,
             },
             "GeneralCommand" => match text("Name")? {
@@ -107,6 +164,32 @@ impl RemoteCommand {
                 "Unmute" => Some(Self::Unmute),
                 "ToggleMute" => Some(Self::ToggleMute),
                 "ToggleFullscreen" => Some(Self::ToggleFullscreen),
+                "MoveUp" => Some(Self::Key(RemoteKey::Up)),
+                "MoveDown" => Some(Self::Key(RemoteKey::Down)),
+                "MoveLeft" => Some(Self::Key(RemoteKey::Left)),
+                "MoveRight" => Some(Self::Key(RemoteKey::Right)),
+                "Select" => Some(Self::Key(RemoteKey::Select)),
+                "Back" => Some(Self::Key(RemoteKey::Back)),
+                "PageUp" => Some(Self::Key(RemoteKey::PageUp)),
+                "PageDown" => Some(Self::Key(RemoteKey::PageDown)),
+                "GoToSearch" => Some(Self::Key(RemoteKey::Search)),
+                "ToggleContextMenu" => Some(Self::Key(RemoteKey::Menu)),
+                "SendString" => argument("String", TYPED_AT_MOST)
+                    .filter(|text| !text.is_empty())
+                    .map(Self::Type),
+                "DisplayMessage" => {
+                    let header = argument("Header", MESSAGE_AT_MOST).unwrap_or_default();
+                    let left = MESSAGE_AT_MOST - header.chars().count();
+                    let text = argument("Text", left).unwrap_or_default();
+                    let shown_for = number("TimeoutMs")
+                        .filter(|time| time.is_finite() && *time >= 1.)
+                        .map(|time| Duration::from_millis(time.min(3.6e6) as u64));
+                    (!header.is_empty() || !text.is_empty()).then_some(Self::Message {
+                        header,
+                        text,
+                        shown_for,
+                    })
+                }
                 "SetAudioStreamIndex" => stream().filter(|at| *at >= 0).map(Self::SetAudioStream),
                 "SetSubtitleStreamIndex" => {
                     stream().map(|at| Self::SetSubtitleStream((at >= 0).then_some(at)))
@@ -196,8 +279,9 @@ mod tests {
             ),
             Some(RemoteCommand::Seek(Duration::from_secs(90)))
         );
-        // Not taken, and not understood.
-        assert_eq!(state("Rewind"), None);
+        assert_eq!(state("Rewind"), Some(RemoteCommand::Rewind));
+        assert_eq!(state("FastForward"), Some(RemoteCommand::FastForward));
+        // Not understood.
         assert_eq!(state("Sing"), None);
         assert_eq!(read("Playstate", json!({})), None);
         assert_eq!(read("Playstate", Value::Null), None);
@@ -260,6 +344,79 @@ mod tests {
         );
         assert_eq!(read(json!("-2")), None);
         assert_eq!(read(json!("1e9")), None);
+    }
+
+    #[test]
+    fn the_keys_of_a_remote_and_what_is_typed_or_said_are_read() {
+        let general = |name: &str, arguments: Value| {
+            read(
+                "GeneralCommand",
+                json!({ "Name": name, "Arguments": arguments }),
+            )
+        };
+        let key = |name: &str| match general(name, json!({})) {
+            Some(RemoteCommand::Key(key)) => Some(key),
+            _ => None,
+        };
+        use RemoteKey as K;
+        let names = [
+            "MoveUp",
+            "MoveDown",
+            "MoveLeft",
+            "MoveRight",
+            "Select",
+            "Back",
+        ];
+        let keys = [K::Up, K::Down, K::Left, K::Right, K::Select, K::Back];
+        assert_eq!(names.map(key), keys.map(Some));
+        let names = ["PageUp", "PageDown", "GoToSearch", "ToggleContextMenu"];
+        let keys = [K::PageUp, K::PageDown, K::Search, K::Menu];
+        assert_eq!(names.map(key), keys.map(Some));
+
+        // What is typed is one line, and not endless.
+        let typed = |text: Value| general("SendString", json!({ "String": text }));
+        assert_eq!(
+            typed(json!("spike")),
+            Some(RemoteCommand::Type("spike".into()))
+        );
+        assert_eq!(
+            typed(json!("a\nb\u{7}")),
+            Some(RemoteCommand::Type("a b".into()))
+        );
+        let long = match typed(json!("é".repeat(1000))) {
+            Some(RemoteCommand::Type(text)) => text,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(long.chars().count(), TYPED_AT_MOST);
+        assert_eq!(typed(json!("")), None);
+        assert_eq!(typed(json!(7)), None);
+        assert_eq!(general("SendString", json!({})), None);
+
+        // A message, with how long to show it if that is said.
+        let said = |arguments: Value| general("DisplayMessage", arguments);
+        assert_eq!(
+            said(json!({ "Header": "Dinner", "Text": "In five\nminutes", "TimeoutMs": "4000" })),
+            Some(RemoteCommand::Message {
+                header: "Dinner".into(),
+                text: "In five minutes".into(),
+                shown_for: Some(Duration::from_secs(4)),
+            })
+        );
+        assert_eq!(
+            said(json!({ "Text": "Hello", "TimeoutMs": "soon" })),
+            Some(RemoteCommand::Message {
+                header: String::new(),
+                text: "Hello".into(),
+                shown_for: None,
+            })
+        );
+        let long = said(json!({ "Header": "h".repeat(400), "Text": "t".repeat(400) }));
+        let Some(RemoteCommand::Message { header, text, .. }) = long else {
+            panic!("{long:?}");
+        };
+        assert_eq!((header.len(), text.len()), (400, 100));
+        assert_eq!(said(json!({ "Header": "", "Text": " " })), None);
+        assert_eq!(said(json!({})), None);
     }
 
     #[test]

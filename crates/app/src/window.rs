@@ -284,6 +284,9 @@ pub enum Request {
     VolumeUp,
     VolumeDown,
     ToggleMute,
+    /// A step back in what plays, as the left arrow, or on.
+    StepBack,
+    StepForward,
 }
 
 impl EventEmitter<Back> for PlayerView {}
@@ -554,6 +557,8 @@ impl PlayerView {
             Request::VolumeUp => self.volume_step(1.),
             Request::VolumeDown => self.volume_step(-1.),
             Request::ToggleMute => self.mute_toggle(),
+            Request::StepBack => self.step_command(false),
+            Request::StepForward => self.step_command(true),
         };
         if let Some(command) = command {
             self.dispatch(command, source, cx);
@@ -591,16 +596,21 @@ impl PlayerView {
 
     /// Goes [`STEP`] forward or back, and no further than either end.
     fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let Some(state) = self.loaded() else {
-            return;
-        };
+        if let Some(command) = self.step_command(forward) {
+            self.press(command, cx);
+        }
+    }
+
+    /// The command for a step back or on, no further than either end.
+    fn step_command(&self, forward: bool) -> Option<PlaybackCommand> {
+        let state = self.loaded()?;
         let target = if forward {
             state.position + STEP
         } else {
             state.position.saturating_sub(STEP)
         };
         let target = state.duration.map_or(target, |length| target.min(length));
-        self.press(PlaybackCommand::Seek(target), cx);
+        Some(PlaybackCommand::Seek(target))
     }
 
     /// The command for one step louder (`1.`) or quieter (`-1.`).
@@ -2788,6 +2798,18 @@ mod tests {
         });
         handle.clear_calls();
         cx.simulate_keystrokes("right");
+        assert_eq!(seeks(&handle), [FAKE_DURATION]);
+
+        // Asked from outside, a step is the same step.
+        handle.clear_calls();
+        view.update(cx, |this, cx| {
+            this.request(Request::StepBack, CommandSource::RemoteSession, cx);
+        });
+        assert_eq!(seeks(&handle), [FAKE_DURATION - STEP]);
+        handle.clear_calls();
+        view.update(cx, |this, cx| {
+            this.request(Request::StepForward, CommandSource::RemoteSession, cx);
+        });
         assert_eq!(seeks(&handle), [FAKE_DURATION]);
     }
 

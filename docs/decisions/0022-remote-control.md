@@ -57,7 +57,8 @@ Status: accepted (2026-12-04). Plan §6.4: other clients can tell Blitfin what t
   (Not so since ADR 0044: the whole list plays, and what is sent to play next or last is
   added to what plays.)
 - `Rewind`, `FastForward`, shuffles and mixes, messages to display, track selection, and
-  everything that moves around the UI (`MoveUp`, `Select`, `GoHome`) are not taken.
+  everything that moves around the UI (`MoveUp`, `Select`, `GoHome`) are not taken. (Tracks
+  since ADR 0043; the steps, the keys that move around, text and messages since ADR 0047.)
 - Next and previous reach the session, which has one item. (Since ADR 0044 it has all
   that was sent.)
 - The reconnecting was not exercised against a server that goes away; its timing is unit-tested

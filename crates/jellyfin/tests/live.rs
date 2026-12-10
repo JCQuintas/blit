@@ -18,7 +18,7 @@ use domain::{
 };
 use jellyfin::{
     ClientIdentity, Error, Incoming, ItemQuery, Jellyfin, NowPlaying, Only, PlayMethod, PlayOrder,
-    PlaybackSource, RemoteCommand, ServerClock, SocketHandlers, SocketProtocol, SortBy,
+    PlaybackSource, RemoteCommand, RemoteKey, ServerClock, SocketHandlers, SocketProtocol, SortBy,
 };
 
 #[tokio::test]
@@ -783,6 +783,10 @@ async fn another_client_can_tell_this_one_what_to_do() {
         commands.contains("SetAudioStreamIndex") && commands.contains("SetSubtitleStreamIndex"),
         "{commands}"
     );
+    assert!(
+        commands.contains("MoveUp") && commands.contains("DisplayMessage"),
+        "{commands}"
+    );
     let session_id = session["Id"].as_str().unwrap().to_owned();
 
     // The other client. It asks the way any client does: over HTTP, with its own sign-in.
@@ -831,6 +835,27 @@ async fn another_client_can_tell_this_one_what_to_do() {
         { "Name": "SetSubtitleStreamIndex", "Arguments": { "Index": "-1" } }
     );
     ask("Command", &[], Some(none)).await;
+    // The steps, the keys of the remote the web client shows, text for a search, and a
+    // message, which has an address of its own.
+    ask("Playing/Rewind", &[], None).await;
+    ask("Playing/FastForward", &[], None).await;
+    ask(
+        "Command",
+        &[],
+        Some(serde_json::json!({ "Name": "MoveDown" })),
+    )
+    .await;
+    ask(
+        "Command",
+        &[],
+        Some(serde_json::json!({ "Name": "Select" })),
+    )
+    .await;
+    let typed = serde_json::json!({ "Name": "SendString", "Arguments": { "String": "spi" } });
+    ask("Command", &[], Some(typed)).await;
+    let said =
+        serde_json::json!({ "Header": "Dinner", "Text": "In five minutes", "TimeoutMs": 4000 });
+    ask("Message", &[], Some(said)).await;
     let play = [
         ("playCommand", "PlayNow"),
         ("itemIds", item.0.as_str()),
@@ -842,7 +867,7 @@ async fn another_client_can_tell_this_one_what_to_do() {
     let mut asked = Vec::new();
     let mut unread = Vec::new();
     tokio::time::timeout(Duration::from_secs(15), async {
-        while asked.len() < 8 {
+        while asked.len() < 14 {
             let frame = socket.next().await.expect("the socket closed").unwrap();
             let Message::Text(text) = frame else { continue };
             let received = protocol.received(text.as_str(), jellyfin_instant());
@@ -869,6 +894,16 @@ async fn another_client_can_tell_this_one_what_to_do() {
             RemoteCommand::ToggleMute,
             RemoteCommand::SetAudioStream(2),
             RemoteCommand::SetSubtitleStream(None),
+            RemoteCommand::Rewind,
+            RemoteCommand::FastForward,
+            RemoteCommand::Key(RemoteKey::Down),
+            RemoteCommand::Key(RemoteKey::Select),
+            RemoteCommand::Type("spi".into()),
+            RemoteCommand::Message {
+                header: "Dinner".into(),
+                text: "In five minutes".into(),
+                shown_for: Some(Duration::from_secs(4)),
+            },
             RemoteCommand::Play {
                 items: vec![item],
                 first: 0,

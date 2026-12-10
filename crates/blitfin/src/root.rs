@@ -11,8 +11,11 @@ use crate::{
 use app::{Back, Check, Finished, PlayerOptions, PlayerView, Request};
 use domain::{ItemId, MediaItem, MediaKind, QueueItem};
 use futures::StreamExt as _;
-use gpui::{App, Context, Entity, Subscription, Task, Window, div, prelude::*, rgb};
-use jellyfin::{ItemQuery, PlayOrder, RemoteCommand};
+use gpui::{
+    App, Context, Entity, Keystroke, Modifiers, Subscription, Task, Window, div, prelude::*, rgb,
+    rgba,
+};
+use jellyfin::{ItemQuery, PlayOrder, RemoteCommand, RemoteKey};
 use player::{CommandSource, PlaybackCommand, TrackKind};
 use std::time::Duration;
 
@@ -58,7 +61,15 @@ pub(crate) struct Root {
     _on_quit: Option<Subscription>,
     /// Hears what other clients ask of this one. Dropping it ends the listening.
     _remote: Option<Task<()>>,
+    /// What another client sent to be told to whoever watches, its heading and its text,
+    /// and the wait until it goes.
+    said: Option<(String, String, Task<()>)>,
 }
+
+/// How long a message stays that does not say, and the least and the most that one may ask.
+const SAID_FOR: Duration = Duration::from_secs(6);
+const SAID_AT_LEAST: Duration = Duration::from_secs(2);
+const SAID_AT_MOST: Duration = Duration::from_secs(60);
 
 impl Root {
     pub(crate) fn new(
@@ -88,6 +99,7 @@ impl Root {
             by_code: None,
             _on_quit: None,
             _remote: None,
+            said: None,
         };
         this.connect(args, window, cx);
         this
@@ -379,6 +391,15 @@ impl Root {
             Asked::ToggleFullscreen => return window.toggle_fullscreen(),
             Asked::Stop if playing => return self.leave_player(window, cx),
             Asked::Stop => return,
+            Asked::Key(key) => return self.remote_key(key, window, cx),
+            Asked::Type(text) => return self.remote_text(&text, window, cx),
+            Asked::Message {
+                header,
+                text,
+                shown_for,
+            } => return self.say(header, text, shown_for, cx),
+            Asked::Rewind => Request::StepBack,
+            Asked::FastForward => Request::StepForward,
             Asked::Play {
                 items,
                 first,
@@ -405,6 +426,84 @@ impl Root {
                 player.request(request, CommandSource::RemoteSession, cx);
             });
         }
+    }
+
+    /// A key of another client's remote, pressed here as the key that does the same: at the
+    /// grid and in the player, as a controller's buttons are. Not on the form, which is
+    /// nobody's to fill in from afar.
+    fn remote_key(&mut self, key: RemoteKey, window: &mut Window, cx: &mut Context<Self>) {
+        let playing = matches!(self.screen, Screen::Playing { .. });
+        if !playing && !matches!(self.screen, Screen::Browsing) {
+            return;
+        }
+        let name = match key {
+            RemoteKey::Up => "up",
+            RemoteKey::Down => "down",
+            RemoteKey::Left => "left",
+            RemoteKey::Right => "right",
+            RemoteKey::Select => "enter",
+            RemoteKey::Back => "escape",
+            RemoteKey::PageUp => "pageup",
+            RemoteKey::PageDown => "pagedown",
+            RemoteKey::Search => "/",
+            // The list of what else there is to do has a controller's button, and no key.
+            // In the player that button pauses, which nobody asking for a menu means.
+            RemoteKey::Menu if playing => return,
+            RemoteKey::Menu => "padstart",
+        };
+        match Keystroke::parse(name) {
+            // After this view is done: the key may come back to it.
+            Ok(key) => window.defer(cx, |window, cx| {
+                window.dispatch_keystroke(key, cx);
+            }),
+            Err(problem) => log::error!("a remote's key is no key: {problem}"),
+        }
+    }
+
+    /// Text another client sent to type, a key a character. At the grid only, where it goes
+    /// into a search that is open: in the player every letter is a key that does something.
+    fn remote_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.screen, Screen::Browsing) {
+            return;
+        }
+        let keys: Vec<Keystroke> = text
+            .chars()
+            .map(|character| Keystroke {
+                modifiers: Modifiers::default(),
+                key: character.to_string(),
+                key_char: Some(character.to_string()),
+            })
+            .collect();
+        window.defer(cx, |window, cx| {
+            for key in keys {
+                window.dispatch_keystroke(key, cx);
+            }
+        });
+    }
+
+    /// Shows what another client sent to be told, over whatever the window shows, for as
+    /// long as it asked within reason.
+    fn say(
+        &mut self,
+        header: String,
+        text: String,
+        shown_for: Option<Duration>,
+        cx: &mut Context<Self>,
+    ) {
+        let time = shown_for
+            .unwrap_or(SAID_FOR)
+            .clamp(SAID_AT_LEAST, SAID_AT_MOST);
+        let gone = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(time).await;
+            this.update(cx, |this, cx| {
+                this.said = None;
+                cx.notify();
+            })
+            .ok();
+        });
+        // A later one takes the place of an earlier one, whose wait ends with it.
+        self.said = Some((header, text, gone));
+        cx.notify();
     }
 
     /// Plays what another client sent: all of it, starting with the one it said, from where
@@ -477,6 +576,9 @@ impl Root {
     /// A scripted run's verdict: prints what the window shows and how that is going. True if
     /// what plays moved, or if the grid has something in it, and nothing went wrong.
     fn check(&mut self, cx: &mut Context<Self>) -> bool {
+        if let Some((header, text, _)) = &self.said {
+            println!("check: said={header:?} {text:?}");
+        }
         let passed = match &self.screen {
             Screen::Connecting => {
                 println!("check: screen=connecting");
@@ -539,7 +641,33 @@ impl Render for Root {
             },
             Screen::Playing { player, .. } => player.clone().into_any_element(),
         };
-        div().size_full().child(screen)
+        let said = self.said.as_ref().map(|(header, text, _)| {
+            let plate = div()
+                .debug_selector(|| "said".to_owned())
+                .max_w_128()
+                .px_4()
+                .py_3()
+                .rounded_lg()
+                .bg(rgba(0x111827f2))
+                .border_1()
+                .border_color(rgb(0x374151))
+                .text_color(rgb(0xf9fafb))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .children((!header.is_empty()).then(|| div().text_lg().child(header.clone())))
+                .children((!text.is_empty()).then(|| div().text_sm().child(text.clone())));
+            // Over the middle of the window's top, whatever is under it.
+            div()
+                .absolute()
+                .top_12()
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(plate)
+        });
+        div().size_full().relative().child(screen).children(said)
     }
 }
 
