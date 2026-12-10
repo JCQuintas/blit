@@ -56,7 +56,12 @@ On the local Jellyfin 12.4.0 server, with the recorded answers refreshed from it
 - (Done since, ADR 0021.) Nothing shows a picture yet. The decoded-picture memory bound, the
   GPUI glue and the blur placeholder on screen come with the first grid.
 - Two requests for the same picture at the same moment both fetch it.
-- The disk cache grows without bound (`FileBlobs`, ADR 0012).
+- (Done 2026-12-10.) The disk cache grows without bound (`FileBlobs`, ADR 0012). It now has
+  a limit: `FileBlobs::prune` removes what was asked for longest ago until the cache is under
+  a given size, a file's modification time being set whenever it is asked for. Blitfin prunes
+  its pictures to 512 MB once at start, off the UI thread, and says at log level `info` how
+  much is left. Tested with files of set ages; in a real run the figure it logs matched the
+  directory. Not tried with a cache anywhere near the limit.
 - Only the primary picture and the first backdrop. No logos, thumbs, people, chapters, and no
   pictures of a series for its episodes.
 - Formats are whatever the server sends for the source (JPEG here). Pictures that need

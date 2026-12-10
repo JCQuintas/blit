@@ -37,5 +37,5 @@ asks for in §5.6 are not written yet.
 ## Not done
 
 - Browser implementations (IndexedDB, Cache API).
-- `FileBlobs` never deletes anything. Pruning by age and total size comes with the image cache,
-  the first thing that fills it.
+- (Done since: `FileBlobs::prune`, see ADR 0020.) `FileBlobs` never deletes anything. Pruning
+  by age and total size comes with the image cache, the first thing that fills it.

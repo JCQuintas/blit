@@ -174,6 +174,41 @@ async fn values_survive_a_restart() {
 }
 
 #[tokio::test]
+async fn a_cache_of_files_is_pruned_from_what_was_asked_for_longest_ago() {
+    use std::time::{Duration, SystemTime};
+    let scratch = Scratch::new();
+    let cache = FileBlobs::new(&scratch.0);
+    // Nothing there yet is nothing to prune.
+    assert_eq!(cache.prune(10).await.unwrap(), 0);
+
+    // Four blobs of 100 bytes, written an hour apart, the first one longest ago.
+    let age = |hours: u64| SystemTime::now() - Duration::from_secs(hours * 3600);
+    for (index, name) in ["a", "b", "c", "d"].into_iter().enumerate() {
+        cache.put(name, vec![0; 100]).await.unwrap();
+        let file = std::fs::File::options()
+            .write(true)
+            .open(scratch.0.join(format!("k-{name}")))
+            .unwrap();
+        file.set_modified(age(4 - index as u64)).unwrap();
+    }
+    // Under the limit already: nothing goes.
+    assert_eq!(cache.prune(400).await.unwrap(), 400);
+    assert_eq!(scratch.files().len(), 4);
+
+    // The oldest is asked for, which makes it the newest; then room for two is left.
+    assert!(cache.get("a").await.unwrap().is_some());
+    assert_eq!(cache.prune(250).await.unwrap(), 200);
+    assert!(cache.get("a").await.unwrap().is_some());
+    assert!(cache.get("d").await.unwrap().is_some());
+    assert_eq!(cache.get("b").await.unwrap(), None);
+    assert_eq!(cache.get("c").await.unwrap(), None);
+
+    // Room for nothing empties it.
+    assert_eq!(cache.prune(0).await.unwrap(), 0);
+    assert_eq!(scratch.files().len(), 0);
+}
+
+#[tokio::test]
 async fn files_hold_secrets_for_their_owner_alone() {
     let scratch = Scratch::new();
     let dir = scratch.0.join("secrets");

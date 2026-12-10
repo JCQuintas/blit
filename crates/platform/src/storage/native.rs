@@ -224,9 +224,9 @@ impl SecretStore for FileSecrets {
     }
 }
 
-/// One file per key in a cache directory, which is created when first written to.
-// ponytail: grows without bound. Add pruning by age and total size with the image cache, which
-// is the first thing to fill it.
+/// One file per key in a cache directory, which is created when first written to. It grows
+/// until [`FileBlobs::prune`] is called; a file's modification time is when it was last asked
+/// for, which is what pruning goes by.
 pub struct FileBlobs {
     dir: PathBuf,
 }
@@ -235,12 +235,61 @@ impl FileBlobs {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         Self { dir: dir.into() }
     }
+
+    /// Brings the cache down to at most `keep` bytes by removing what was asked for longest
+    /// ago. Returns how many bytes are left. A cache that does not exist yet has nothing in it.
+    pub fn prune(&self, keep: u64) -> Stored<'_, u64> {
+        let dir = self.dir.clone();
+        Box::pin(unblock(move || prune(&dir, keep)))
+    }
+}
+
+fn prune(dir: &Path, keep: u64) -> Result<u64> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(failed(&dir.display().to_string(), error)),
+    };
+    // What cannot be looked at is left alone: another program may be writing it.
+    let mut files: Vec<_> = entries
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let about = entry.metadata().ok().filter(fs::Metadata::is_file)?;
+            Some((about.modified().ok()?, about.len(), entry.path()))
+        })
+        .collect();
+    let mut total: u64 = files.iter().map(|(_, size, _)| size).sum();
+    // The longest unasked-for first.
+    files.sort();
+    for (_, size, path) in files {
+        if total <= keep {
+            break;
+        }
+        // Gone already is as good as removed.
+        if delete(&path).is_ok() {
+            total -= size;
+        }
+    }
+    Ok(total)
 }
 
 impl BlobCache for FileBlobs {
     fn get<'a>(&'a self, key: &'a str) -> Stored<'a, Option<Vec<u8>>> {
         let (dir, name) = (self.dir.clone(), file_name(key));
-        Box::pin(unblock(move || read(&dir.join(name?))))
+        Box::pin(unblock(move || {
+            let path = dir.join(name?);
+            let found = read(&path)?;
+            if found.is_some() {
+                // Asked for just now: the last to go when the cache is pruned. Best effort; a
+                // cache that cannot note this still serves.
+                let now = std::time::SystemTime::now();
+                let _ = fs::File::options()
+                    .write(true)
+                    .open(&path)
+                    .and_then(|file| file.set_modified(now));
+            }
+            Ok(found)
+        }))
     }
 
     fn put<'a>(&'a self, key: &'a str, bytes: Vec<u8>) -> Stored<'a, ()> {
