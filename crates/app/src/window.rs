@@ -223,6 +223,26 @@ enum Menu {
     Quality,
 }
 
+/// What a row of an open list does when it is picked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MenuPick {
+    /// A track, or no subtitles.
+    Track(TrackKind, Option<TrackId>),
+    /// A quality, by its place among the source's.
+    Quality(usize),
+}
+
+/// A row of an open list.
+struct MenuEntry {
+    /// For telling the rows apart, and for a test to find one.
+    key: usize,
+    selector: String,
+    name: String,
+    /// It is what is on now.
+    on: bool,
+    pick: MenuPick,
+}
+
 /// How a [`PlayerView`] is to behave.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PlayerOptions {
@@ -289,6 +309,8 @@ pub struct PlayerView {
     hide: Option<Task<()>>,
     /// The list that is open, if one is.
     menu: Option<Menu>,
+    /// The row of it the keys are on.
+    menu_row: usize,
     /// Where an item is to go on from once it has been located again, as after a change of
     /// quality.
     go_on_from: Option<(QueueId, Duration)>,
@@ -352,6 +374,7 @@ impl PlayerView {
             idle: false,
             hide: None,
             menu: None,
+            menu_row: 0,
             go_on_from: None,
             located: HashMap::new(),
             covered: 0.,
@@ -690,89 +713,131 @@ impl PlayerView {
         }
     }
 
-    /// Opens a list, or closes it if it is the one open.
+    /// Whether there is a choice to make in a list: a second audio track, any subtitles at
+    /// all, a quality.
+    fn offers(&self, menu: Menu) -> bool {
+        match menu {
+            Menu::Tracks(TrackKind::Audio) => {
+                tracks::of_kind(self.tracks(), TrackKind::Audio).count() > 1
+            }
+            Menu::Tracks(kind) => tracks::of_kind(self.tracks(), kind).count() > 0,
+            Menu::Quality => !self.source.qualities().is_empty(),
+        }
+    }
+
+    /// Opens a list, on the row of what is on, or closes it if it is the one open.
     fn toggle_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
-        self.menu = (self.menu != Some(menu)).then_some(menu);
+        self.menu = (self.menu != Some(menu) && self.offers(menu)).then_some(menu);
+        let rows = self.menu_entries(menu);
+        self.menu_row = rows.iter().position(|row| row.on).unwrap_or(0);
         self.wake(cx);
         cx.notify();
     }
 
-    /// One row of an open list: a check if it is what is on, its name, and what picking it
-    /// does once the list is closed.
-    fn menu_row(
-        (key, selector): (usize, String),
-        name: String,
-        on: bool,
-        cx: &mut Context<Self>,
-        pick: impl Fn(&mut Self, &mut Context<Self>) + 'static,
-    ) -> Stateful<Div> {
-        let mark = Icon::Check.element().size_4().text_color(if on {
-            rgb(0x60a5fa)
-        } else {
-            // Keeps its place, so that the names line up.
-            rgb(0x111827)
-        });
-        div()
-            .id(("menu-row", key))
-            .debug_selector(move || selector)
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .py_1()
-            .rounded_md()
-            .cursor_pointer()
-            .hover(|style| style.bg(rgba(0xffffff26)))
-            .child(mark)
-            .child(name)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.menu = None;
-                pick(this, cx);
-            }))
-    }
-
-    /// The open list: one row a track, and for subtitles one for none; or one row a quality.
-    fn open_menu(&self, menu: Menu, cx: &mut Context<Self>) -> Div {
-        let rows: Vec<Stateful<Div>> = match menu {
+    /// The rows of a list: one a track, and for subtitles one for none first; or one a
+    /// quality.
+    fn menu_entries(&self, menu: Menu) -> Vec<MenuEntry> {
+        match menu {
             Menu::Tracks(kind) => {
-                let row = |name: String, to: Option<TrackId>, on: bool, cx: &mut Context<Self>| {
-                    let key = to.map_or(0, |TrackId(id)| id.unsigned_abs() as usize + 1);
-                    let selector = match to {
-                        Some(TrackId(id)) => format!("track-{id}"),
-                        None => "track-none".to_owned(),
-                    };
-                    Self::menu_row((key, selector), name, on, cx, move |this, cx| {
-                        this.press(PlaybackCommand::SelectTrack(kind, to), cx);
-                    })
-                };
-                let offered: Vec<_> = tracks::of_kind(self.tracks(), kind)
+                let offered: Vec<MenuEntry> = tracks::of_kind(self.tracks(), kind)
                     .enumerate()
                     .map(|(index, track)| {
-                        (tracks::label(track, index + 1), track.id, track.selected)
+                        let TrackId(id) = track.id;
+                        MenuEntry {
+                            key: id.unsigned_abs() as usize + 1,
+                            selector: format!("track-{id}"),
+                            name: tracks::label(track, index + 1),
+                            on: track.selected,
+                            pick: MenuPick::Track(kind, Some(track.id)),
+                        }
                     })
                     .collect();
-                let none_on = offered.iter().all(|(_, _, on)| !on);
-                let none = (kind == TrackKind::Subtitle)
-                    .then(|| row("None".to_owned(), None, none_on, cx));
-                let tracks = offered
-                    .into_iter()
-                    .map(|(name, id, on)| row(name, Some(id), on, cx))
-                    .collect::<Vec<_>>();
-                none.into_iter().chain(tracks).collect()
+                let none = (kind == TrackKind::Subtitle).then(|| MenuEntry {
+                    key: 0,
+                    selector: "track-none".to_owned(),
+                    name: "None".to_owned(),
+                    on: offered.iter().all(|row| !row.on),
+                    pick: MenuPick::Track(kind, None),
+                });
+                none.into_iter().chain(offered).collect()
             }
             Menu::Quality => self
                 .source
                 .qualities()
                 .into_iter()
                 .enumerate()
-                .map(|(index, quality)| {
-                    let id = (index, format!("quality-{index}"));
-                    Self::menu_row(id, quality.name, quality.on, cx, move |this, cx| {
-                        this.set_quality(index, cx);
-                    })
+                .map(|(index, quality)| MenuEntry {
+                    key: index,
+                    selector: format!("quality-{index}"),
+                    name: quality.name,
+                    on: quality.on,
+                    pick: MenuPick::Quality(index),
                 })
                 .collect(),
+        }
+    }
+
+    /// Up or down the open list, and no further than its ends.
+    fn menu_move(&mut self, down: bool, cx: &mut Context<Self>) {
+        let Some(menu) = self.menu else {
+            return;
         };
+        let last = self.menu_entries(menu).len().saturating_sub(1);
+        self.menu_row = if down {
+            (self.menu_row + 1).min(last)
+        } else {
+            self.menu_row.saturating_sub(1)
+        };
+        self.wake(cx);
+        cx.notify();
+    }
+
+    /// Does what a row is for, and closes the list.
+    fn menu_pick(&mut self, pick: MenuPick, cx: &mut Context<Self>) {
+        self.menu = None;
+        match pick {
+            MenuPick::Track(kind, to) => self.press(PlaybackCommand::SelectTrack(kind, to), cx),
+            MenuPick::Quality(index) => self.set_quality(index, cx),
+        }
+        cx.notify();
+    }
+
+    /// Picks the row the keys are on.
+    fn menu_pick_row(&mut self, cx: &mut Context<Self>) {
+        let rows = self.menu.map(|menu| self.menu_entries(menu));
+        if let Some(row) = rows.as_ref().and_then(|rows| rows.get(self.menu_row)) {
+            self.menu_pick(row.pick, cx);
+        }
+    }
+
+    /// The open list: a check by what is on, the row the keys are on lit.
+    fn open_menu(&self, menu: Menu, cx: &mut Context<Self>) -> Div {
+        let rows = self.menu_entries(menu).into_iter().enumerate();
+        let rows = rows.map(|(index, row)| {
+            let mark = Icon::Check.element().size_4().text_color(if row.on {
+                rgb(0x60a5fa)
+            } else {
+                // Keeps its place, so that the names line up.
+                rgb(0x111827)
+            });
+            let (selector, pick) = (row.selector, row.pick);
+            div()
+                .id(("menu-row", row.key))
+                .debug_selector(move || selector)
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_1()
+                .rounded_md()
+                .cursor_pointer()
+                .when(index == self.menu_row, |row| row.bg(rgba(0xffffff26)))
+                .hover(|style| style.bg(rgba(0xffffff26)))
+                .child(mark)
+                .child(row.name)
+                .on_click(cx.listener(move |this, _, _, cx| this.menu_pick(pick, cx)))
+        });
+        let rows: Vec<Stateful<Div>> = rows.collect();
         div()
             .absolute()
             .right_3()
@@ -945,6 +1010,11 @@ impl PlayerView {
     /// The top of the window: the way back if there is one, what plays, and what went wrong if
     /// anything did.
     fn heading(&self, cx: &mut Context<Self>) -> Div {
+        let says: &[(pad::Button, &str)] = if self.menu.is_some() {
+            &keys::PAD_LIST_LEGEND
+        } else {
+            &keys::PAD_LEGEND
+        };
         let back = self.options.can_go_back.then(|| {
             div()
                 .id("back")
@@ -991,7 +1061,7 @@ impl PlayerView {
                     .map(|problem| plate().text_color(rgb(0xfca5a5)).child(problem)),
             )
             // What a controller's buttons do, once one has been used.
-            .children(pad::legend(&keys::PAD_LEGEND, cx).map(|legend| {
+            .children(pad::legend(says, cx).map(|legend| {
                 plate()
                     .text_xs()
                     .debug_selector(|| "pad-legend".to_owned())
@@ -1140,8 +1210,20 @@ impl PlayerView {
             summary if summary.is_empty() => summary,
             summary => format!(" {summary}"),
         };
+        // An open list, by the row the keys are on.
+        let list = self.menu.map(|menu| {
+            let rows = self.menu_entries(menu);
+            let on = rows.get(self.menu_row).map(|row| row.name.clone());
+            format!(
+                "{} of {}: {}",
+                self.menu_row + 1,
+                rows.len(),
+                on.unwrap_or_default()
+            )
+        });
+        let list = list.map_or_else(String::new, |list| format!(" list={list:?}"));
         println!(
-            "check: status={status} item={place:?} audio={audio:?} subtitles={subtitles:?} next={next:?} pointed={pointed:?} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
+            "check: status={status} item={place:?} audio={audio:?} subtitles={subtitles:?}{list} next={next:?} pointed={pointed:?} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
             position.as_secs_f64(),
             self.title,
             self.problem
@@ -1192,7 +1274,23 @@ impl Render for PlayerView {
             .size_full()
             .relative()
             .track_focus(&self.focus)
-            .key_context(keys::CONTEXT)
+            .key_context(if self.menu.is_some() {
+                keys::LIST_CONTEXT
+            } else {
+                keys::CONTEXT
+            })
+            .on_action(cx.listener(|this, _: &keys::AudioList, _, cx| {
+                this.toggle_menu(Menu::Tracks(TrackKind::Audio), cx);
+            }))
+            .on_action(cx.listener(|this, _: &keys::SubtitlesList, _, cx| {
+                this.toggle_menu(Menu::Tracks(TrackKind::Subtitle), cx);
+            }))
+            .on_action(cx.listener(|this, _: &keys::QualityList, _, cx| {
+                this.toggle_menu(Menu::Quality, cx);
+            }))
+            .on_action(cx.listener(|this, _: &keys::ListUp, _, cx| this.menu_move(false, cx)))
+            .on_action(cx.listener(|this, _: &keys::ListDown, _, cx| this.menu_move(true, cx)))
+            .on_action(cx.listener(|this, _: &keys::ListPick, _, cx| this.menu_pick_row(cx)))
             .on_action(cx.listener(|this, _: &keys::TogglePause, _, cx| {
                 this.press(PlaybackCommand::TogglePause, cx);
             }))
@@ -1756,6 +1854,72 @@ mod tests {
             track(2, TrackKind::Audio, "Tone B", audio == 2),
             track(1, TrackKind::Subtitle, "Words", subtitles == Some(1)),
         ])
+    }
+
+    #[gpui::test]
+    fn a_list_is_gone_through_with_a_controller_and_with_the_keys(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+        let press = |button, cx: &mut VisualTestContext| {
+            let press = pad::Press {
+                button,
+                kind: pad::Kind::Xbox,
+            };
+            cx.update(|window, cx| pad::press(press, window, cx));
+        };
+        let list =
+            |cx: &mut VisualTestContext| view.read_with(cx, |this, _| (this.menu, this.menu_row));
+        use pad::Button as B;
+
+        // Nothing to choose from yet: no list opens.
+        press(B::West, cx);
+        assert_eq!(list(cx).0, None);
+        handle.emit(offers(1, Some(1)));
+        hear(&view, &handle, cx);
+        handle.clear_calls();
+
+        // The subtitles' list opens on what is on: the row after the one for none.
+        press(B::West, cx);
+        assert_eq!(list(cx), (Some(Menu::Tracks(TrackKind::Subtitle)), 1));
+        assert!(cx.debug_bounds("track-none").is_some());
+        // The ways to move go through the list and no further than its ends, and nothing
+        // plays differently for it.
+        press(B::Down, cx);
+        assert_eq!(list(cx).1, 1);
+        press(B::Up, cx);
+        press(B::Up, cx);
+        press(B::Right, cx);
+        assert_eq!(list(cx).1, 0);
+        assert_eq!(handle.calls(), []);
+        // Accept picks the row and closes the list.
+        press(B::Accept, cx);
+        assert_eq!(
+            handle.calls(),
+            [Call::SelectTrack(TrackKind::Subtitle, None)]
+        );
+        assert_eq!(list(cx).0, None);
+        handle.clear_calls();
+
+        // Another list's button changes lists, its own closes it, and so does back.
+        press(B::West, cx);
+        press(B::North, cx);
+        assert_eq!(list(cx), (Some(Menu::Tracks(TrackKind::Audio)), 0));
+        press(B::North, cx);
+        assert_eq!(list(cx).0, None);
+        press(B::North, cx);
+        press(B::Back, cx);
+        assert_eq!(list(cx).0, None);
+        assert_eq!(handle.calls(), []);
+
+        // By the keys: shift and the letter, down, enter.
+        cx.simulate_keystrokes("shift-a down enter");
+        assert_eq!(
+            handle.calls(),
+            [Call::SelectTrack(TrackKind::Audio, Some(TrackId(2)))]
+        );
+        assert_eq!(list(cx).0, None);
+        // This source has no qualities to choose from.
+        cx.simulate_keystrokes("shift-q");
+        assert_eq!(list(cx).0, None);
     }
 
     #[gpui::test]

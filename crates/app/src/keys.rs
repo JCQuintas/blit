@@ -17,7 +17,13 @@ actions!(
         NextQuality,
         NextItem,
         PreviousItem,
-        Back
+        Back,
+        AudioList,
+        SubtitlesList,
+        QualityList,
+        ListUp,
+        ListDown,
+        ListPick
     ]
 );
 
@@ -38,8 +44,17 @@ pub(crate) const PAD_LEGEND: [(crate::pad::Button, &str); 9] = {
     ]
 };
 
+/// And while one of the player's lists is open.
+pub(crate) const PAD_LIST_LEGEND: [(crate::pad::Button, &str); 2] = [
+    (crate::pad::Button::Accept, "pick"),
+    (crate::pad::Button::Back, "close"),
+];
+
 /// The key context of the player window's root.
 pub(crate) const CONTEXT: &str = "Player";
+/// And while a list (audio, subtitles, quality) is open over it: the ways to move go through
+/// the list then, not through what plays.
+pub(crate) const LIST_CONTEXT: &str = "PlayerList";
 
 pub(crate) fn bind(cx: &mut App) {
     let context = Some(CONTEXT);
@@ -63,14 +78,35 @@ pub(crate) fn bind(cx: &mut App) {
         KeyBinding::new("padaccept", TogglePause, context),
         KeyBinding::new("padstart", TogglePause, context),
         KeyBinding::new("padback", Back, context),
-        KeyBinding::new("padwest", NextSubtitles, context),
-        KeyBinding::new("padnorth", NextAudio, context),
-        KeyBinding::new("padselect", NextQuality, context),
+        // The lists themselves, to see what there is before picking: by the keys with shift,
+        // and by a controller, which has buttons enough to do without the blind next.
+        KeyBinding::new("shift-a", AudioList, context),
+        KeyBinding::new("shift-s", SubtitlesList, context),
+        KeyBinding::new("shift-q", QualityList, context),
+        KeyBinding::new("padwest", SubtitlesList, context),
+        KeyBinding::new("padnorth", AudioList, context),
+        KeyBinding::new("padselect", QualityList, context),
         KeyBinding::new("padlb", PreviousItem, context),
         KeyBinding::new("padrb", NextItem, context),
         KeyBinding::new("padlt", StepBack, context),
         KeyBinding::new("padrt", StepForward, context),
         KeyBinding::new("padls", ToggleMute, context),
         KeyBinding::new("padrs", ToggleFullscreen, context),
+    ]);
+    let list = Some(LIST_CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("up", ListUp, list),
+        KeyBinding::new("down", ListDown, list),
+        KeyBinding::new("enter", ListPick, list),
+        KeyBinding::new("padaccept", ListPick, list),
+        KeyBinding::new("escape", Back, list),
+        KeyBinding::new("padback", Back, list),
+        // The key or button of a list closes it when it is the one open, else opens its own.
+        KeyBinding::new("shift-a", AudioList, list),
+        KeyBinding::new("shift-s", SubtitlesList, list),
+        KeyBinding::new("shift-q", QualityList, list),
+        KeyBinding::new("padwest", SubtitlesList, list),
+        KeyBinding::new("padnorth", AudioList, list),
+        KeyBinding::new("padselect", QualityList, list),
     ]);
 }

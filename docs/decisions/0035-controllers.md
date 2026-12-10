@@ -72,6 +72,16 @@ the keyboard and the pointer, for every screen of both programs.
 
 - **`pageup` and `pagedown`** came with it for the keyboard: three rows of cards, or eleven
   rows of a list.
+- **The player's lists are gone through, not cycled blind** (added after the tables below
+  were written, and it replaces what they say of these three buttons in the player):
+  `west` opens the subtitles' list, `north` the audio tracks', `select` the qualities', each
+  on the row of what is on; up and down move, `accept` picks, `back` or the same button
+  closes, another list's button changes lists. The keys have the same with shift
+  (`shift-s`, `shift-a`, `shift-q`, then up, down, enter, escape); `s`, `a` and `q` still go
+  to the next one. While a list is open the line about the buttons reads "pick" and "close".
+  Tried in scripted runs on the long clip: the list opened on "2 of 3: English", down and
+  accept gave the Portuguese ones, `select` then two down stood on "3 of 6: 8 Mbps", down
+  and accept changed the quality to 20 Mbps, `north` opened nothing with one audio track.
 - **What a controller is taken for can be seen without a window**:
   `cargo run -p app --example pads` prints each press by its name here and by what is printed
   on that controller, and with `BLIT_LOG=info` both programs say which controllers are there,
@@ -202,8 +212,9 @@ the keyboard and the pointer, for every screen of both programs.
   more, no letters with accents; a held way crosses it at the pace of everything else.
 - A search that a controller opened in a run where the keyboard is used afterwards still
   comes with the board, until `back` puts it away.
-- The player's menus open by pointer only; a controller goes through tracks and qualities
-  one by one, as the keys do. The seek bar is stepped along, not dragged.
+- The seek bar is stepped along, not dragged.
+- The picture of the player's open list in a real window was not obtained: the one run made
+  for it saved none and ended paused, which was not looked into.
 - The triggers are buttons: how far one is pulled makes no difference.
 - Every controller drives the one window; there is no telling them apart.
 - Not on the web, where the same crate reads the browser's controllers, and not on Windows.
