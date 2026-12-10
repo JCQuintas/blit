@@ -91,6 +91,39 @@ pub struct MediaItem {
     pub backdrop_image: Option<ItemImage>,
 }
 
+/// What someone did for an item, as far as a page about it tells them apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PersonKind {
+    Actor,
+    Director,
+    Writer,
+    Other,
+}
+
+/// Someone who had a part in an item.
+// ponytail: a name and a part. Their picture and a page of what else they are in want the
+// person's id and picture tag from the server, which are there to be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Person {
+    pub name: String,
+    pub kind: PersonKind,
+    /// The part played, for an actor.
+    pub role: Option<String>,
+}
+
+/// One item with what a listing leaves out.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Details {
+    pub item: MediaItem,
+    pub tagline: Option<String>,
+    pub genres: Vec<String>,
+    /// Out of ten.
+    pub community_rating: Option<f32>,
+    /// For what ages, as the item's country words it: "PG", "12".
+    pub official_rating: Option<String>,
+    pub people: Vec<Person>,
+}
+
 /// One page of a larger result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page<T> {

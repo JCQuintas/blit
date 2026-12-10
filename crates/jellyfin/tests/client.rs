@@ -5,8 +5,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use domain::{
-    ImageKind, ItemId, ItemImage, ItemKind, Library, LibraryKind, MediaKind, PlayerCapabilities,
-    UserData, VideoCapabilities, VideoFormat,
+    ImageKind, ItemId, ItemImage, ItemKind, Library, LibraryKind, MediaKind, PersonKind,
+    PlayerCapabilities, UserData, VideoCapabilities, VideoFormat,
 };
 use jellyfin::{
     ClientIdentity, Error, ItemQuery, Jellyfin, NowPlaying, PlayMethod, ServerClock, ServerTime,
@@ -342,6 +342,62 @@ async fn a_home_screen_has_what_was_left_in_the_middle_and_what_comes_next() {
         (Some(1), Some(2))
     );
     assert!(!episode.user_data.played);
+}
+
+#[tokio::test]
+async fn one_item_in_full_has_its_genres_people_and_ratings() {
+    let server = MockServer::start().await;
+    let movie = "0123abcd0123abcd0123abcd0123abcd";
+    Mock::given(method("GET"))
+        .and(path(format!("/Items/{}", hyphenated(movie))))
+        .and(query_param("userId", hyphenated(&user_id())))
+        .respond_with(recorded("item_movie"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/Items/{}/Similar", hyphenated(movie))))
+        .and(query_param("userId", hyphenated(&user_id())))
+        .and(query_param("limit", "6"))
+        .respond_with(recorded("similar_movie"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = signed_in(&server).await;
+    let movie = ItemId::from(movie);
+
+    let details = client.details(&movie).await.unwrap();
+    assert_eq!(details.item.name, "Spike 4K HDR10 (2026)");
+    assert_eq!(
+        details.item.overview.as_deref(),
+        Some("A slow look at the Mandelbrot set, dimmed to six hundred nits.")
+    );
+    assert_eq!(
+        details.tagline.as_deref(),
+        Some("Thirty seconds of very bright colours.")
+    );
+    assert_eq!(details.genres, ["Test pattern", "High dynamic range"]);
+    assert_eq!(details.community_rating, Some(8.1));
+    assert_eq!(details.official_rating.as_deref(), Some("PG"));
+    let people: Vec<_> = details
+        .people
+        .iter()
+        .map(|person| (person.name.as_str(), person.kind, person.role.as_deref()))
+        .collect();
+    assert_eq!(
+        people,
+        [
+            ("Ada Example", PersonKind::Actor, Some("The Set")),
+            ("Benoit Example", PersonKind::Actor, Some("The Edge")),
+            // The server sends a director an empty part.
+            ("Grace Example", PersonKind::Director, None),
+        ]
+    );
+
+    let similar = client.similar(&movie, 6).await.unwrap();
+    assert!(!similar.is_empty());
+    assert!(similar.iter().all(|item| item.kind == ItemKind::Movie));
+    assert!(similar.iter().all(|item| item.id != details.item.id));
 }
 
 #[tokio::test]

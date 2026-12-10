@@ -7,7 +7,10 @@ pub use capabilities::{
     AudioCapabilities, AudioCodec, AudioFormat, Container, PlayerCapabilities, SubtitleDelivery,
     SubtitleFormat, VideoCapabilities, VideoCodec, VideoFormat,
 };
-pub use media::{ImageKind, ItemImage, ItemKind, Library, LibraryKind, MediaItem, Page, UserData};
+pub use media::{
+    Details, ImageKind, ItemImage, ItemKind, Library, LibraryKind, MediaItem, Page, Person,
+    PersonKind, UserData,
+};
 use std::sync::atomic::{AtomicU64, Ordering};
 use uuid::Uuid;
 

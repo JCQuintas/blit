@@ -1,0 +1,88 @@
+{
+ "Items": [
+  {
+   "Name": "Spike 1080p H264 (2026)",
+   "ServerId": "bd9c0d97a0454183a10837b4de223618",
+   "Id": "032b236d66b12a4e62af13fd263d9418",
+   "Container": "mov,mp4,m4a,3gp,3g2,mj2",
+   "PremiereDate": "2026-05-02T00:00:00.0000000Z",
+   "OfficialRating": "PG",
+   "ChannelId": null,
+   "CommunityRating": 6.4,
+   "RunTimeTicks": 600000000,
+   "ProductionYear": 2026,
+   "ProviderIds": {},
+   "IsFolder": false,
+   "Type": "Movie",
+   "UserData": {
+    "PlaybackPositionTicks": 0,
+    "PlayCount": 0,
+    "IsFavorite": false,
+    "Played": false,
+    "Key": "032b236d-66b1-2a4e-62af-13fd263d9418",
+    "ItemId": "032b236d66b12a4e62af13fd263d9418"
+   },
+   "VideoType": "VideoFile",
+   "ImageTags": {
+    "Primary": "eeea2f144160aa281d8b8f484edbbaca"
+   },
+   "BackdropImageTags": [
+    "13cd1647693a8d495980e189d28e2fe3"
+   ],
+   "ImageBlurHashes": {
+    "Backdrop": {
+     "13cd1647693a8d495980e189d28e2fe3": "W~LN_N;?oYz6ms^IxvoHa_nUWCs-X8axW;jZW;ayxus8bYi~aioJ"
+    },
+    "Primary": {
+     "eeea2f144160aa281d8b8f484edbbaca": "d~KBt0,$tJ@Bt8W,W.nmWqWoWpa}oyjrW.ahn,W.W.jc"
+    }
+   },
+   "LocationType": "FileSystem",
+   "MediaType": "Video"
+  },
+  {
+   "Name": "Spike Long 480p (2026)",
+   "ServerId": "bd9c0d97a0454183a10837b4de223618",
+   "Id": "49d212159c0daa68cf452534eaf42e4a",
+   "Container": "mov,mp4,m4a,3gp,3g2,mj2",
+   "PremiereDate": "2026-02-08T00:00:00.0000000Z",
+   "OfficialRating": "PG",
+   "ChannelId": null,
+   "CommunityRating": 7.2,
+   "RunTimeTicks": 3600000000,
+   "ProductionYear": 2026,
+   "ProviderIds": {},
+   "IsFolder": false,
+   "Type": "Movie",
+   "UserData": {
+    "PlayedPercentage": 25,
+    "PlaybackPositionTicks": 900000000,
+    "PlayCount": 1,
+    "IsFavorite": false,
+    "LastPlayedDate": "2026-12-10T10:31:23.2933713Z",
+    "Played": false,
+    "Key": "49d21215-9c0d-aa68-cf45-2534eaf42e4a",
+    "ItemId": "49d212159c0daa68cf452534eaf42e4a"
+   },
+   "VideoType": "VideoFile",
+   "ImageTags": {
+    "Primary": "90670965e667d81c9445be0906636c2d"
+   },
+   "BackdropImageTags": [
+    "dcb7419f4bbbfba64a6dd6d4018bf274"
+   ],
+   "ImageBlurHashes": {
+    "Backdrop": {
+     "dcb7419f4bbbfba64a6dd6d4018bf274": "WWF$@L*DMMq+OkUEyVtewP+SO95QITxHVsMejFWC?HS0t4yAobxt"
+    },
+    "Primary": {
+     "90670965e667d81c9445be0906636c2d": "ddG9W[??MzU}titexI+*M_xHjEMy%NNGW;tjbvkBWrn,"
+    }
+   },
+   "LocationType": "FileSystem",
+   "MediaType": "Video"
+  }
+ ],
+ "TotalRecordCount": 2,
+ "StartIndex": 0
+}

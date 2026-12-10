@@ -23,3 +23,5 @@ MarkFavoriteItem
 UnmarkFavoriteItem
 ReportSessionEnded
 GetLatestMedia
+GetItem
+GetSimilarItems

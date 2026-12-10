@@ -115,6 +115,20 @@ async fn sign_in_and_browse() {
     assert_eq!(found.items.len(), 1);
     assert_eq!(found.items[0].name, "Spike 4K HDR10 (2026)");
 
+    // In full it has what the file next to it says (spikes/fixtures/make-media.sh), and the
+    // server finds other movies to be like it.
+    let details = client.details(&found.items[0].id).await.unwrap();
+    assert_eq!(details.item, found.items[0]);
+    assert_eq!(details.genres, ["Test pattern", "High dynamic range"]);
+    assert_eq!(details.community_rating, Some(8.1));
+    assert_eq!(details.people.len(), 3);
+    let similar = client.similar(&found.items[0].id, 6).await.unwrap();
+    assert!(!similar.is_empty());
+    assert!(similar.iter().all(|item| item.id != found.items[0].id));
+    // By rating and by date the fixtures have a first of their own each.
+    assert_eq!(by["CommunityRating"][0], "Spike 4K HDR10 (2026)");
+    assert_eq!(by["PremiereDate"][0], "Spike 1080p H264 (2026)");
+
     // The time endpoint answers, and its times are in order.
     let mut clock = ServerClock::new();
     for _ in 0..3 {

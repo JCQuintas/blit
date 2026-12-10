@@ -43,6 +43,7 @@ at the top, and down through whatever opens to what plays.
   file says `added`; among a series' seasons `o` does nothing; three more presses come round
   to by name. A live test asks in all four orders and compares newest-first with what "latest"
   lists. Release date and rating were only seen to be accepted: the fixtures have neither.
+  (They have both since ADR 0031, and a live test checks which movie each puts first.)
 
 Against the local Jellyfin 12.4.0 server:
 
@@ -68,7 +69,8 @@ Against the local Jellyfin 12.4.0 server:
 
 - (The first two came with ADR 0026.) No home screen in the plan's sense: no "continue
   watching", "next up" or "latest".
-- No detail page: a movie or an episode plays at once, with no overview, cast or choices first.
+- (A page about one item came with ADR 0031; it is asked for, and picking still plays.) No
+  detail page: a movie or an episode plays at once, with no overview, cast or choices first.
 - (Search came with ADR 0029, the order on 2026-12-10.) No filter (genre, year, watched) and
   no jump to a letter. A series is not offered "play next unwatched".
 - The shape of a level's cards is guessed from its first item, which is wrong for a mixed

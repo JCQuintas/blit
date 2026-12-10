@@ -1,0 +1,263 @@
+{
+ "Name": "Spike 4K HDR10 (2026)",
+ "ServerId": "bd9c0d97a0454183a10837b4de223618",
+ "Id": "e595bc6eecc1fe60d1cd59b0fd7b6707",
+ "Etag": "57d5abf09f3072df90410935ec0559ac",
+ "DateCreated": "2026-11-28T23:47:24.5638081Z",
+ "CanDelete": true,
+ "CanDownload": true,
+ "Container": "mkv",
+ "SortName": "spike 0000000004k hdr0000000010 (0000002026)",
+ "PremiereDate": "2026-03-14T00:00:00.0000000Z",
+ "ExternalUrls": [],
+ "MediaSources": [
+  {
+   "Protocol": "File",
+   "Id": "e595bc6eecc1fe60d1cd59b0fd7b6707",
+   "Path": "/media/Movies/Spike 4K HDR10 (2026)/Spike 4K HDR10 (2026).mkv",
+   "Type": "Default",
+   "Container": "mkv",
+   "Size": 103093872,
+   "Name": "Spike 4K HDR10 (2026)",
+   "IsRemote": false,
+   "ETag": "e6c01a90d6bb90f27ea3cc96c78a6214",
+   "RunTimeTicks": 300230000,
+   "ReadAtNativeFramerate": false,
+   "IgnoreDts": false,
+   "IgnoreIndex": false,
+   "GenPtsInput": false,
+   "SupportsTranscoding": true,
+   "SupportsDirectStream": true,
+   "SupportsDirectPlay": true,
+   "IsInfiniteStream": false,
+   "UseMostCompatibleTranscodingProfile": false,
+   "RequiresOpening": false,
+   "RequiresClosing": false,
+   "RequiresLooping": false,
+   "SupportsProbing": true,
+   "VideoType": "VideoFile",
+   "MediaStreams": [
+    {
+     "Codec": "hevc",
+     "ColorSpace": "bt2020nc",
+     "TimeBase": "1/1000",
+     "VideoRange": "SDR",
+     "VideoRangeType": "SDR",
+     "AudioSpatialFormat": "None",
+     "DisplayTitle": "4K HEVC SDR",
+     "IsInterlaced": false,
+     "BitRate": 27278638,
+     "BitDepth": 10,
+     "RefFrames": 1,
+     "IsDefault": false,
+     "IsForced": false,
+     "IsHearingImpaired": false,
+     "IsOriginal": false,
+     "Height": 2160,
+     "Width": 3840,
+     "AverageFrameRate": 24,
+     "RealFrameRate": 24,
+     "ReferenceFrameRate": 24,
+     "Profile": "Main 10",
+     "Type": "Video",
+     "AspectRatio": "16:9",
+     "Index": 0,
+     "IsExternal": false,
+     "IsTextSubtitleStream": false,
+     "SupportsExternalStream": false,
+     "PixelFormat": "yuv420p10le",
+     "Level": 150,
+     "IsAnamorphic": false
+    },
+    {
+     "Codec": "aac",
+     "TimeBase": "1/1000",
+     "VideoRange": "Unknown",
+     "VideoRangeType": "Unknown",
+     "AudioSpatialFormat": "None",
+     "LocalizedDefault": "Default",
+     "LocalizedExternal": "External",
+     "LocalizedOriginal": "Original",
+     "DisplayTitle": "AAC - Mono",
+     "IsInterlaced": false,
+     "ChannelLayout": "mono",
+     "BitRate": 192000,
+     "Channels": 1,
+     "SampleRate": 44100,
+     "IsDefault": false,
+     "IsForced": false,
+     "IsHearingImpaired": false,
+     "IsOriginal": false,
+     "Profile": "LC",
+     "Type": "Audio",
+     "Index": 1,
+     "IsExternal": false,
+     "IsTextSubtitleStream": false,
+     "SupportsExternalStream": false
+    }
+   ],
+   "MediaAttachments": [],
+   "Formats": [],
+   "Bitrate": 27470638,
+   "RequiredHttpHeaders": {},
+   "TranscodingSubProtocol": "http",
+   "DefaultAudioStreamIndex": 1,
+   "HasSegments": false
+  }
+ ],
+ "ProductionLocations": [],
+ "Path": "/media/Movies/Spike 4K HDR10 (2026)/Spike 4K HDR10 (2026).mkv",
+ "EnableMediaSourceDisplay": true,
+ "OfficialRating": "PG",
+ "ChannelId": null,
+ "Overview": "A slow look at the Mandelbrot set, dimmed to six hundred nits.",
+ "Taglines": [
+  "Thirty seconds of very bright colours."
+ ],
+ "Genres": [
+  "Test pattern",
+  "High dynamic range"
+ ],
+ "CommunityRating": 8.1,
+ "RunTimeTicks": 300230000,
+ "PlayAccess": "Full",
+ "ProductionYear": 2026,
+ "RemoteTrailers": [],
+ "ProviderIds": {},
+ "IsHD": true,
+ "IsFolder": false,
+ "ParentId": "e675012a1892a87530d2c0b0d14a9026",
+ "Type": "Movie",
+ "People": [
+  {
+   "Name": "Ada Example",
+   "Id": "dc8cac0177bfd268bccc66f7bb200520",
+   "Role": "The Set",
+   "Type": "Actor"
+  },
+  {
+   "Name": "Benoit Example",
+   "Id": "ac32abed8b0fdca7853f07e068e24486",
+   "Role": "The Edge",
+   "Type": "Actor"
+  },
+  {
+   "Name": "Grace Example",
+   "Id": "c56f093457c818ccf76e63f52bc36e7b",
+   "Role": "",
+   "Type": "Director"
+  }
+ ],
+ "Studios": [
+  {
+   "Name": "Blitfin Fixtures",
+   "Id": "0a3ea0eda65cbd0aba3d43faf75305cc"
+  }
+ ],
+ "GenreItems": [
+  {
+   "Name": "Test pattern",
+   "Id": "0661156a4f92aa3f29def55f9c85bac9"
+  },
+  {
+   "Name": "High dynamic range",
+   "Id": "e2b9dafa64cbb4b31ee0d03fa27b9fbf"
+  }
+ ],
+ "LocalTrailerCount": 0,
+ "UserData": {
+  "PlaybackPositionTicks": 0,
+  "PlayCount": 0,
+  "IsFavorite": false,
+  "Played": false,
+  "Key": "e595bc6e-ecc1-fe60-d1cd-59b0fd7b6707",
+  "ItemId": "e595bc6eecc1fe60d1cd59b0fd7b6707"
+ },
+ "SpecialFeatureCount": 0,
+ "DisplayPreferencesId": "dbf7709c41faaa746463d67978eb863d",
+ "Tags": [],
+ "PrimaryImageAspectRatio": 0.6666666666666666,
+ "MediaStreams": [
+  {
+   "Codec": "hevc",
+   "ColorSpace": "bt2020nc",
+   "TimeBase": "1/1000",
+   "VideoRange": "SDR",
+   "VideoRangeType": "SDR",
+   "AudioSpatialFormat": "None",
+   "DisplayTitle": "4K HEVC SDR",
+   "IsInterlaced": false,
+   "BitRate": 27278638,
+   "BitDepth": 10,
+   "RefFrames": 1,
+   "IsDefault": false,
+   "IsForced": false,
+   "IsHearingImpaired": false,
+   "IsOriginal": false,
+   "Height": 2160,
+   "Width": 3840,
+   "AverageFrameRate": 24,
+   "RealFrameRate": 24,
+   "ReferenceFrameRate": 24,
+   "Profile": "Main 10",
+   "Type": "Video",
+   "AspectRatio": "16:9",
+   "Index": 0,
+   "IsExternal": false,
+   "IsTextSubtitleStream": false,
+   "SupportsExternalStream": false,
+   "PixelFormat": "yuv420p10le",
+   "Level": 150,
+   "IsAnamorphic": false
+  },
+  {
+   "Codec": "aac",
+   "TimeBase": "1/1000",
+   "VideoRange": "Unknown",
+   "VideoRangeType": "Unknown",
+   "AudioSpatialFormat": "None",
+   "LocalizedDefault": "Default",
+   "LocalizedExternal": "External",
+   "LocalizedOriginal": "Original",
+   "DisplayTitle": "AAC - Mono",
+   "IsInterlaced": false,
+   "ChannelLayout": "mono",
+   "BitRate": 192000,
+   "Channels": 1,
+   "SampleRate": 44100,
+   "IsDefault": false,
+   "IsForced": false,
+   "IsHearingImpaired": false,
+   "IsOriginal": false,
+   "Profile": "LC",
+   "Type": "Audio",
+   "Index": 1,
+   "IsExternal": false,
+   "IsTextSubtitleStream": false,
+   "SupportsExternalStream": false
+  }
+ ],
+ "VideoType": "VideoFile",
+ "ImageTags": {
+  "Primary": "001f97739b1b9877f0852760bca107ea"
+ },
+ "BackdropImageTags": [
+  "f9ee715d78ecdbb0ff5c3459a6a2d201"
+ ],
+ "ImageBlurHashes": {
+  "Backdrop": {
+   "f9ee715d78ecdbb0ff5c3459a6a2d201": "WbM5h{t7#TTC2h,_=hbYSvnmaxkU;DbE79R.sGs.=~afNFkUW;j0"
+  },
+  "Primary": {
+   "001f97739b1b9877f0852760bca107ea": "d,LMDI;q$9t7#@k9ayf8[iobSJsl%LV]X4kBwJOQS0Ne"
+  }
+ },
+ "Chapters": [],
+ "Trickplay": {},
+ "LocationType": "FileSystem",
+ "MediaType": "Video",
+ "LockedFields": [],
+ "LockData": false,
+ "Width": 3840,
+ "Height": 2160
+}

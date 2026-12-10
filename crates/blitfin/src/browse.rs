@@ -7,11 +7,15 @@ use crate::{
     server::{Connection, Mark},
 };
 use app::Icon;
-use domain::{ImageKind, ItemId, ItemImage, ItemKind, MediaItem, MediaKind, UserData};
+use domain::{
+    Details, ImageKind, ItemId, ItemImage, ItemKind, MediaItem, MediaKind, Person, PersonKind,
+    UserData,
+};
 use gpui::{
     AnyElement, App, Context, Div, EventEmitter, FocusHandle, Image, ImageFormat, KeyBinding,
-    KeyDownEvent, ObjectFit, ScrollHandle, ScrollStrategy, Stateful, Task, UniformListScrollHandle,
-    Window, actions, div, img, prelude::*, px, relative, rgb, rgba, uniform_list,
+    KeyDownEvent, MouseButton, ObjectFit, ScrollHandle, ScrollStrategy, Stateful, Task,
+    UniformListScrollHandle, Window, actions, div, img, prelude::*, px, relative, rgb, rgba,
+    uniform_list,
 };
 use images::{ImageRequest, Images, blurhash};
 use jellyfin::{ItemQuery, SortBy};
@@ -40,7 +44,8 @@ actions!(
         SignOut,
         Search,
         OpenFromStart,
-        ChangeOrder
+        ChangeOrder,
+        About
     ]
 );
 
@@ -68,6 +73,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-o", SignOut, context),
         KeyBinding::new("/", Search, context),
         KeyBinding::new("o", ChangeOrder, context),
+        KeyBinding::new("i", About, context),
+        KeyBinding::new("alt-enter", About, context),
     ]);
     let searching = Some(SEARCHING);
     cx.bind_keys([
@@ -77,6 +84,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("down", MoveDown, searching),
         KeyBinding::new("enter", Open, searching),
         KeyBinding::new("shift-enter", OpenFromStart, searching),
+        KeyBinding::new("alt-enter", About, searching),
         KeyBinding::new("escape", Back, searching),
     ]);
 }
@@ -276,6 +284,13 @@ struct Level {
     /// What is here is a library's or a folder's, shown in the order the user chose. Seasons
     /// and episodes are not: they come in their own order.
     sortable: bool,
+    /// This is a page about one item: the item is the first card, and what the server finds
+    /// to be like it are the others.
+    about: Option<ItemId>,
+    /// What the page says, once the server has answered.
+    details: Option<Details>,
+    /// Where a page is scrolled to.
+    page_scroll: ScrollHandle,
     /// Which card is selected, counting all the level's cards as they are laid out.
     selected: usize,
     /// The user has moved the selection or picked something here. Until then the selection is
@@ -296,11 +311,85 @@ impl Level {
             total: None,
             problem: None,
             sortable: false,
+            about: None,
+            details: None,
+            page_scroll: ScrollHandle::new(),
             selected: 0,
             moved: false,
             scroll: UniformListScrollHandle::default(),
             loading: Task::ready(()),
         }
+    }
+}
+
+/// How long something runs, as one reads it on a page: "45 s", "6 min", "1 h 52 min".
+fn length(runtime: Duration) -> String {
+    let seconds = runtime.as_secs();
+    let minutes = (seconds + 30) / 60;
+    match (seconds, minutes) {
+        (..60, _) => format!("{seconds} s"),
+        (_, ..60) => format!("{minutes} min"),
+        _ => format!("{} h {} min", minutes / 60, minutes % 60),
+    }
+}
+
+/// The line under a page's title: the year, how long, for whom, how good, what kind.
+fn facts(details: &Details) -> String {
+    let item = &details.item;
+    let facts = [
+        item.production_year.map(|year| year.to_string()),
+        item.runtime.map(length),
+        details.official_rating.clone(),
+        details
+            .community_rating
+            .map(|rating| format!("★ {rating:.1}")),
+        (!details.genres.is_empty()).then(|| details.genres.join(", ")),
+    ];
+    facts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
+}
+
+/// Who is in it and who made it, a line per kind of part.
+// ponytail: the first eight of each kind, as names. Pictures and a page per person when
+// somebody wants to go from one film to another by who is in them.
+fn credits(people: &[Person]) -> Vec<String> {
+    [
+        ("With", PersonKind::Actor),
+        ("Directed by", PersonKind::Director),
+        ("Written by", PersonKind::Writer),
+    ]
+    .into_iter()
+    .filter_map(|(lead, kind)| {
+        let names: Vec<String> = people
+            .iter()
+            .filter(|person| person.kind == kind)
+            .take(8)
+            .map(|person| match &person.role {
+                Some(role) => format!("{} ({role})", person.name),
+                None => person.name.clone(),
+            })
+            .collect();
+        (!names.is_empty()).then(|| format!("{lead} {}", names.join(", ")))
+    })
+    .collect()
+}
+
+/// What enter does on a page's own card, and where the user stands with it.
+fn page_hint(item: &MediaItem) -> String {
+    let left = item.user_data.resume_position.as_secs();
+    if item.is_folder {
+        "enter opens it".to_owned()
+    } else if item.playable != Some(MediaKind::Video) {
+        "this does not play here".to_owned()
+    } else if left > 0 {
+        format!(
+            "left off at {}:{:02} · enter goes on from there · shift-enter starts it over",
+            left / 60,
+            left % 60
+        )
+    } else if item.user_data.played {
+        "watched · enter plays it again".to_owned()
+    } else {
+        "enter plays it".to_owned()
     }
 }
 
@@ -520,6 +609,15 @@ impl Browse {
     /// order they are laid out. Below home there is one, without a name.
     fn sections(&self) -> Vec<(String, usize)> {
         let items = self.level().items.len();
+        if self.level().about.is_some() {
+            return [
+                (String::new(), items.min(1)),
+                ("More like this".to_owned(), items.saturating_sub(1)),
+            ]
+            .into_iter()
+            .filter(|(_, count)| *count > 0)
+            .collect();
+        }
         if !self.at_home() {
             return vec![(String::new(), items)];
         }
@@ -595,6 +693,32 @@ impl Browse {
         } else {
             (SortBy::Name, false)
         };
+        if let Some(item) = self.level().about.clone() {
+            let asking = connection.about(item);
+            self.level_mut().loading = cx.spawn(async move |this, cx| {
+                let answer = asking.await;
+                this.update(cx, |this, cx| {
+                    // The level this was asked for; it is dropped with its task otherwise.
+                    let Some(level) = this.levels.get_mut(depth) else {
+                        return;
+                    };
+                    match answer {
+                        Ok((details, alike)) => {
+                            level.items =
+                                std::iter::once(details.item.clone()).chain(alike).collect();
+                            level.total = Some(level.items.len());
+                            level.problem = None;
+                            level.details = Some(details);
+                        }
+                        Err(problem) => level.problem = Some(problem),
+                    }
+                    this.keep_selection_in_range();
+                    cx.notify();
+                })
+                .ok();
+            });
+            return;
+        }
         if search.as_ref().is_some_and(|term| term.trim().is_empty()) {
             // Nothing to search for yet.
             let level = self.level_mut();
@@ -727,8 +851,16 @@ impl Browse {
         } else {
             String::new()
         };
+        let page = level.details.as_ref().map_or_else(String::new, |details| {
+            format!(
+                " page={:?} credits={:?} hint={:?}",
+                facts(details),
+                credits(&details.people),
+                level.items.first().map(page_hint).unwrap_or_default()
+            )
+        });
         println!(
-            "check: screen=browse at={:?}{search}{order} items={} sections={sections:?} pictures={pictures} selected={selected:?} problem={problem:?}",
+            "check: screen=browse at={:?}{search}{order}{page} items={} sections={sections:?} pictures={pictures} selected={selected:?} problem={problem:?}",
             self.path(),
             level.items.len()
         );
@@ -752,6 +884,11 @@ impl Browse {
             if let Some(section) = section {
                 self.home_scroll.scroll_to_item(2 * section + 1);
             }
+        } else if self.level().about.is_some() {
+            // A page is its own card with the words, then a name and the cards like it.
+            self.level()
+                .page_scroll
+                .scroll_to_item(if selected == 0 { 0 } else { 2 });
         } else {
             self.level()
                 .scroll
@@ -804,11 +941,32 @@ impl Browse {
         }
     }
 
+    /// Shows a page about the card at `index`: what a card has no room for. A library has
+    /// none, and neither has a page's own card beyond the page it is on.
+    fn about(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(item) = self.card_item(index).cloned() else {
+            return;
+        };
+        if item.kind == ItemKind::Folder || self.level().about.as_ref() == Some(&item.id) {
+            return;
+        }
+        let level = self.level_mut();
+        (level.selected, level.moved) = (index, true);
+        let mut page = Level::new(item.name.clone(), None);
+        page.about = Some(item.id.clone());
+        // The card is there at once; the words come when the server has answered.
+        page.items = vec![item];
+        self.levels.push(page);
+        self.reload(cx);
+        cx.notify();
+    }
+
     /// What picking `item`, the card at `index`, plays. An episode picked in its season
     /// brings the season along, so that the next one follows; anything else plays alone.
     fn run_from(&self, index: usize, item: MediaItem) -> Play {
         let items = &self.level().items;
-        let among_its_season = !self.at_home() && self.level().search.is_none();
+        let level = self.level();
+        let among_its_season = !self.at_home() && level.search.is_none() && level.about.is_none();
         if !among_its_season || item.kind != ItemKind::Episode {
             return Play {
                 items: vec![item],
@@ -1032,7 +1190,13 @@ impl Browse {
         let (progress, played) = (progress(item), item.user_data.played);
         let favourite = item.user_data.favorite;
         // Away from its season, an episode says which series it is of.
-        let name = label(item, self.at_home() || self.level().search.is_some());
+        let level = self.level();
+        let away = self.at_home() || level.search.is_some() || level.about.is_some();
+        let name = if level.about.as_ref() == Some(&item.id) {
+            String::new()
+        } else {
+            label(item, away)
+        };
         let card = div()
             .id(("card", index))
             .debug_selector(|| format!("card-{index}"))
@@ -1042,6 +1206,11 @@ impl Browse {
             .gap(px(6.))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, _, cx| this.open(index, false, cx)))
+            // The other button asks what it is.
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _, _, cx| this.about(index, cx)),
+            )
             .child(
                 div()
                     .relative()
@@ -1186,6 +1355,84 @@ impl Browse {
         page
     }
 
+    /// A page about one item: the item as a card with what is known about it next to it, and
+    /// under that what the server finds to be like it.
+    fn page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let shape = Shape::of(&self.level().items);
+        let own = self.card(0, shape, window, cx);
+        let alike: Vec<_> = (1..self.card_count())
+            .filter_map(|index| self.card(index, shape, window, cx))
+            .collect();
+        let level = self.level();
+        let quiet = rgb(0x9ca3af);
+        let mut words = div().flex_1().min_w_0().flex().flex_col().gap_3();
+        if let Some(item) = level.items.first() {
+            words = words.child(div().text_2xl().child(label(item, true)));
+        }
+        if let Some(details) = &level.details {
+            words = words
+                .child(div().text_sm().text_color(quiet).child(facts(details)))
+                .children(
+                    details
+                        .tagline
+                        .clone()
+                        .map(|line| div().italic().child(line)),
+                )
+                .children(details.item.overview.clone().map(|plot| div().child(plot)))
+                .children(
+                    credits(&details.people)
+                        .into_iter()
+                        .map(|line| div().text_sm().text_color(quiet).child(line)),
+                );
+        }
+        if let Some(item) = level.items.first() {
+            words = words.child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(0x60a5fa))
+                    .child(page_hint(item)),
+            );
+        }
+        let mut page = div()
+            .id("page")
+            .flex_1()
+            .overflow_y_scroll()
+            .track_scroll(&level.page_scroll)
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .px(px(EDGE))
+                    .pb(px(GAP))
+                    .flex()
+                    .gap(px(GAP))
+                    .children(own)
+                    .child(words),
+            );
+        if !alike.is_empty() {
+            page = page
+                .child(
+                    div()
+                        .px(px(EDGE))
+                        .pb_2()
+                        .text_sm()
+                        .text_color(quiet)
+                        .child("More like this"),
+                )
+                .child(
+                    div()
+                        .px(px(EDGE))
+                        .pb(px(GAP))
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(GAP))
+                        .children(alike),
+                );
+        }
+        self.forget_old_pictures(window, cx);
+        page
+    }
+
     /// What is said about where the user is: a problem (`true`), or how much there is.
     fn status(&self) -> (String, bool) {
         let level = self.level();
@@ -1198,8 +1445,8 @@ impl Browse {
             }
             None => "asking the server".to_owned(),
             Some(0) if level.search.is_some() => "nothing is called that".to_owned(),
-            // Home says what it has section by section.
-            Some(_) if self.at_home() => String::new(),
+            // Home says what it has section by section, a page in its own words.
+            Some(_) if self.at_home() || level.about.is_some() => String::new(),
             Some(0) => "nothing here".to_owned(),
             Some(total) if level.items.len() < total => {
                 format!("{} of {total}", level.items.len())
@@ -1305,6 +1552,8 @@ impl Render for Browse {
         self.columns = shape.columns(f32::from(window.viewport_size().width));
         let cards: AnyElement = if self.at_home() {
             self.home(window, cx).into_any_element()
+        } else if self.level().about.is_some() {
+            self.page(window, cx).into_any_element()
         } else {
             let rows = self.card_count().div_ceil(self.columns);
             // A list of its own per level: rows differ in height between levels, and each
@@ -1330,6 +1579,9 @@ impl Render for Browse {
             .key_context(if searching { SEARCHING } else { CONTEXT })
             .on_action(cx.listener(|this, _: &Search, _, cx| this.search(cx)))
             .on_action(cx.listener(|this, _: &ChangeOrder, _, cx| this.change_order(cx)))
+            .on_action(cx.listener(|this, _: &About, _, cx| {
+                this.about(this.level().selected, cx);
+            }))
             .on_key_down(cx.listener(|this, event, _, cx| this.search_key(event, cx)))
             .on_action(cx.listener(|this, _: &MoveLeft, _, cx| this.sideways(-1, cx)))
             .on_action(cx.listener(|this, _: &MoveRight, _, cx| this.sideways(1, cx)))
@@ -1506,6 +1758,68 @@ mod tests {
         assert!(liked.favorite && !liked.played);
         assert_eq!(liked.resume_position, Duration::from_secs(90));
         assert_eq!(marked(liked, Mark::Favourite, false), halfway);
+    }
+
+    #[test]
+    fn a_page_says_what_is_known_and_leaves_out_what_is_not() {
+        assert_eq!(length(Duration::from_secs(45)), "45 s");
+        assert_eq!(length(Duration::from_secs(60)), "1 min");
+        assert_eq!(length(Duration::from_secs(59 * 60 + 29)), "59 min");
+        assert_eq!(length(Duration::from_secs(59 * 60 + 30)), "1 h 0 min");
+        assert_eq!(length(Duration::from_secs(112 * 60)), "1 h 52 min");
+
+        let mut movie = item(ItemKind::Movie, "A film");
+        movie.production_year = Some(1999);
+        movie.runtime = Some(Duration::from_secs(112 * 60));
+        let person = |name: &str, kind, role: Option<&str>| Person {
+            name: name.to_owned(),
+            kind,
+            role: role.map(str::to_owned),
+        };
+        let mut details = Details {
+            item: movie,
+            tagline: None,
+            genres: vec!["Drama".to_owned(), "Mystery".to_owned()],
+            community_rating: Some(7.25),
+            official_rating: Some("12".to_owned()),
+            people: vec![
+                person("Ada", PersonKind::Actor, Some("Herself")),
+                person("Grace", PersonKind::Director, None),
+                person("Ben", PersonKind::Actor, None),
+                person("Kit", PersonKind::Other, None),
+            ],
+        };
+        assert_eq!(
+            facts(&details),
+            "1999 · 1 h 52 min · 12 · ★ 7.2 · Drama, Mystery"
+        );
+        assert_eq!(
+            credits(&details.people),
+            ["With Ada (Herself), Ben", "Directed by Grace"]
+        );
+        // Nothing known is nothing said, not a row of dots.
+        (details.item.production_year, details.item.runtime) = (None, None);
+        (details.community_rating, details.official_rating) = (None, None);
+        details.genres.clear();
+        assert_eq!(facts(&details), "");
+        assert_eq!(credits(&[]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_page_says_what_enter_will_do() {
+        let mut movie = item(ItemKind::Movie, "A film");
+        movie.playable = Some(MediaKind::Video);
+        assert_eq!(page_hint(&movie), "enter plays it");
+        movie.user_data.played = true;
+        assert_eq!(page_hint(&movie), "watched · enter plays it again");
+        movie.user_data.resume_position = Duration::from_secs(93);
+        assert_eq!(
+            page_hint(&movie),
+            "left off at 1:33 · enter goes on from there · shift-enter starts it over"
+        );
+        let mut series = item(ItemKind::Series, "A show");
+        series.is_folder = true;
+        assert_eq!(page_hint(&series), "enter opens it");
     }
 
     #[test]

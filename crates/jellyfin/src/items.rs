@@ -2,7 +2,8 @@
 
 use crate::{Error, Jellyfin, Result};
 use domain::{
-    ItemId, ItemImage, ItemKind, Library, LibraryKind, MediaItem, MediaKind, Page, UserData,
+    Details, ItemId, ItemImage, ItemKind, Library, LibraryKind, MediaItem, MediaKind, Page, Person,
+    PersonKind, UserData,
 };
 use jellyfin_api::types;
 use std::{collections::HashMap, time::Duration};
@@ -104,6 +105,49 @@ impl Jellyfin {
             .get_resume_items()
             .user_id(self.user_id()?)
             .media_types(vec![types::MediaType::Video])
+            .limit(clamp(limit))
+            .send()
+            .await?
+            .into_inner();
+        Ok(answer.items.into_iter().filter_map(media_item).collect())
+    }
+
+    /// One item with what a listing leaves out: its genres, its people, how it is rated.
+    pub async fn details(&self, item: &ItemId) -> Result<Details> {
+        let mut dto = self
+            .api
+            .get_item()
+            .item_id(parse_id(item)?)
+            .user_id(self.user_id()?)
+            .send()
+            .await?
+            .into_inner();
+        let people = dto.people.take().unwrap_or_default();
+        Ok(Details {
+            tagline: dto
+                .taglines
+                .take()
+                .and_then(|lines| lines.into_iter().find(|line| !line.is_empty())),
+            genres: dto.genres.take().unwrap_or_default(),
+            community_rating: dto.community_rating,
+            official_rating: dto
+                .official_rating
+                .take()
+                .filter(|rating| !rating.is_empty()),
+            people: people.into_iter().filter_map(person).collect(),
+            item: media_item(dto).ok_or_else(|| {
+                Error::Invalid("the server described an item without an id".into())
+            })?,
+        })
+    }
+
+    /// What the server finds to be like an item, the most alike first.
+    pub async fn similar(&self, item: &ItemId, limit: usize) -> Result<Vec<MediaItem>> {
+        let answer = self
+            .api
+            .get_similar_items()
+            .item_id(parse_id(item)?)
+            .user_id(self.user_id()?)
             .limit(clamp(limit))
             .send()
             .await?
@@ -239,6 +283,20 @@ fn from_api_kind(kind: Option<types::BaseItemKind>) -> ItemKind {
         }
         _ => ItemKind::Other,
     }
+}
+
+/// `None` for someone without a name. A part that is empty, as a director's is, is none.
+fn person(dto: types::BaseItemPerson) -> Option<Person> {
+    Some(Person {
+        name: dto.name.filter(|name| !name.is_empty())?,
+        kind: match dto.type_ {
+            Some(types::PersonKind::Actor | types::PersonKind::GuestStar) => PersonKind::Actor,
+            Some(types::PersonKind::Director) => PersonKind::Director,
+            Some(types::PersonKind::Writer) => PersonKind::Writer,
+            _ => PersonKind::Other,
+        },
+        role: dto.role.filter(|role| !role.is_empty()),
+    })
 }
 
 /// `None` for an entry without an id, which nothing could be done with.

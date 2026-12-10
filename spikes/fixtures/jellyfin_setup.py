@@ -77,7 +77,9 @@ for _ in range(60):  # library scan is async
     # The three clips of make-media.sh, each with the poster and the backdrop next to it.
     episodes = call("GET", "/Items", token=token,
                     query={"userId": user_id, "recursive": "true", "includeItemTypes": "Episode"})["Items"]
+    # And what the files next to them say about them (make-media.sh, "about").
     if (len(items) >= 3 and all(i["ImageTags"].get("Primary") and i["BackdropImageTags"] for i in items)
+            and all(i.get("CommunityRating") and i.get("PremiereDate") for i in items)
             and len(episodes) >= 4 and all(e["ImageTags"].get("Primary") for e in episodes)):
         break
     time.sleep(2)

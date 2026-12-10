@@ -23,7 +23,7 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] A server behind `https://`: signing in works, and so does remote control (0022), which
   opens a secure socket of its own.
 
-## Browsing (0021, 0023, 0026, 0027, 0029)
+## Browsing (0021, 0023, 0026, 0027, 0029, 0031)
 
 - [ ] Home shows "Continue watching" and "Next up" when there is something for them, and the
   libraries. Pictures appear, blurred first on a slow connection.
@@ -38,7 +38,10 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] On something half-watched, enter goes on from there and shift-enter starts it over.
 - [ ] In a library, `o` or a click on the order at the top right changes the order; it is the
   same after closing and starting again. On a real library: do "latest release first" and
-  "best rated first" look right? (The test media have neither date nor rating.)
+  "best rated first" look right?
+- [ ] `i` on a card, or the other mouse button, shows a page about it: plot, people, "more
+  like this". Enter there plays it; escape goes back. With a real film: is a long plot or a
+  long cast readable?
 
 ## Playing (0013, 0017, 0018, 0024, 0025, 0030)
 
@@ -77,3 +80,5 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - The form's text field has no cursor to move and no selection (0028).
 - A play request from another client plays one item, not a list (0022).
 - A level's cards take their shape from its first item (0023).
+- Picking a movie plays it at once; its page is a key away (`i`). Other clients show the page
+  first. Which should it be? (0031)

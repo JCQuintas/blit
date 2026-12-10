@@ -70,4 +70,47 @@ episode 2 2 yuvtestsrc
 [ -f "$S/poster.jpg" ] || ffmpeg -hide_banner -loglevel error -y \
   -f lavfi -i "pal75bars=size=600x900" -frames:v 1 -update 1 -q:v 3 "$S/poster.jpg"
 
-ls -lh "$hdr" "$sdr" "$long" "$M"/*/poster.jpg "$M"/*/backdrop.jpg "$S"/*/*.mkv "$S/poster.jpg"
+# What a page about one item shows: a plot, a tagline, genres, people, a rating and a date, in
+# the files Jellyfin reads them from. No <title>: the items keep the names their folders give
+# them. Dates and ratings differ in order from the names and from when the files were made,
+# so that every way of sorting a library gives a different first item.
+about() { # <file> <root element> <rating> <date> <plot> <further elements>
+  [ -f "$1" ] || cat > "$1" <<EOF
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<$2>
+  <plot>$5</plot>
+  <rating>$3</rating>
+  <mpaa>PG</mpaa>
+  <premiered>$4</premiered>
+  <genre>Test pattern</genre>
+  <studio>Blitfin Fixtures</studio>
+$6
+</$2>
+EOF
+}
+person() { # <name> <role>
+  printf '  <actor><name>%s</name><role>%s</role><type>Actor</type></actor>\n' "$1" "$2"
+}
+about "$(dirname "$hdr")/movie.nfo" movie 8.1 2026-03-14 \
+  "A slow look at the Mandelbrot set, dimmed to six hundred nits." \
+  "  <tagline>Thirty seconds of very bright colours.</tagline>
+  <genre>High dynamic range</genre>
+  <director>Grace Example</director>
+$(person "Ada Example" "The Set")
+$(person "Benoit Example" "The Edge")"
+about "$(dirname "$sdr")/movie.nfo" movie 6.4 2026-05-02 \
+  "A minute of moving bars and a counter, for players that want something ordinary." \
+  "  <tagline>Nothing to see here, at thirty frames a second.</tagline>
+  <director>Grace Example</director>
+$(person "Ada Example" "The Counter")"
+about "$(dirname "$long")/movie.nfo" movie 7.2 2026-02-08 \
+  "Six minutes of bars, long enough for a server to remember where somebody stopped." \
+  "  <tagline>It goes on.</tagline>
+  <genre>Slow</genre>
+$(person "Linus Example" "The Bars")"
+about "$S/tvshow.nfo" tvshow 7.9 2026-04-01 \
+  "Two seasons of two episodes, twenty seconds each: a show in every way that matters to a client." \
+  "$(person "Ada Example" "Herself")"
+
+ls -lh "$hdr" "$sdr" "$long" "$M"/*/poster.jpg "$M"/*/backdrop.jpg "$M"/*/movie.nfo \
+  "$S"/*/*.mkv "$S/poster.jpg" "$S/tvshow.nfo"

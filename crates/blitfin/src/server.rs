@@ -4,7 +4,7 @@
 use crate::{args::ServerArgs, paths, remote};
 use app::{Located, Opened, Pending, Source};
 use domain::{
-    ItemId, ItemKind, MediaItem, MediaKind, Page, PlayerCapabilities, QueueItem, UserData,
+    Details, ItemId, ItemKind, MediaItem, MediaKind, Page, PlayerCapabilities, QueueItem, UserData,
 };
 use futures::channel::mpsc;
 use images::ImageRequest;
@@ -404,6 +404,28 @@ impl Connection {
                 }
             }
             Ok(shelves)
+        })
+    }
+
+    /// One item in full, and what the server finds to be like it. Without the second the
+    /// first still stands.
+    pub(crate) fn about(
+        &self,
+        item: ItemId,
+    ) -> impl Future<Output = Result<(Details, Vec<MediaItem>), String>> + use<> {
+        /// As many as fit in a row or two.
+        const ALIKE: usize = 12;
+        let client = self.client.clone();
+        self.network.run(async move {
+            let details = client
+                .details(&item)
+                .await
+                .map_err(|error| error.to_string())?;
+            let alike = client.similar(&item, ALIKE).await.unwrap_or_else(|error| {
+                log::warn!("what is like an item could not be listed: {error}");
+                Vec::new()
+            });
+            Ok((details, alike))
         })
     }
 

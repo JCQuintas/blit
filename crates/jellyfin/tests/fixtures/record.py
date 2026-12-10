@@ -93,6 +93,10 @@ save("next_up", call("GET", "/Shows/NextUp", query={"userId": user_id, "enableRe
 movies_library = next(item for item in top["Items"] if item["Name"] == "Movies")
 save("latest_movies", call("GET", "/Items/Latest", query={"userId": user_id, "parentId": movies_library["Id"], "limit": 12}))
 save("latest_shows", call("GET", "/Items/Latest", query={"userId": user_id, "parentId": shows["Id"], "limit": 12}))
+# One movie in full, and what the server finds to be like it.
+hdr = next(item for item in movies["Items"] if "4K" in item["Name"])
+save("item_movie", call("GET", f"/Items/{hdr['Id']}", query={"userId": user_id}))
+save("similar_movie", call("GET", f"/Items/{hdr['Id']}/Similar", query={"userId": user_id, "limit": 12}))
 save("utc_time", call("GET", "/GetUtcTime"))
 
 # Playback negotiation for the 1080p H.264 clip, with profiles shaped like the ones the client

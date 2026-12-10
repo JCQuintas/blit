@@ -25,7 +25,7 @@ Jellyfin client on GPUI (desktop + web).
   time and goes back to that server afterwards (docs/decisions/0019, 0028). For scripts,
   `-- --server <address> --user <name>` with the password in `BLITFIN_PASSWORD` does without
   the form. It shows what the server has to pick from; `--item <part of a name>`
-  plays that at once (docs/decisions/0021, 0023, 0026, 0029). Video output exists for macOS and Linux (on X11 the picture covers the
+  plays that at once (docs/decisions/0021, 0023, 0026, 0029, 0031). Video output exists for macOS and Linux (on X11 the picture covers the
   controls; docs/decisions/0017).
 - For either, `--check 5 --shot out.png` runs for five seconds without sound, prints what
   happened, saves a picture of the window, and exits with 0 only if the picture moved (or, for
@@ -44,8 +44,8 @@ Jellyfin client on GPUI (desktop + web).
 - Blit must never depend on the `jellyfin` crate, directly or through `crates/app`:
   `cargo tree -p blit -e normal | grep -i jellyfin` has to print nothing. CI checks it.
 - `BLITFIN_TEST_SERVER=http://127.0.0.1:8096 cargo test -p jellyfin --test live` runs the Jellyfin
-  client against the disposable server from `spikes/fixtures`. Its media, posters included,
-  come from `spikes/fixtures/make-media.sh`; `spikes/fixtures/jellyfin_setup.py` makes the
-  server pick up what was added.
+  client against the disposable server from `spikes/fixtures`. Its media, posters and what is
+  said about them (`.nfo` files) included, come from `spikes/fixtures/make-media.sh`;
+  `spikes/fixtures/jellyfin_setup.py` makes the server pick up what was added.
 - Logging goes through the `log` crate. Never log an address with its query or a header: both
   can carry an access token.
