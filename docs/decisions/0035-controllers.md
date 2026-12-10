@@ -50,11 +50,11 @@ the keyboard and the pointer, for every screen of both programs.
 | D-pad, sticks | left and right through what plays, up and down the volume | move | move |
 | accept | pause, go on | open, play | pick |
 | back | close a menu, leave full screen, leave | back | close |
-| west | next subtitles | watched or not | |
-| north | next audio | the page about it | |
+| west | the list of subtitles | watched or not | |
+| north | the list of audio tracks | the page about it | |
 | left, right bumper | previous, next in the queue | a page up, down | a page up, down |
 | left, right trigger | ten seconds back, on | the first, the last card | the first, the last row |
-| select | next quality | search | |
+| select | the list of qualities | search | |
 | start | pause, go on | the list of what else | close |
 | left stick pressed | sound off, on | favourite or not | |
 | right stick pressed | full screen | go to a letter | |
@@ -72,8 +72,8 @@ the keyboard and the pointer, for every screen of both programs.
 
 - **`pageup` and `pagedown`** came with it for the keyboard: three rows of cards, or eleven
   rows of a list.
-- **The player's lists are gone through, not cycled blind** (added after the tables below
-  were written, and it replaces what they say of these three buttons in the player):
+- **The player's lists are gone through, not cycled blind** (at first these three buttons
+  went to the next one, as `s`, `a` and `q` do):
   `west` opens the subtitles' list, `north` the audio tracks', `select` the qualities', each
   on the row of what is on; up and down move, `accept` picks, `back` or the same button
   closes, another list's button changes lists. The keys have the same with shift
@@ -137,7 +137,7 @@ the keyboard and the pointer, for every screen of both programs.
 | then `accept` | paused |
 | then `right` `right` `rt` | at 29.96 s |
 | playing: `down` three times, `ls` | volume 0.85, no sound |
-| the long clip: `west`, `select` | Portuguese subtitles, 20 Mbps |
+| the long clip: `west`, `select` (the next one each, as they were then) | Portuguese subtitles, 20 Mbps |
 | playing: `back` | the grid, on that movie |
 | an episode: `rb` | the next one, 2 of 4 |
 | in Stacks: `select` | the search, with the board |
@@ -213,8 +213,10 @@ the keyboard and the pointer, for every screen of both programs.
 - A search that a controller opened in a run where the keyboard is used afterwards still
   comes with the board, until `back` puts it away.
 - The seek bar is stepped along, not dragged.
-- The picture of the player's open list in a real window was not obtained: the one run made
-  for it saved none and ended paused, which was not looked into.
+- The player's open list was seen in a real window on macOS (the qualities, the row lit,
+  "A pick  B close"). The first run made for that picture saved none and ended somewhere
+  else, paused at 1:51: its first `accept` must have been on the card to go on watching and
+  not on a library. The same steps again were right. Why is not known; the display was on.
 - The triggers are buttons: how far one is pulled makes no difference.
 - Every controller drives the one window; there is no telling them apart.
 - Not on the web, where the same crate reads the browser's controllers, and not on Windows.

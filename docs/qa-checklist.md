@@ -124,8 +124,12 @@ and with controllers made up in a Linux kernel (docs/linux-runs.md).
   to the ends, the left stick pressed marks a favourite, the right one opens the letters,
   the small left button searches, the small right one opens the list of what else there is.
 - [ ] In the player: A pauses, left and right step, up and down change the volume, the
-  bumpers go along the queue, X and Y go through subtitles and audio, the left stick pressed
-  switches the sound off, the right one goes full screen, B leaves.
+  bumpers go along the queue, the left stick pressed switches the sound off, the right one
+  goes full screen, B leaves.
+- [ ] In the player, on something with subtitles: X opens their list, on the row of what is
+  on. Up and down move, A picks, B or X closes. Y the same for audio tracks where there are
+  two, the small left button for the qualities; another list's button changes lists. On the
+  keyboard: shift with S, A and Q, then up, down, enter, escape.
 - [ ] Sign out, then sign in with the controller alone: up and down go through the fields, A
   brings a board of keys, the bumpers switch to capitals and to signs, the triggers go to the
   field before and after, the small right button puts the board away and then signs in.

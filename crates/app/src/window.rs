@@ -814,12 +814,12 @@ impl PlayerView {
     fn open_menu(&self, menu: Menu, cx: &mut Context<Self>) -> Div {
         let rows = self.menu_entries(menu).into_iter().enumerate();
         let rows = rows.map(|(index, row)| {
-            let mark = Icon::Check.element().size_4().text_color(if row.on {
-                rgb(0x60a5fa)
-            } else {
-                // Keeps its place, so that the names line up.
-                rgb(0x111827)
-            });
+            // Not seen where it is not on, but it keeps its place, so that the names line up.
+            let mark = Icon::Check
+                .element()
+                .size_4()
+                .text_color(rgb(0x60a5fa))
+                .when(!row.on, |mark| mark.invisible());
             let (selector, pick) = (row.selector, row.pick);
             div()
                 .id(("menu-row", row.key))
