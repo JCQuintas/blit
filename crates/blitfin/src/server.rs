@@ -2,7 +2,7 @@
 //! what is asked of it, and one of its items as something the player can play.
 
 use crate::{args::ServerArgs, paths, remote};
-use app::{Located, Opened, Pending, Source};
+use app::{Located, Opened, Pending, Quality, Source};
 use domain::{
     Details, ItemId, ItemKind, MediaItem, MediaKind, Page, PlayerCapabilities, QueueItem, UserData,
 };
@@ -18,10 +18,14 @@ use player::{
 };
 use std::{
     cell::RefCell,
+    cmp::Reverse,
     collections::HashMap,
     path::Path,
     rc::Rc,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicU32, Ordering},
+    },
     time::Duration,
 };
 use store::{SignIn, Store};
@@ -298,7 +302,41 @@ pub(crate) struct Connection {
     pub(crate) server_id: String,
     pub(crate) entry: Entry,
     pub(crate) device_id: String,
-    max_bitrate: Option<u32>,
+    /// The user's limit on quality in bits per second, zero for none. One for every handle:
+    /// what is picked while one thing plays holds for the next.
+    max_bitrate: Arc<AtomicU32>,
+}
+
+/// The limits on quality a user can pick among, in bits per second, best first. `None` is
+/// what the server has, untouched if the player can play it.
+// ponytail: one ladder for everything. Offer only what is below the item's own bitrate when
+// rows that change nothing get in the way.
+const QUALITIES: [Option<u32>; 6] = [
+    None,
+    Some(20_000_000),
+    Some(8_000_000),
+    Some(4_000_000),
+    Some(2_000_000),
+    Some(1_000_000),
+];
+
+/// What to offer when `in_use` is the limit: the ladder, and `in_use` in its place if it is
+/// not on it, as one given on the command line may not be.
+fn qualities(in_use: Option<u32>) -> Vec<Option<u32>> {
+    let mut all = QUALITIES.to_vec();
+    if !all.contains(&in_use) {
+        all.push(in_use);
+    }
+    all.sort_by_key(|limit| Reverse(limit.unwrap_or(u32::MAX)));
+    all
+}
+
+fn quality_name(limit: Option<u32>) -> String {
+    match limit {
+        None => "Original".to_owned(),
+        Some(bits) if bits % 1_000_000 == 0 => format!("{} Mbps", bits / 1_000_000),
+        Some(bits) => format!("{:.1} Mbps", f64::from(bits) / 1e6),
+    }
 }
 
 impl Connection {
@@ -347,8 +385,12 @@ impl Connection {
             server_id,
             entry,
             device_id,
-            max_bitrate: args.max_bitrate,
+            max_bitrate: Arc::new(AtomicU32::new(args.max_bitrate.unwrap_or(0))),
         }))
+    }
+
+    fn max_bitrate(&self) -> Option<u32> {
+        Some(self.max_bitrate.load(Ordering::Relaxed)).filter(|bits| *bits > 0)
     }
 
     /// One page of what the server has.
@@ -603,6 +645,9 @@ async fn tell(client: Arc<Jellyfin>, kind: ReportKind, playing: NowPlaying) {
 #[derive(Default)]
 struct Negotiated {
     by_item: HashMap<ItemId, NowPlaying>,
+    /// How many times each item was asked about. Only the answer to the last asking is what
+    /// plays: after a change of quality an earlier one may still be on its way.
+    asked: HashMap<ItemId, u64>,
     /// How the item asked about last is delivered.
     latest: Option<PlayMethod>,
 }
@@ -655,7 +700,7 @@ impl Source for Playing {
             self.connection.client.clone(),
             item.clone(),
             capabilities.clone(),
-            self.connection.max_bitrate,
+            self.connection.max_bitrate(),
             // From where the user left off in this one.
             self.items
                 .iter()
@@ -664,6 +709,12 @@ impl Source for Playing {
                 .unwrap_or_default(),
         ));
         let (negotiated, item) = (self.negotiated.clone(), item.clone());
+        let asked = {
+            let mut negotiated = negotiated.borrow_mut();
+            let asked = negotiated.asked.entry(item.clone()).or_default();
+            *asked += 1;
+            *asked
+        };
         Box::pin(async move {
             let (request, playing) = negotiating.await?;
             let note = match playing.method {
@@ -671,8 +722,10 @@ impl Source for Playing {
                 PlayMethod::Transcode => "converted by the server",
             };
             let mut negotiated = negotiated.borrow_mut();
-            negotiated.latest = Some(playing.method);
-            negotiated.by_item.insert(item, playing);
+            if negotiated.asked.get(&item) == Some(&asked) {
+                negotiated.latest = Some(playing.method);
+                negotiated.by_item.insert(item, playing);
+            }
             Ok(Located {
                 request,
                 note: Some(note.to_owned()),
@@ -698,11 +751,55 @@ impl Source for Playing {
     // server. What is still on its way is waited for when the program ends
     // ([`Connection::finish`]).
 
+    fn qualities(&self) -> Vec<Quality> {
+        let in_use = self.connection.max_bitrate();
+        qualities(in_use)
+            .into_iter()
+            .map(|limit| Quality {
+                name: quality_name(limit),
+                on: limit == in_use,
+            })
+            .collect()
+    }
+
+    fn set_quality(&mut self, index: usize) {
+        if let Some(limit) = qualities(self.connection.max_bitrate()).get(index) {
+            self.connection
+                .max_bitrate
+                .store(limit.unwrap_or(0), Ordering::Relaxed);
+        }
+    }
+
     fn summary(&self) -> String {
         let method = self.negotiated.borrow().latest;
         format!(
-            "method={method:?} device={:?} entry={:?}",
-            self.connection.device_id, self.connection.entry
+            "method={method:?} quality={:?} device={:?} entry={:?}",
+            quality_name(self.connection.max_bitrate()),
+            self.connection.device_id,
+            self.connection.entry
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_qualities_on_offer_include_a_limit_of_ones_own() {
+        let names =
+            |in_use| -> Vec<String> { qualities(in_use).into_iter().map(quality_name).collect() };
+        let ladder = [
+            "Original", "20 Mbps", "8 Mbps", "4 Mbps", "2 Mbps", "1 Mbps",
+        ];
+        assert_eq!(names(None), ladder);
+        assert_eq!(names(Some(4_000_000)), ladder);
+        // One from the command line that is not on the ladder gets a row where it belongs.
+        assert_eq!(
+            names(Some(2_500_000)),
+            [
+                "Original", "20 Mbps", "8 Mbps", "4 Mbps", "2.5 Mbps", "2 Mbps", "1 Mbps"
+            ]
+        );
     }
 }

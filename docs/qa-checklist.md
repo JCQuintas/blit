@@ -47,7 +47,7 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   like this". Enter there plays it; escape goes back. With a real film: is a long plot or a
   long cast readable?
 
-## Playing (0013, 0017, 0018, 0024, 0025, 0030)
+## Playing (0013, 0017, 0018, 0024, 0025, 0030, 0032)
 
 - [ ] Sound comes out, in step with the picture.
 - [ ] Click the picture: pause. Double click: full screen and back.
@@ -57,6 +57,9 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   built.)
 - [ ] Click the audio and subtitle buttons on a file with several tracks and pick from the
   lists. Subtitles show.
+- [ ] In Blitfin, click the quality button while something plays and pick a low limit: the
+  picture comes back within a few seconds where it was, the line at the top says "converted
+  by the server", and the next thing played comes in the same quality. Pick "Original" again.
 - [ ] In Blitfin, play something with subtitle files beside it ("Spike Long" on the test
   server): the one the server picks is on from the start, the list names them all, and
   picking another changes the line at once.

@@ -23,6 +23,14 @@ pub struct Located {
     pub note: Option<String>,
 }
 
+/// One of the ways a source can deliver what it plays, for the user to pick among.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Quality {
+    pub name: String,
+    /// The one in use.
+    pub on: bool,
+}
+
 /// Where the things a program plays come from. Blit's is a file or an address; Blitfin's is a
 /// Jellyfin server.
 ///
@@ -39,6 +47,16 @@ pub trait Source {
 
     /// Says how to play an item the playback session asks for, given what the player can take.
     fn locate(&mut self, item: &ItemId, capabilities: &PlayerCapabilities) -> Pending<Located>;
+
+    /// The qualities the source can deliver in, best first. Empty, as by default, when there
+    /// is nothing to choose.
+    fn qualities(&self) -> Vec<Quality> {
+        Vec::new()
+    }
+
+    /// The user picked the one at `index` of [`Source::qualities`]. Whatever is located from
+    /// now on comes in it; the window has what is playing located again right away.
+    fn set_quality(&mut self, _index: usize) {}
 
     /// Something about the playback of `item` is due to be told to whoever keeps track of it
     /// (see `player::reporting`). Nobody waits for it.

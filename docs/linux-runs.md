@@ -67,3 +67,35 @@ same container: format, lint and the build clean, 185 tests pass.
 | shift-enter there | 3.04 s |
 | search for the show, alt-enter, then enter | its page ("enter opens it"), then its two seasons |
 | a movie's page, down to the card under "More like this", `i` | that movie's page, one level further |
+
+## 2026-12-10, at `531047b` (subtitle files)
+
+A new container on the same host (Arch, mpv 0.42.0, headless sway, the NVIDIA card). Format,
+lint and the build clean; 190 tests pass, among them the ones that drive real mpv: subtitle
+files added one after the other in the order asked, one of them switched to, a missing one
+said so without ending playback.
+
+| Run | Result |
+|---|---|
+| into Movies | `shown=everything`, three items |
+| `u` | `shown=unwatched`, three items (nothing there is watched) |
+| `u` again | `shown=favourites`, none |
+| the long clip, which has two subtitle files | `English - SUBRIP - External (eng)` on from the start; in the picture "Second 90" sits above the control bar |
+| `s`, three runs | `Portuguese - SUBRIP - External (por)` each time |
+| `s s` pressed together | no subtitles |
+| `s s s` pressed together | English again |
+| "Next up" on home, enter | the second episode as `item 2/2`: its season came along |
+
+The same day, the tree that became the next commit (choosing the quality, ADR 0032), in the
+same container: format, lint and the build clean, 192 tests pass. On the 1080p clip, keys
+pressed halfway through the run:
+
+| Run | Keys | Quality | Delivered | Position at the end |
+|---|---|---|---|---|
+| 6 s | none | Original | as it is | 5.27 s |
+| 10 s | `q` | 20 Mbps | as it is | 9.03 s |
+| 14 s | `q q` | 8 Mbps | as it is | 13.03 s |
+| 14 s | `q` five times | 1 Mbps | converted | 11.99 s |
+| 12 s, `--max-bitrate 2500000` | `q` | 2 Mbps | converted | 8.52 s |
+
+The container, its image and the scratch directory were removed afterwards.

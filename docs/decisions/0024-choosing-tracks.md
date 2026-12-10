@@ -97,5 +97,5 @@ what the file itself carries.
   picture-based subtitles (PGS, VobSub) move too was not tried.
 - No choice of video track, no delay or size settings for subtitles.
 - Through Blitfin only subtitle files were tried (its test files have one audio track and no
-  subtitles inside). The keys were run on Linux since (`docs/linux-runs.md`); the subtitle
-  files were not.
+  subtitles inside). The keys and the subtitle files were run on Linux since
+  (`docs/linux-runs.md`).

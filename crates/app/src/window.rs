@@ -10,14 +10,15 @@ use domain::{ItemId, PlayerCapabilities, QueueId};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
     App, Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Keystroke, MouseButton,
-    MouseDownEvent, Subscription, Task, TitlebarOptions, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowOptions, div, point, prelude::*, px, rgb, rgba, size,
+    MouseDownEvent, Stateful, Subscription, Task, TitlebarOptions, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowOptions, div, point, prelude::*, px, rgb, rgba,
+    size,
 };
 use platform::wake::KeepAwake;
 use player::{
     CommandSource, Instant, LocalAuthority, PlaybackCommand, PlaybackSession, PlaybackState,
     Player as _, PlayerEvent, SessionEvent, Status, TrackId, TrackKind,
-    reporting::{Report, ReportKind, ReportSchedule},
+    reporting::{Report, ReportSchedule},
 };
 use player_mpv::MpvPlayer;
 use std::{collections::HashMap, path::PathBuf, time::Duration};
@@ -171,6 +172,14 @@ impl Check {
     }
 }
 
+/// A list that opens above the control bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Menu {
+    /// Audio tracks, or subtitles.
+    Tracks(TrackKind),
+    Quality,
+}
+
 /// How a [`PlayerView`] is to behave.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PlayerOptions {
@@ -233,8 +242,14 @@ pub struct PlayerView {
     idle: bool,
     /// Counts down to `idle`.
     hide: Option<Task<()>>,
-    /// The list of tracks that is open, if one is: audio tracks or subtitles.
-    menu: Option<TrackKind>,
+    /// The list that is open, if one is.
+    menu: Option<Menu>,
+    /// Where an item is to go on from once it has been located again, as after a change of
+    /// quality.
+    go_on_from: Option<(QueueId, Duration)>,
+    /// Which asking of the source for an item was the last: an answer to an earlier one is
+    /// out of date.
+    located: HashMap<QueueId, u64>,
     /// What the player was last told about how much of the picture's bottom the controls
     /// cover, to tell it only when that changes.
     covered: f32,
@@ -291,6 +306,8 @@ impl PlayerView {
             idle: false,
             hide: None,
             menu: None,
+            go_on_from: None,
+            located: HashMap::new(),
             covered: 0.,
             options,
             _seeks: seeks,
@@ -509,48 +526,117 @@ impl PlayerView {
         }
     }
 
-    /// Opens the list of tracks of a kind, or closes it if it is the one open.
-    fn toggle_menu(&mut self, kind: TrackKind, cx: &mut Context<Self>) {
-        self.menu = (self.menu != Some(kind)).then_some(kind);
+    /// Changes the quality what plays comes in, and has what is playing located again to go
+    /// on from where it is.
+    fn set_quality(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.source.set_quality(index);
+        let Some(state) = self.session.as_ref().map(PlaybackSession::state) else {
+            return;
+        };
+        let Some(current) = state.current else {
+            return;
+        };
+        // A change made before the last one took hold goes on from where that one was to.
+        let from = match self.go_on_from {
+            Some((item, from)) if item == current => from,
+            _ => state.position,
+        };
+        self.go_on_from = Some((current, from));
+        self.press(PlaybackCommand::PlayItem(current), cx);
+    }
+
+    /// Goes to the next quality down, around to the best after the last.
+    fn next_quality(&mut self, cx: &mut Context<Self>) {
+        let qualities = self.source.qualities();
+        if qualities.len() > 1 {
+            let on = qualities.iter().position(|quality| quality.on);
+            self.set_quality(on.map_or(0, |on| (on + 1) % qualities.len()), cx);
+        }
+    }
+
+    /// Opens a list, or closes it if it is the one open.
+    fn toggle_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
+        self.menu = (self.menu != Some(menu)).then_some(menu);
         self.wake(cx);
         cx.notify();
     }
 
-    /// The open list of tracks: one row a track, and for subtitles one for none.
-    fn track_menu(&self, kind: TrackKind, cx: &mut Context<Self>) -> Div {
-        let row = |name: String, to: Option<TrackId>, on: bool, cx: &mut Context<Self>| {
-            let mark = Icon::Check.element().size_4().text_color(if on {
-                rgb(0x60a5fa)
-            } else {
-                // Keeps its place, so that the names line up.
-                rgb(0x111827)
-            });
-            div()
-                .id(("track", to.map_or(0, |TrackId(id)| id.unsigned_abs() + 1)))
-                .debug_selector(|| match to {
-                    Some(TrackId(id)) => format!("track-{id}"),
-                    None => "track-none".to_owned(),
+    /// One row of an open list: a check if it is what is on, its name, and what picking it
+    /// does once the list is closed.
+    fn menu_row(
+        (key, selector): (usize, String),
+        name: String,
+        on: bool,
+        cx: &mut Context<Self>,
+        pick: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        let mark = Icon::Check.element().size_4().text_color(if on {
+            rgb(0x60a5fa)
+        } else {
+            // Keeps its place, so that the names line up.
+            rgb(0x111827)
+        });
+        div()
+            .id(("menu-row", key))
+            .debug_selector(move || selector)
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_1()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|style| style.bg(rgba(0xffffff26)))
+            .child(mark)
+            .child(name)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.menu = None;
+                pick(this, cx);
+            }))
+    }
+
+    /// The open list: one row a track, and for subtitles one for none; or one row a quality.
+    fn open_menu(&self, menu: Menu, cx: &mut Context<Self>) -> Div {
+        let rows: Vec<Stateful<Div>> = match menu {
+            Menu::Tracks(kind) => {
+                let row = |name: String, to: Option<TrackId>, on: bool, cx: &mut Context<Self>| {
+                    let key = to.map_or(0, |TrackId(id)| id.unsigned_abs() as usize + 1);
+                    let selector = match to {
+                        Some(TrackId(id)) => format!("track-{id}"),
+                        None => "track-none".to_owned(),
+                    };
+                    Self::menu_row((key, selector), name, on, cx, move |this, cx| {
+                        this.press(PlaybackCommand::SelectTrack(kind, to), cx);
+                    })
+                };
+                let offered: Vec<_> = tracks::of_kind(self.tracks(), kind)
+                    .enumerate()
+                    .map(|(index, track)| {
+                        (tracks::label(track, index + 1), track.id, track.selected)
+                    })
+                    .collect();
+                let none_on = offered.iter().all(|(_, _, on)| !on);
+                let none = (kind == TrackKind::Subtitle)
+                    .then(|| row("None".to_owned(), None, none_on, cx));
+                let tracks = offered
+                    .into_iter()
+                    .map(|(name, id, on)| row(name, Some(id), on, cx))
+                    .collect::<Vec<_>>();
+                none.into_iter().chain(tracks).collect()
+            }
+            Menu::Quality => self
+                .source
+                .qualities()
+                .into_iter()
+                .enumerate()
+                .map(|(index, quality)| {
+                    let id = (index, format!("quality-{index}"));
+                    Self::menu_row(id, quality.name, quality.on, cx, move |this, cx| {
+                        this.set_quality(index, cx);
+                    })
                 })
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .cursor_pointer()
-                .hover(|style| style.bg(rgba(0xffffff26)))
-                .child(mark)
-                .child(name)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.menu = None;
-                    this.press(PlaybackCommand::SelectTrack(kind, to), cx);
-                }))
+                .collect(),
         };
-        let offered: Vec<_> = tracks::of_kind(self.tracks(), kind)
-            .enumerate()
-            .map(|(index, track)| (tracks::label(track, index + 1), track.id, track.selected))
-            .collect();
-        let none_on = offered.iter().all(|(_, _, on)| !on);
         div()
             .absolute()
             .right_3()
@@ -566,15 +652,7 @@ impl PlayerView {
             // A click here is for the list, not for what is behind it.
             .occlude()
             .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
-            .children(
-                (kind == TrackKind::Subtitle).then(|| row("None".to_owned(), None, none_on, cx)),
-            )
-            .children(
-                offered
-                    .into_iter()
-                    .map(|(name, id, on)| row(name, Some(id), on, cx))
-                    .collect::<Vec<_>>(),
-            )
+            .children(rows)
     }
 
     /// Answers what the session asks for until it asks for nothing more, then tells the source
@@ -638,11 +716,23 @@ impl PlayerView {
     fn locate(&mut self, queue_id: QueueId, item: ItemId, cx: &mut Context<Self>) {
         let locating = self.source.locate(&item, &self.capabilities);
         self.items.insert(queue_id, item);
+        let asked = self.located.get(&queue_id).map_or(0, |asked| asked + 1);
+        self.located.insert(queue_id, asked);
         cx.spawn(async move |this, cx| {
             let located = locating.await;
             this.update(cx, |this, cx| {
+                if this.located.get(&queue_id) != Some(&asked) {
+                    // Asked again since, as after a second change of quality: that answer
+                    // is the one to play.
+                    return;
+                }
                 match located {
-                    Ok(Located { request, note }) => {
+                    Ok(Located { mut request, note }) => {
+                        if let Some((_, from)) =
+                            this.go_on_from.take_if(|(item, _)| *item == queue_id)
+                        {
+                            request.start = from;
+                        }
                         if let Some(note) = note {
                             this.notes.insert(queue_id, note);
                         }
@@ -660,12 +750,9 @@ impl PlayerView {
     }
 
     fn report(&mut self, report: Report) {
-        let item = if report.kind == ReportKind::Stopped {
-            self.items.remove(&report.item)
-        } else {
-            self.items.get(&report.item).cloned()
-        };
-        if let Some(item) = item {
+        // Kept after it stopped: the same entry of the queue may start again, as when it is
+        // located anew, and that start is asked for before this stop is told.
+        if let Some(item) = self.items.get(&report.item).cloned() {
             self.source.report(&item, report);
         }
     }
@@ -810,18 +897,22 @@ impl PlayerView {
             // Offered where there is a choice: a second audio track, any subtitles at all.
             .children(
                 (tracks::of_kind(self.tracks(), TrackKind::Audio).count() > 1).then(|| {
-                    button("audio", Icon::Audio).on_click(
-                        cx.listener(|this, _, _, cx| this.toggle_menu(TrackKind::Audio, cx)),
-                    )
+                    button("audio", Icon::Audio).on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_menu(Menu::Tracks(TrackKind::Audio), cx);
+                    }))
                 }),
             )
             .children(
                 (tracks::of_kind(self.tracks(), TrackKind::Subtitle).count() > 0).then(|| {
-                    button("subtitles", Icon::Subtitles).on_click(
-                        cx.listener(|this, _, _, cx| this.toggle_menu(TrackKind::Subtitle, cx)),
-                    )
+                    button("subtitles", Icon::Subtitles).on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_menu(Menu::Tracks(TrackKind::Subtitle), cx);
+                    }))
                 }),
             )
+            .children((!self.source.qualities().is_empty()).then(|| {
+                button("quality", Icon::Quality)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Quality, cx)))
+            }))
             .children((volume < 1.).then(|| {
                 div()
                     .flex_none()
@@ -929,7 +1020,7 @@ impl Render for PlayerView {
         }
         let heading = shown.then(|| self.heading(cx));
         let controls = shown.then(|| self.controls(window, cx));
-        let menu = self.menu.map(|kind| self.track_menu(kind, cx));
+        let menu = self.menu.map(|menu| self.open_menu(menu, cx));
         let picture = self.picture.as_ref();
         // Where the picture is below the window, the window paints nothing over it.
         let see_through = picture.is_some_and(Picture::shows_through_the_window);
@@ -965,6 +1056,9 @@ impl Render for PlayerView {
             }))
             .on_action(cx.listener(|this, _: &keys::NextSubtitles, _, cx| {
                 this.next_track(TrackKind::Subtitle, cx);
+            }))
+            .on_action(cx.listener(|this, _: &keys::NextQuality, _, cx| {
+                this.next_quality(cx);
             }))
             .on_action(cx.listener(|this, _: &keys::Back, window, cx| {
                 if this.menu.take().is_some() {
@@ -1063,14 +1157,18 @@ pub fn run<V: Render>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::Pending;
+    use crate::source::{Pending, Quality};
     use domain::{MediaKind, QueueItem};
     use gpui::{Modifiers, Pixels, Point, TestAppContext, VisualTestContext};
+    use player::reporting::ReportKind;
     use player::{
         LoadRequest,
         fake::{Call, FAKE_DURATION, FakeHandle, FakePlayer, fake_url},
     };
-    use std::cell::Cell;
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
 
     /// This many videos, "Item 1" and so on, each of which the fake player takes three minutes
     /// to play.
@@ -1120,10 +1218,97 @@ mod tests {
         options: PlayerOptions,
         cx: &mut TestAppContext,
     ) -> (Entity<PlayerView>, FakeHandle, &mut VisualTestContext) {
+        playing_from(Box::new(Items(count)), options, cx)
+    }
+
+    /// One video that comes in three qualities. It notes which was picked and what it is
+    /// told about its playback.
+    struct Graded {
+        picked: Rc<Cell<usize>>,
+        told: Rc<RefCell<Vec<ReportKind>>>,
+    }
+
+    impl Source for Graded {
+        fn open(&mut self) -> Pending<Opened> {
+            Items(1).open()
+        }
+
+        fn locate(&mut self, item: &ItemId, can: &PlayerCapabilities) -> Pending<Located> {
+            Items(1).locate(item, can)
+        }
+
+        fn qualities(&self) -> Vec<Quality> {
+            (0..3)
+                .map(|index| Quality {
+                    name: format!("Quality {index}"),
+                    on: index == self.picked.get(),
+                })
+                .collect()
+        }
+
+        fn set_quality(&mut self, index: usize) {
+            self.picked.set(index);
+        }
+
+        fn report(&mut self, _: &ItemId, report: Report) {
+            self.told.borrow_mut().push(report.kind);
+        }
+    }
+
+    #[gpui::test]
+    fn a_quality_is_picked_and_playback_goes_on_from_where_it_was(cx: &mut TestAppContext) {
+        let (picked, told) = (Rc::new(Cell::new(0)), Rc::default());
+        let source = Graded {
+            picked: picked.clone(),
+            told: Rc::clone(&told),
+        };
+        let (view, handle, cx) = playing_from(Box::new(source), PlayerOptions::default(), cx);
+        let click = |on: &'static str, cx: &mut VisualTestContext| {
+            let at = cx.debug_bounds(on).unwrap().center();
+            cx.simulate_click(at, Modifiers::none());
+        };
+        // A minute in.
+        handle.advance_time(Duration::from_secs(60), Instant::now());
+        hear(&view, &handle, cx);
+        handle.clear_calls();
+
+        click("quality", cx);
+        assert!(cx.debug_bounds("quality-0").is_some() && cx.debug_bounds("quality-2").is_some());
+        click("quality-2", cx);
+        hear(&view, &handle, cx);
+        assert_eq!(picked.get(), 2);
+        assert_eq!(cx.debug_bounds("quality-2"), None, "the list closes");
+        // The item is located again and goes on from where it was.
+        let mut again = LoadRequest::new(fake_url(&ItemId::from("item-1")), MediaKind::Video);
+        again.start = Duration::from_secs(60);
+        assert_eq!(handle.calls(), [Call::Load(again.clone())]);
+        // To the source that is one playback over and another begun.
+        assert_eq!(
+            *told.borrow(),
+            [
+                ReportKind::Started,
+                ReportKind::Stopped,
+                ReportKind::Started
+            ]
+        );
+
+        // The key goes to the next one, around to the first. Pressed twice before anything
+        // is located, the item is still to go on from where it was, and plays once.
+        handle.clear_calls();
+        cx.simulate_keystrokes("q q");
+        hear(&view, &handle, cx);
+        assert_eq!(picked.get(), 1);
+        assert_eq!(handle.calls(), [Call::Load(again)]);
+    }
+
+    fn playing_from(
+        source: Box<dyn Source>,
+        options: PlayerOptions,
+        cx: &mut TestAppContext,
+    ) -> (Entity<PlayerView>, FakeHandle, &mut VisualTestContext) {
         let (player, handle) = FakePlayer::with_handle();
         let (view, cx) = cx.add_window_view(|window, cx| {
             keys::bind(cx);
-            let source = Box::new(Items(count));
             PlayerView::with_player(Box::new(player), source, options, window, cx)
         });
         hear(&view, &handle, cx);
@@ -1281,6 +1466,9 @@ mod tests {
             let at = cx.debug_bounds(on).unwrap().center();
             cx.simulate_click(at, Modifiers::none());
         };
+
+        // A source with one quality to its name has no button for choosing it.
+        assert_eq!(cx.debug_bounds("quality"), None);
 
         // The list opens on its button and closes on it again, on escape, and on a click
         // beside it, none of which touches playback.

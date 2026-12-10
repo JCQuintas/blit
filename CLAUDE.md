@@ -32,7 +32,7 @@ Jellyfin client on GPUI (desktop + web).
   Blitfin's grid, if it has items).
 - `--keys "space right"` with `--check` presses those keys halfway through; `wait:<seconds>`,
   `type:<text>`, `close` and `quit` can stand among them. The player's keys are in `crates/app/src/keys.rs`
-  (docs/decisions/0018), the grid's in `crates/blitfin/src/browse.rs`.
+  (docs/decisions/0018, 0032), the grid's in `crates/blitfin/src/browse.rs`.
 - `BLIT_LOG=info` or `BLITFIN_LOG=info` makes a program say more on standard error (default
   `warn`), including what mpv itself reports, such as the decoder it picked. `debug` adds a
   great deal from the graphics stack. Blitfin's settings live under the identifier `dev.jcquintas.blitfin`;
