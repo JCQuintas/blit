@@ -29,7 +29,18 @@ the keyboard and the pointer, for every screen of both programs.
   A stick counts as pushed past 0.6 of its travel and as let go under 0.35.
 - **What has no button is in a list.** In the grid the start button opens a list of what else
   there is to do there: search, go to a letter, genre, year, what is shown, the order, play
-  from the start, sign out.
+  from the start, sign out. On a page about one thing it has the search, play from the start
+  and sign out, and the page's own line says what accept does in the button's name.
+- **Letters come from a board of keys on screen** (`crates/blitfin/src/keyboard.rs`): four
+  rows of ten and a row of five wide keys, a page of letters and digits and a page of signs,
+  shift for one letter. The view that has the text owns the board; while it is open that
+  view's key context has no bindings, so every key reaches its key handler, which asks the
+  board first. A real keyboard goes on typing meanwhile. In the sign-in form accept on a
+  field brings it; a search opens with it when a controller has been used in this run, and
+  without it otherwise.
+- **A line says what the buttons do** on every screen, once a controller has been used and
+  not before, in the words of the controller used last: A and B, ✕ and ○, the Nintendo names.
+  It names the buttons somebody would not guess, not all of them.
 
 | Button | Player | Grid | A list in the grid |
 |---|---|---|---|
@@ -44,6 +55,17 @@ the keyboard and the pointer, for every screen of both programs.
 | start | pause, go on | the list of what else | close |
 | left stick pressed | sound off, on | favourite or not | |
 | right stick pressed | full screen | go to a letter | |
+
+| Button | Sign-in form | Search | The board of keys |
+|---|---|---|---|
+| D-pad, sticks | up and down the fields | move in what was found | move over the keys |
+| accept | the board of keys | open, play | type the key |
+| back | | back | put the board away |
+| west | | the board of keys | erase |
+| north | | the page about it | space |
+| left, right bumper | | a page up, down | shift, the signs |
+| left, right trigger | | the first, the last card | the field before, after |
+| start | sign in | | put the board away |
 
 - **`pageup` and `pagedown`** came with it for the keyboard: three rows of cards, or eleven
   rows of a list.
@@ -67,7 +89,13 @@ the keyboard and the pointer, for every screen of both programs.
   let go; a held way repeats after a while, once however late.
 - `crates/app/src/window.rs`: in the test window a controller's presses do what the keys do
   (pause, steps, volume, sound off, along the queue, back), and the window knows whose
-  buttons they were.
+  buttons they were; the line about the buttons is there from the first press on.
+- `crates/blitfin/src/keyboard.rs`: the board is gone over and stops at its edges, types what
+  it is on, shift holds for one letter and the signs stay, the wide keys and the buttons'
+  shortcuts do what they say, and every sign of the ASCII set is on one page or the other.
+- `crates/blitfin/src/sign_in.rs`: in the test window a controller fills the form in with the
+  board and sends it off, a real keyboard types meanwhile, and the ways go from field to
+  field.
 - Real runs on macOS, 2026-12-10, with scripted presses, read from the check's line:
 
 | Presses | Result |
@@ -93,15 +121,41 @@ the keyboard and the pointer, for every screen of both programs.
 | the long clip: `west`, `select` | Portuguese subtitles, 20 Mbps |
 | playing: `back` | the grid, on that movie |
 | an episode: `rb` | the next one, 2 of 4 |
+| in Stacks: `select` | the search, with the board |
+| then `down` `down` `accept` | "z" searched for, "Zinc Bars" found |
+| then `start`; then `west` | the board away, the ways move in what was found; the board again |
+| "z", then `west` on the board | nothing searched for |
+| "Sable b" typed, the capital by `lb`, the space by `north` | 2 found, "Sable Bars" first |
+| `back`; `back` | the board away; out of the search |
+| the search by `/` on the keyboard | no board |
+| on the page about a movie: `start` | Search, Play from the start, Sign out; the page reads "A plays it" |
+| then `accept`, "z" on the board | the search from there finds "Zinc Bars" |
+| no settings: `accept` | the form, with the board, on the address |
+| 167 presses: the test server's address, a name, a password; `start` `start` | signed in, at home |
+| started again | at home without the form |
+| `start`, the last row, `accept` | signed out, the form with address and name |
+
+- **Seen in a window** on macOS the same day, once the screen was unlocked, in pictures the
+  check took: the grid with its line about the buttons, a page down and the last card (the
+  120th, past the first hundred fetched) in view; the lists of what else, of genres, of
+  letters and of years, each on the row the presses went to, the years at their last row and
+  the letters at "W" scrolled into view; the page about a movie; the player paused with its
+  line under the title; the form with its line; the board of keys in the search and in the
+  form, on its page of signs with shift on. Two flaws showed and were put right: the row a
+  list is on was only as wide as its words, and the form's line read badly.
 
 ## Not done, not verified
 
-- **No real controller was used.** None is at hand, and the Mac's screen was locked. So that
-  `gilrs` sees a controller, that its buttons arrive as the ones meant, and that kinds are
-  told right from real names is not verified on any system; everything from the reading
-  thread on is. See `docs/qa-checklist.md`.
-- Typing: the sign-in form and the search take letters, and a controller has none yet.
-- Nothing on screen says what a button does.
+- **No real controller was used.** None is at hand. So that `gilrs` sees a controller, that
+  its buttons arrive as the ones meant, and that kinds are told right from real names is not
+  verified on any system; everything from the reading thread on is. See
+  `docs/qa-checklist.md`.
+- The line about the buttons was seen in an Xbox controller's words only; the others are
+  tested as text.
+- The board of keys is pressed by a controller, not clicked. It has the ASCII signs and a few
+  more, no letters with accents; a held way crosses it at the pace of everything else.
+- A search that a controller opened in a run where the keyboard is used afterwards still
+  comes with the board, until `back` puts it away.
 - The player's menus open by pointer only; a controller goes through tracks and qualities
   one by one, as the keys do. The seek bar is stepped along, not dragged.
 - The triggers are buttons: how far one is pulled makes no difference.

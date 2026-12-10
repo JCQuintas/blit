@@ -21,6 +21,23 @@ actions!(
     ]
 );
 
+/// What a controller's buttons do in the player, for the line that says so
+/// (`pad::legend`).
+pub(crate) const PAD_LEGEND: [(crate::pad::Button, &str); 9] = {
+    use crate::pad::Button as B;
+    [
+        (B::Accept, "pause"),
+        (B::West, "subtitles"),
+        (B::North, "audio"),
+        (B::Select, "quality"),
+        (B::LeftBumper, "previous"),
+        (B::RightBumper, "next"),
+        (B::LeftStick, "sound"),
+        (B::RightStick, "full screen"),
+        (B::Back, "back"),
+    ]
+};
+
 /// The key context of the player window's root.
 pub(crate) const CONTEXT: &str = "Player";
 

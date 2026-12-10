@@ -4,12 +4,14 @@
 //! pasted at its end and gives up its last character to backspace. No cursor to move, no
 //! selection, and no composing of characters out of several keys.
 
+use crate::keyboard::{Keyboard, Typed};
+use app::pad;
 use gpui::{
     App, Context, Div, EventEmitter, FocusHandle, KeyBinding, KeyDownEvent, Stateful, Window,
     actions, div, prelude::*, px, rgb,
 };
 
-actions!(sign_in, [NextField, PreviousField, Submit, Paste]);
+actions!(sign_in, [NextField, PreviousField, Submit, Paste, Keys]);
 
 /// The platform's key for pasting.
 const PASTE_KEY: &str = if cfg!(target_os = "macos") {
@@ -20,6 +22,9 @@ const PASTE_KEY: &str = if cfg!(target_os = "macos") {
 
 /// The key context of the form.
 const CONTEXT: &str = "SignIn";
+/// And while the board of keys is on screen: no bindings, every key is for the board or is
+/// typed (`keyboard`).
+const TYPING: &str = "SignInTyping";
 
 pub(crate) fn bind_keys(cx: &mut App) {
     let context = Some(CONTEXT);
@@ -28,8 +33,23 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-tab", PreviousField, context),
         KeyBinding::new("enter", Submit, context),
         KeyBinding::new(PASTE_KEY, Paste, context),
+        // No field has anything to move through, so the arrows go from field to field; they
+        // are a controller's ways to move. Its buttons (`app::pad`): one brings the board of
+        // keys to type with, one sends the form off.
+        KeyBinding::new("up", PreviousField, context),
+        KeyBinding::new("down", NextField, context),
+        KeyBinding::new("padaccept", Keys, context),
+        KeyBinding::new("padstart", Submit, context),
     ]);
 }
+
+/// What a controller's buttons do in the form, for the line that says so.
+const PAD_LEGEND: [(pad::Button, &str); 3] = [
+    // Both ways, said as one.
+    (pad::Button::Up, "↓ field"),
+    (pad::Button::Accept, "type"),
+    (pad::Button::Start, "sign in"),
+];
 
 /// The fields, in the order they are shown and gone through.
 const ADDRESS: usize = 0;
@@ -54,6 +74,8 @@ pub(crate) struct SignInForm {
     problem: Option<String>,
     /// Sent off and not answered yet: nothing is taken meanwhile.
     busy: bool,
+    /// The board of keys, while somebody types with a controller.
+    keyboard: Option<Keyboard>,
     focus: FocusHandle,
 }
 
@@ -68,6 +90,7 @@ impl SignInForm {
             current,
             problem: None,
             busy: false,
+            keyboard: None,
             focus: cx.focus_handle(),
         }
     }
@@ -88,7 +111,7 @@ impl SignInForm {
     /// For a scripted run: what the form shows, without the password.
     pub(crate) fn summary(&self) -> String {
         format!(
-            "address={:?} user={:?} password={} busy={} problem={:?}",
+            "address={:?} user={:?} password={} busy={} problem={:?}{}",
             self.fields[ADDRESS],
             self.fields[USER],
             if self.fields[PASSWORD].is_empty() {
@@ -97,7 +120,12 @@ impl SignInForm {
                 "given"
             },
             self.busy,
-            self.problem
+            self.problem,
+            if self.keyboard.is_some() {
+                format!(" keyboard=open field={}", self.current)
+            } else {
+                String::new()
+            }
         )
     }
 
@@ -125,13 +153,28 @@ impl SignInForm {
         if key.modifiers.platform || key.modifiers.control {
             return;
         }
-        if key.key == "backspace" {
-            if !self.busy {
-                self.fields[self.current].pop();
-                cx.notify();
+        // The board on screen is asked first: the keys that are a controller's are its own.
+        let typed = self.keyboard.as_mut().and_then(|board| board.key(&key.key));
+        match typed {
+            Some(Typed::Text(character)) => self.insert(&character.to_string(), cx),
+            Some(Typed::Erase) => self.erase(),
+            Some(Typed::Done) => self.keyboard = None,
+            Some(Typed::NextField) => self.step(true, cx),
+            Some(Typed::PreviousField) => self.step(false, cx),
+            Some(Typed::Nothing) => {}
+            None if key.key == "backspace" => self.erase(),
+            None => {
+                if let Some(typed) = &key.key_char {
+                    self.insert(&typed.clone(), cx);
+                }
             }
-        } else if let Some(typed) = &key.key_char {
-            self.insert(&typed.clone(), cx);
+        }
+        cx.notify();
+    }
+
+    fn erase(&mut self) {
+        if !self.busy {
+            self.fields[self.current].pop();
         }
     }
 
@@ -149,7 +192,7 @@ impl SignInForm {
             cx.notify();
             return;
         }
-        (self.busy, self.problem) = (true, None);
+        (self.busy, self.problem, self.keyboard) = (true, None, None);
         cx.emit(Filled {
             address: self.fields[ADDRESS].trim().to_owned(),
             user: self.fields[USER].trim().to_owned(),
@@ -216,18 +259,73 @@ impl Render for SignInForm {
             (None, true) => ("signing in".to_owned(), false),
             (None, false) => (String::new(), false),
         };
-        div()
-            .size_full()
+        let typing = self.keyboard.is_some();
+        let kind = cx
+            .try_global::<pad::InUse>()
+            .map_or(pad::Kind::default(), |in_use| in_use.0);
+        let submit = div()
+            .id("submit")
+            .debug_selector(|| "submit".to_owned())
+            .h(px(36.))
             .flex()
             .items_center()
             .justify_center()
+            .rounded_md()
+            .bg(if self.busy {
+                rgb(0x374151)
+            } else {
+                rgb(0x2563eb)
+            })
+            .cursor_pointer()
+            .child("Sign in")
+            .on_click(cx.listener(|this, _, _, cx| this.submit(cx)));
+        let form = div()
+            .w(px(360.))
+            .flex()
+            .flex_col()
+            .gap_4()
+            // The board takes the room of the heading and the button while it is there.
+            .when(!typing, |form| {
+                form.child(div().text_xl().child("Sign in to a Jellyfin server"))
+            })
+            .children(fields)
+            .when(!typing, |form| form.child(submit))
+            // What a controller's buttons do here, once one has been used.
+            .children(
+                pad::legend(&PAD_LEGEND, cx)
+                    .filter(|_| !typing)
+                    .map(|legend| {
+                        div()
+                            .text_xs()
+                            .text_color(rgb(0x9ca3af))
+                            .debug_selector(|| "pad-legend".to_owned())
+                            .child(legend)
+                    }),
+            )
+            .child(
+                div()
+                    .h(px(40.))
+                    .text_sm()
+                    .text_color(if wrong { rgb(0xfca5a5) } else { rgb(0x9ca3af) })
+                    .child(note),
+            );
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
             .bg(rgb(0x0b0f19))
             .text_color(rgb(0xf9fafb))
             .track_focus(&self.focus)
-            .key_context(CONTEXT)
+            .key_context(if typing { TYPING } else { CONTEXT })
             .on_action(cx.listener(|this, _: &NextField, _, cx| this.step(true, cx)))
             .on_action(cx.listener(|this, _: &PreviousField, _, cx| this.step(false, cx)))
             .on_action(cx.listener(|this, _: &Submit, _, cx| this.submit(cx)))
+            .on_action(cx.listener(|this, _: &Keys, _, cx| {
+                if !this.busy {
+                    this.keyboard = Some(Keyboard::default());
+                    cx.notify();
+                }
+            }))
             .on_action(cx.listener(|this, _: &Paste, _, cx| {
                 if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
                     this.insert(&text, cx);
@@ -236,38 +334,13 @@ impl Render for SignInForm {
             .on_key_down(cx.listener(|this, event, _, cx| this.key_down(event, cx)))
             .child(
                 div()
-                    .w(px(360.))
+                    .flex_1()
                     .flex()
-                    .flex_col()
-                    .gap_4()
-                    .child(div().text_xl().child("Sign in to a Jellyfin server"))
-                    .children(fields)
-                    .child(
-                        div()
-                            .id("submit")
-                            .debug_selector(|| "submit".to_owned())
-                            .h(px(36.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_md()
-                            .bg(if self.busy {
-                                rgb(0x374151)
-                            } else {
-                                rgb(0x2563eb)
-                            })
-                            .cursor_pointer()
-                            .child("Sign in")
-                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
-                    )
-                    .child(
-                        div()
-                            .h(px(40.))
-                            .text_sm()
-                            .text_color(if wrong { rgb(0xfca5a5) } else { rgb(0x9ca3af) })
-                            .child(note),
-                    ),
+                    .items_center()
+                    .justify_center()
+                    .child(form),
             )
+            .children(self.keyboard.map(|keyboard| keyboard.render(kind, true)))
     }
 }
 
@@ -357,6 +430,59 @@ mod tests {
         }));
         cx.simulate_keystrokes("b o enter");
         assert_eq!(sent.borrow()[0].1, "bo");
+    }
+
+    #[gpui::test]
+    fn a_controller_fills_the_form_in_with_the_board_of_keys(cx: &mut TestAppContext) {
+        let (view, sent, cx) = form("", "", cx);
+        let board = |cx: &mut VisualTestContext| cx.debug_bounds("keyboard").is_some();
+        assert!(!board(cx));
+
+        // Accept brings the board; on it accept types what it is on, which is "q" at first.
+        cx.simulate_keystrokes("padaccept padaccept right padaccept");
+        assert!(board(cx));
+        assert_eq!(fields(&view, cx), ["qw", "", ""]);
+        // West takes a letter back, the left bumper is shift for one, north is a space that
+        // the form takes off the ends.
+        cx.simulate_keystrokes("padwest padlb padaccept padnorth");
+        assert_eq!(fields(&view, cx), ["qW ", "", ""]);
+        // The right trigger goes on to the next field with the board still there; the left
+        // one back.
+        cx.simulate_keystrokes("padrt padaccept padrt padrb padaccept padlt padaccept");
+        assert_eq!(fields(&view, cx), ["qW ", "w_", "_"]);
+        // A real keyboard types meanwhile.
+        cx.simulate_input("x");
+        assert_eq!(fields(&view, cx)[1], "w_x");
+
+        // Start puts the board away, and then sends the form off.
+        cx.simulate_keystrokes("padstart");
+        assert!(!board(cx) && sent.borrow().is_empty());
+        cx.simulate_keystrokes("padstart");
+        assert_eq!(
+            *sent.borrow(),
+            [("qW".to_owned(), "w_x".to_owned(), "_".to_owned())]
+        );
+    }
+
+    #[gpui::test]
+    fn the_ways_to_move_go_from_field_to_field(cx: &mut TestAppContext) {
+        let (view, _, cx) = form("", "", cx);
+        let current = |cx: &mut VisualTestContext| view.read_with(cx, |form, _| form.current);
+        cx.simulate_keystrokes("down down");
+        assert_eq!(current(cx), PASSWORD);
+        cx.simulate_keystrokes("down up");
+        assert_eq!(current(cx), PASSWORD);
+        cx.simulate_keystrokes("up");
+        assert_eq!(current(cx), USER);
+        // Once a controller has been used, a line says what its buttons do here.
+        assert!(cx.debug_bounds("pad-legend").is_none());
+        cx.update(|_, cx| cx.set_global(pad::InUse(pad::Kind::Nintendo)));
+        view.update(cx, |_, cx| cx.notify());
+        assert!(cx.debug_bounds("pad-legend").is_some());
+        // Back closes the board too, and what was typed stays.
+        cx.simulate_keystrokes("padaccept padaccept padback");
+        assert!(cx.debug_bounds("keyboard").is_none());
+        assert_eq!(fields(&view, cx), ["", "q", ""]);
     }
 
     #[gpui::test]

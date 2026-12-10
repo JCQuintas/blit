@@ -990,6 +990,13 @@ impl PlayerView {
                     .clone()
                     .map(|problem| plate().text_color(rgb(0xfca5a5)).child(problem)),
             )
+            // What a controller's buttons do, once one has been used.
+            .children(pad::legend(&keys::PAD_LEGEND, cx).map(|legend| {
+                plate()
+                    .text_xs()
+                    .debug_selector(|| "pad-legend".to_owned())
+                    .child(legend)
+            }))
     }
 
     /// The bottom of the window: pause, the seek bar, sound, full screen.
@@ -1624,7 +1631,10 @@ mod tests {
         };
         use pad::Button as B;
 
+        // Nothing says what a controller's buttons do until one is used.
+        assert!(cx.debug_bounds("pad-legend").is_none());
         press(B::Accept, cx);
+        assert!(cx.debug_bounds("pad-legend").is_some());
         press(B::Start, cx);
         assert_eq!(
             handle.calls(),

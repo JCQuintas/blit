@@ -97,15 +97,14 @@ Status: accepted (2026-12-10). The "filters (genre, year, …)" and the "alphabe
 
 ## Not done, not verified
 
-- **Not seen in a window.** The Mac's screen was locked for these runs, where keys arrive
-  and nothing is painted. How the list looks, and a click on a row, are still to see.
-- The lists of Stacks are longer than their twelve rows (15, 27 and 67), and the keys went to
-  their ends; whether the row the keys are on is in view was not seen. Nor whether the grid
-  has scrolled to where the selection went.
+- Seen in a window only later, on macOS on 2026-12-10 with a controller's presses
+  (docs/decisions/0035): the lists sit under the top line at the right, over the cards, and
+  at the end of a list longer than its twelve rows the row the keys are on is in view, as is
+  the grid's last card. A click on a row is still to try.
 - A place past what has been fetched so far becomes the last card fetched. Stacks is there
   whole in well under a second, so that was not met.
 - Letters are A to Z. A name that begins with another letter is reached by the arrows.
 - A click beside the list does not close it; escape does.
 - One genre and one year, not several. No filter by tag, rating or studio.
 - Not kept between runs, and not per library.
-- No page up or down.
+- Page up and down came with the controllers (docs/decisions/0035).

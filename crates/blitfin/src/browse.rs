@@ -3,10 +3,11 @@
 //! season) to what plays.
 
 use crate::{
+    keyboard::{Keyboard, Typed},
     paths,
     server::{Connection, Mark},
 };
-use app::Icon;
+use app::{Icon, pad};
 use domain::{
     Details, ImageKind, ItemId, ItemImage, ItemKind, MediaItem, MediaKind, Person, PersonKind,
     UserData,
@@ -54,7 +55,8 @@ actions!(
         Last,
         PageUp,
         PageDown,
-        Options
+        Options,
+        Keys
     ]
 );
 
@@ -65,6 +67,9 @@ const CONTEXT: &str = "Browse";
 const SEARCHING: &str = "BrowseSearch";
 /// How long nothing has to be typed before the server is asked.
 const SEARCH_PAUSE: Duration = Duration::from_millis(300);
+/// The key context of the grid while the board of keys is on screen for a search: no
+/// bindings, every key is for the board or is typed (`keyboard`).
+const TYPING: &str = "BrowseTyping";
 /// The key context of the grid while a list to pick from is open over it: the keys are the
 /// list's.
 const CHOOSING: &str = "BrowseChoice";
@@ -130,6 +135,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("padaccept", Open, searching),
         KeyBinding::new("padback", Back, searching),
         KeyBinding::new("padnorth", About, searching),
+        // The board of keys again, to go on typing.
+        KeyBinding::new("padwest", Keys, searching),
         KeyBinding::new("padlb", PageUp, searching),
         KeyBinding::new("padrb", PageDown, searching),
         KeyBinding::new("padlt", First, searching),
@@ -446,23 +453,31 @@ fn credits(people: &[Person]) -> Vec<String> {
     .collect()
 }
 
-/// What enter does on a page's own card, and where the user stands with it.
-fn page_hint(item: &MediaItem) -> String {
+/// What enter does on a page's own card, and where the user stands with it. With a
+/// controller in use, in the words of its buttons.
+fn page_hint(item: &MediaItem, pad: Option<pad::Kind>) -> String {
     let left = item.user_data.resume_position.as_secs();
+    let (enter, over) = match pad {
+        Some(kind) => (
+            kind.label(pad::Button::Accept),
+            format!("{} has starting over", kind.label(pad::Button::Start)),
+        ),
+        None => ("enter", "shift-enter starts it over".to_owned()),
+    };
     if item.is_folder {
-        "enter opens it".to_owned()
+        format!("{enter} opens it")
     } else if item.playable != Some(MediaKind::Video) {
         "this does not play here".to_owned()
     } else if left > 0 {
         format!(
-            "left off at {}:{:02} · enter goes on from there · shift-enter starts it over",
+            "left off at {}:{:02} · {enter} goes on from there · {over}",
             left / 60,
             left % 60
         )
     } else if item.user_data.played {
-        "watched · enter plays it again".to_owned()
+        format!("watched · {enter} plays it again")
     } else {
-        "enter plays it".to_owned()
+        format!("{enter} plays it")
     }
 }
 
@@ -714,6 +729,8 @@ pub(crate) struct Browse {
     only: Only,
     /// A list to pick a genre or a year from, while it is open.
     choice: Option<Choice>,
+    /// The board of keys, while somebody types what to search for with a controller.
+    keyboard: Option<Keyboard>,
     /// Where home, which is longer than a window, is scrolled to.
     home_scroll: ScrollHandle,
     /// An episode was picked, and the episodes of its series are being asked for.
@@ -761,6 +778,7 @@ impl Browse {
             order: Order::Name,
             only: Only::Everything,
             choice: None,
+            keyboard: None,
             home_scroll: ScrollHandle::new(),
             sending_for_series: Task::ready(()),
             marks_to_send: VecDeque::new(),
@@ -919,8 +937,8 @@ impl Browse {
 
     /// Opens the list of those.
     fn choose_option(&mut self, cx: &mut Context<Self>) {
-        // Not over a page about one thing, nor while searching: their keys are their own.
-        if self.level().about.is_some() || self.level().search.is_some() {
+        // Not while searching: every key there is for what is searched for.
+        if self.level().search.is_some() {
             return;
         }
         let rows = self.options().into_iter().skip(1);
@@ -948,6 +966,36 @@ impl Browse {
             Opt::Order => self.change_order(cx),
             Opt::FromStart => self.open(self.level().selected, true, cx),
             Opt::SignOut => cx.emit(Leave),
+        }
+    }
+
+    /// What a controller's buttons do where the user is, for the line that says so.
+    fn pad_says(&self) -> &'static [(pad::Button, &'static str)] {
+        use pad::Button as B;
+        let level = self.level();
+        if self.choice.is_some() {
+            &[(B::Accept, "pick"), (B::Back, "close")]
+        } else if level.search.is_some() {
+            &[
+                (B::Accept, "open"),
+                (B::West, "keys"),
+                (B::North, "about"),
+                (B::Back, "back"),
+            ]
+        } else if level.about.is_some() {
+            &[(B::Accept, "open"), (B::Start, "more"), (B::Back, "back")]
+        } else {
+            const GRID: [(B, &str); 7] = [
+                (B::Accept, "open"),
+                (B::West, "watched"),
+                (B::North, "about"),
+                (B::LeftStick, "favourite"),
+                (B::Select, "search"),
+                (B::Start, "more"),
+                (B::Back, "back"),
+            ];
+            // From home there is no way back.
+            if self.at_home() { &GRID[..6] } else { &GRID }
         }
     }
 
@@ -1138,6 +1186,8 @@ impl Browse {
             let row = div()
                 .id(("choice-row", index))
                 .h(px(CHOICE_ROW))
+                // The whole width, so that the row the list is on shows as one.
+                .w_full()
                 .px_2()
                 .flex()
                 .items_center()
@@ -1413,10 +1463,15 @@ impl Browse {
             .filter(|(name, _)| !name.is_empty())
             .map(|(name, count)| format!("{name}: {count}"))
             .collect();
+        let board = if self.keyboard.is_some() {
+            " keyboard=open"
+        } else {
+            ""
+        };
         let search = level
             .search
             .as_ref()
-            .map_or_else(String::new, |term| format!(" search={term:?}"));
+            .map_or_else(String::new, |term| format!(" search={term:?}{board}"));
         // A list that is open: its rows once it has them, and the one the keys are on.
         let list = self.choice.as_ref().map_or_else(String::new, |choice| {
             format!(" list={:?} row={}", choice.names(), choice.selected)
@@ -1437,7 +1492,11 @@ impl Browse {
                 " page={:?} credits={:?} hint={:?}",
                 facts(details),
                 credits(&details.people),
-                level.items.first().map(page_hint).unwrap_or_default()
+                level
+                    .items
+                    .first()
+                    .map(|item| page_hint(item, None))
+                    .unwrap_or_default()
             )
         });
         println!(
@@ -1506,8 +1565,8 @@ impl Browse {
         let Some(item) = self.card_item(index).cloned() else {
             return;
         };
-        // A list left open does not come along.
-        self.choice = None;
+        // A list left open does not come along, nor the board of keys.
+        (self.choice, self.keyboard) = (None, None);
         let level = self.level_mut();
         (level.selected, level.moved) = (index, true);
         if item.is_folder {
@@ -1665,6 +1724,8 @@ impl Browse {
         let mut level = Level::new("Search".to_owned(), None);
         level.search = Some(String::new());
         self.levels.push(level);
+        // With the board of keys, for somebody who has been using a controller.
+        self.keyboard = cx.try_global::<pad::InUse>().map(|_| Keyboard::default());
         self.reload(cx);
     }
 
@@ -1688,19 +1749,33 @@ impl Browse {
             }
             return;
         }
+        // The board on screen is asked first: the keys that are a controller's are its own.
+        let typed = self.keyboard.as_mut().and_then(|board| board.key(&key.key));
+        if typed == Some(Typed::Done) {
+            self.keyboard = None;
+        }
+        cx.notify();
         let Some(term) = &mut self.level_mut().search else {
             return;
         };
-        if key.key == "backspace" {
-            if term.pop().is_none() {
-                return self.back(cx);
+        match typed {
+            Some(Typed::Text(character)) => term.push(character),
+            Some(Typed::Erase) => {
+                term.pop();
             }
-        } else if let Some(typed) = &key.key_char {
-            term.extend(typed.chars().filter(|character| !character.is_control()));
-        } else {
-            return;
+            Some(_) => return,
+            None if key.key == "backspace" => {
+                if term.pop().is_none() {
+                    return self.back(cx);
+                }
+            }
+            None => match &key.key_char {
+                Some(typed) => {
+                    term.extend(typed.chars().filter(|character| !character.is_control()));
+                }
+                None => return,
+            },
         }
-        cx.notify();
         // Replacing the task drops the wait that was running.
         self.level_mut().loading = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SEARCH_PAUSE).await;
@@ -1716,6 +1791,7 @@ impl Browse {
         }
         if self.levels.len() > 1 {
             self.levels.pop();
+            self.keyboard = None;
             // What was watched down there may show up here.
             self.reload(cx);
             cx.notify();
@@ -2014,12 +2090,10 @@ impl Browse {
                 );
         }
         if let Some(item) = level.items.first() {
-            words = words.child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(0x60a5fa))
-                    .child(page_hint(item)),
-            );
+            words = words.child(div().text_sm().text_color(rgb(0x60a5fa)).child(page_hint(
+                item,
+                cx.try_global::<pad::InUse>().map(|in_use| in_use.0),
+            )));
         }
         let mut page = div()
             .id("page")
@@ -2234,7 +2308,9 @@ impl Render for Browse {
             .text_color(rgb(0xf9fafb))
             .track_focus(&self.focus)
             .relative()
-            .key_context(if self.choice.is_some() {
+            .key_context(if searching && self.keyboard.is_some() {
+                TYPING
+            } else if self.choice.is_some() {
                 CHOOSING
             } else if searching {
                 SEARCHING
@@ -2256,6 +2332,10 @@ impl Render for Browse {
             .on_action(cx.listener(|this, _: &PageDown, _, cx| this.page_along(true, cx)))
             .on_action(cx.listener(|this, _: &Options, _, cx| {
                 this.choose(Pick::Options, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Keys, _, cx| {
+                this.keyboard = Some(Keyboard::default());
+                cx.notify();
             }))
             .on_action(cx.listener(|this, _: &Search, _, cx| this.search(cx)))
             .on_action(cx.listener(|this, _: &ChangeOrder, _, cx| this.change_order(cx)))
@@ -2287,6 +2367,31 @@ impl Render for Browse {
             }))
             .child(self.heading(cx))
             .child(cards)
+            // What a controller's buttons do, once one has been used; the board of keys
+            // has a line of its own.
+            .children(
+                pad::legend(self.pad_says(), cx)
+                    .filter(|_| self.keyboard.is_none())
+                    .map(|legend| {
+                        div()
+                            .flex_none()
+                            .h(px(26.))
+                            .px(px(EDGE))
+                            .flex()
+                            .items_center()
+                            .text_xs()
+                            .text_color(rgb(0x9ca3af))
+                            .debug_selector(|| "pad-legend".to_owned())
+                            .child(legend)
+                    }),
+            )
+            .children(self.keyboard.filter(|_| searching).map(|keyboard| {
+                let in_use = cx.try_global::<pad::InUse>();
+                keyboard.render(
+                    in_use.map_or(pad::Kind::default(), |in_use| in_use.0),
+                    false,
+                )
+            }))
             .children(self.choice_list(cx))
     }
 }
@@ -2528,17 +2633,25 @@ mod tests {
     fn a_page_says_what_enter_will_do() {
         let mut movie = item(ItemKind::Movie, "A film");
         movie.playable = Some(MediaKind::Video);
-        assert_eq!(page_hint(&movie), "enter plays it");
+        assert_eq!(page_hint(&movie, None), "enter plays it");
+        assert_eq!(
+            page_hint(&movie, Some(pad::Kind::PlayStation)),
+            "✕ plays it"
+        );
         movie.user_data.played = true;
-        assert_eq!(page_hint(&movie), "watched · enter plays it again");
+        assert_eq!(page_hint(&movie, None), "watched · enter plays it again");
         movie.user_data.resume_position = Duration::from_secs(93);
         assert_eq!(
-            page_hint(&movie),
+            page_hint(&movie, None),
             "left off at 1:33 · enter goes on from there · shift-enter starts it over"
+        );
+        assert_eq!(
+            page_hint(&movie, Some(pad::Kind::Xbox)),
+            "left off at 1:33 · A goes on from there · Menu has starting over"
         );
         let mut series = item(ItemKind::Series, "A show");
         series.is_folder = true;
-        assert_eq!(page_hint(&series), "enter opens it");
+        assert_eq!(page_hint(&series, None), "enter opens it");
     }
 
     #[test]

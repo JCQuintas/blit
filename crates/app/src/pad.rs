@@ -214,6 +214,17 @@ pub struct InUse(pub Kind);
 
 impl gpui::Global for InUse {}
 
+/// A line that says what buttons do, in the words of the controller last used, for a screen
+/// to show. `None` while no controller has been used.
+pub fn legend(says: &[(Button, &str)], cx: &App) -> Option<String> {
+    let kind = cx.try_global::<InUse>()?.0;
+    let parts: Vec<String> = says
+        .iter()
+        .map(|(button, what)| format!("{} {what}", kind.label(*button)))
+        .collect();
+    Some(parts.join("   "))
+}
+
 /// Gives the window a press as the key it stands for.
 pub fn press(press: Press, window: &mut Window, cx: &mut App) {
     if cx.try_global::<InUse>() != Some(&InUse(press.kind)) {
@@ -444,6 +455,20 @@ mod tests {
             }
         }
         assert_eq!(Button::named("turbo"), None);
+    }
+
+    #[gpui::test]
+    fn what_buttons_do_is_said_in_the_words_of_the_controller_in_use(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let says = [(Button::Accept, "open"), (Button::West, "watched")];
+        cx.update(|cx| {
+            assert_eq!(legend(&says, cx), None);
+            cx.set_global(InUse(Kind::PlayStation));
+            assert_eq!(legend(&says, cx).as_deref(), Some("✕ open   □ watched"));
+            cx.set_global(InUse(Kind::Nintendo));
+            assert_eq!(legend(&says, cx).as_deref(), Some("A open   Y watched"));
+        });
     }
 
     #[test]

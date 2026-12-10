@@ -45,9 +45,8 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   unwatched, then only the favourites, then everything again. Mark something in Jellyfin's
   own web client and look again: it is there, or gone, at once.
 - [ ] In a library, `g` or a click on "any genre" at the top right opens a list of its
-  genres; `y` or "any year" one of its years. Never seen in a window so far: does the list sit
-  under the top line, at the right, over the cards? Arrows and enter pick, a click on a row
-  picks, escape closes. The first row shows everything again. Pick a genre and a year
+  genres; `y` or "any year" one of its years. Arrows and enter pick, escape closes (seen in a
+  window). A click on a row picks: never tried. The first row shows everything again. Pick a genre and a year
   together, and with "unwatched".
 - [ ] In a real library with dozens of genres and years: the list scrolls with the arrows and
   the wheel, and the row the keys are on stays in view.
@@ -122,6 +121,14 @@ Nothing here was ever tried with a real controller: only with presses made up by
 - [ ] In the player: A pauses, left and right step, up and down change the volume, the
   bumpers go along the queue, X and Y go through subtitles and audio, the left stick pressed
   switches the sound off, the right one goes full screen, B leaves.
+- [ ] Sign out, then sign in with the controller alone: up and down go through the fields, A
+  brings a board of keys, the bumpers switch to capitals and to signs, the triggers go to the
+  field before and after, the small right button puts the board away and then signs in.
+- [ ] The small left button in the grid searches with the board of keys; typing on it finds
+  things as typing on a keyboard does.
+- [ ] A line at the bottom of the grid, under the title in the player and under the form
+  says what the buttons do, in the words printed on the controller in the hand (A and B, ✕
+  and ○, Nintendo's). It is not there before a controller is used.
 - [ ] With another window in front, the controller does nothing here.
 - [ ] Rest a thumb on a stick without pushing it: nothing moves.
 

@@ -9,6 +9,8 @@ mod args;
 #[cfg(not(target_arch = "wasm32"))]
 mod browse;
 #[cfg(not(target_arch = "wasm32"))]
+mod keyboard;
+#[cfg(not(target_arch = "wasm32"))]
 mod paths;
 #[cfg(not(target_arch = "wasm32"))]
 mod remote;
