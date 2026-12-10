@@ -3,7 +3,7 @@
 use crate::{Error, Jellyfin, Result};
 use domain::{
     Details, ItemId, ItemImage, ItemKind, Library, LibraryKind, MediaItem, MediaKind, Page, Person,
-    PersonKind, UserData,
+    PersonKind, Segment, SegmentKind, UserData,
 };
 use jellyfin_api::types;
 use std::{collections::HashMap, time::Duration};
@@ -206,6 +206,22 @@ impl Jellyfin {
         })
     }
 
+    /// The stretches of an item that the server knows as its intro, its credits and the
+    /// like, in the order they come. A server knows of them only through a plugin that
+    /// finds them, so mostly there are none.
+    pub async fn segments(&self, item: &ItemId) -> Result<Vec<Segment>> {
+        let answer = self
+            .api
+            .get_item_segments()
+            .item_id(parse_id(item)?)
+            .send()
+            .await?
+            .into_inner();
+        let mut segments: Vec<Segment> = answer.items.iter().filter_map(segment).collect();
+        segments.sort_by_key(|segment| segment.start);
+        Ok(segments)
+    }
+
     /// What the server finds to be like an item, the most alike first.
     pub async fn similar(&self, item: &ItemId, limit: usize) -> Result<Vec<MediaItem>> {
         let answer = self
@@ -302,6 +318,21 @@ fn item_id(id: Uuid) -> ItemId {
 }
 
 /// Jellyfin counts time in ticks of 100 nanoseconds.
+/// A segment of a kind there is a name for, that ends after it starts.
+fn segment(dto: &types::MediaSegmentDto) -> Option<Segment> {
+    use types::MediaSegmentType as Type;
+    let kind = match dto.type_? {
+        Type::Intro => SegmentKind::Intro,
+        Type::Outro => SegmentKind::Outro,
+        Type::Recap => SegmentKind::Recap,
+        Type::Preview => SegmentKind::Preview,
+        Type::Commercial => SegmentKind::Commercial,
+        Type::Unknown | Type::Unrecognized => return None,
+    };
+    let (start, end) = (ticks(dto.start_ticks?), ticks(dto.end_ticks?));
+    (end > start).then_some(Segment { kind, start, end })
+}
+
 fn ticks(ticks: i64) -> Duration {
     Duration::from_nanos(u64::try_from(ticks).unwrap_or(0).saturating_mul(100))
 }

@@ -6,8 +6,8 @@
 
 use domain::{
     ImageKind, ItemId, ItemImage, ItemKind, Library, LibraryKind, MediaKind, PersonKind,
-    PlayerCapabilities, SubtitleDelivery, SubtitleFormat, Thumbnails, UserData, VideoCapabilities,
-    VideoFormat,
+    PlayerCapabilities, Segment, SegmentKind, SubtitleDelivery, SubtitleFormat, Thumbnails,
+    UserData, VideoCapabilities, VideoFormat,
 };
 use jellyfin::{
     ClientIdentity, Error, ItemQuery, Jellyfin, NowPlaying, Only, PlayMethod, ServerClock,
@@ -1441,4 +1441,57 @@ async fn reports_need_a_signed_in_user() {
         Error::NotSignedIn
     );
     assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+// Not recorded: the test server knows of no segments, which only a plugin finds for it. The
+// answer is made up after what the server says of itself (the OpenAPI document).
+#[tokio::test]
+async fn the_segments_of_an_item_come_in_order_and_only_those_with_a_name() {
+    let server = MockServer::start().await;
+    let client = signed_in(&server).await;
+    let movie = "dc8cac0177bfd268bccc66f7bb200520";
+    let segment = |kind: &str, from: i64, to: i64| {
+        json!({
+            "Id": "0b0e3ef4-7d0c-4a0f-9a55-6c1f2d3e4f50",
+            "ItemId": hyphenated(movie),
+            "Type": kind,
+            "StartTicks": from * 10_000_000,
+            "EndTicks": to * 10_000_000,
+        })
+    };
+    Mock::given(method("GET"))
+        .and(path(format!("/MediaSegments/{}", hyphenated(movie))))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "Items": [
+                segment("Outro", 15, 19),
+                segment("Unknown", 1, 2),
+                segment("Intro", 2, 8),
+                // Ends where it starts: nothing to skip.
+                segment("Recap", 9, 9),
+                // A kind a later server may have.
+                segment("Sponsor", 10, 12),
+            ],
+            "TotalRecordCount": 5,
+            "StartIndex": 0,
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let seconds = Duration::from_secs;
+    assert_eq!(
+        client.segments(&ItemId::from(movie)).await.unwrap(),
+        [
+            Segment {
+                kind: SegmentKind::Intro,
+                start: seconds(2),
+                end: seconds(8)
+            },
+            Segment {
+                kind: SegmentKind::Outro,
+                start: seconds(15),
+                end: seconds(19)
+            },
+        ]
+    );
 }

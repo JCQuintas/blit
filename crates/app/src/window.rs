@@ -6,7 +6,7 @@ use crate::{
     source::{Located, Numbered, Opened, Previews, Quality, Source},
     tracks,
 };
-use domain::{ItemId, PlayerCapabilities, QueueId};
+use domain::{ItemId, PlayerCapabilities, QueueId, Segment, SegmentKind};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
     App, Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Keystroke, MouseButton,
@@ -21,7 +21,11 @@ use player::{
     reporting::{Report, ReportSchedule},
 };
 use player_mpv::MpvPlayer;
-use std::{collections::HashMap, path::PathBuf, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    time::Duration,
+};
 
 /// How far the arrow keys go.
 const STEP: Duration = Duration::from_secs(10);
@@ -30,6 +34,9 @@ const VOLUME_STEPS: f32 = 20.;
 /// How much of the window's bottom the control bar takes with the space under it and a little
 /// above, in pixels before the display's scale.
 const CONTROLS_HEIGHT: f32 = 76.;
+/// A stretch is not offered for skipping this close to its end: a skip lands there give or
+/// take a frame, and is not to be offered again.
+const SKIP_MARGIN: Duration = Duration::from_millis(500);
 /// What follows is offered this long before the end of what plays.
 const NEXT_UP: Duration = Duration::from_secs(10);
 /// How long the controls stay after the last sign of life from the user.
@@ -296,6 +303,10 @@ pub struct PlayerView {
     notes: HashMap<QueueId, String>,
     /// The small pictures the source has of each item it located with some.
     previews: HashMap<QueueId, Previews>,
+    /// The intro, the credits and the like that the source knows of in each item.
+    segments: HashMap<QueueId, Vec<Segment>>,
+    /// Those of them that were skipped unasked, by where they start.
+    skipped: HashSet<(QueueId, Duration)>,
     /// Something has been playing, so that going idle means it ended.
     started: bool,
     /// Held while something plays and is not paused: nobody touches the keyboard then, and
@@ -374,6 +385,8 @@ impl PlayerView {
             capabilities: PlayerCapabilities::default(),
             notes: HashMap::new(),
             previews: HashMap::new(),
+            segments: HashMap::new(),
+            skipped: HashSet::new(),
             started: false,
             awake: None,
             reports: ReportSchedule::new(),
@@ -484,6 +497,7 @@ impl PlayerView {
         if let Some(session) = &mut self.session {
             session.handle_player_event(event, Instant::now());
         }
+        self.skip_unasked(cx);
         self.settle(cx);
     }
 
@@ -680,6 +694,66 @@ impl PlayerView {
             let seconds = left.as_secs() + u64::from(left.subsec_nanos() > 0);
             (next.title.clone(), seconds)
         })
+    }
+
+    /// The stretch that plays and can be skipped, if the source knew of one and nothing
+    /// else is in the card's place: an open list, or what follows, which at the end is the
+    /// same wish.
+    fn skippable(&self) -> Option<Segment> {
+        let state = self.session.as_ref()?.state();
+        let segments = self.segments.get(&state.current?)?;
+        let at = state.position;
+        let within = |segment: &&Segment| segment.start <= at && at + SKIP_MARGIN < segment.end;
+        let playing = state.status == Status::Loaded && self.menu.is_none();
+        let found = segments.iter().find(within).copied();
+        found.filter(|_| playing && self.next_up().is_none())
+    }
+
+    /// Goes to the end of the stretch that can be skipped. Where that is the end of what
+    /// plays, what follows comes as it would by itself.
+    fn skip(&mut self, cx: &mut Context<Self>) {
+        if let Some(segment) = self.skippable() {
+            self.press(PlaybackCommand::Seek(segment.end), cx);
+        }
+    }
+
+    /// Skips the stretch that has begun where the source says to without being asked. Once
+    /// for each: whoever goes back into one wants to see it, and gets the card.
+    fn skip_unasked(&mut self, cx: &mut Context<Self>) {
+        let current = self
+            .session
+            .as_ref()
+            .and_then(|session| session.state().current);
+        let (Some(current), Some(segment)) = (current, self.skippable()) else {
+            return;
+        };
+        if self.source.skips_unasked() && self.skipped.insert((current, segment.start)) {
+            self.press(PlaybackCommand::Seek(segment.end), cx);
+        }
+    }
+
+    /// The card that offers to skip the stretch that plays, where the one for what follows
+    /// would be.
+    fn skip_card(&self, segment: Segment, cx: &mut Context<Self>) -> Stateful<Div> {
+        div()
+            .id("skip")
+            .debug_selector(|| "skip".to_owned())
+            .absolute()
+            .right_3()
+            .bottom(px(68.))
+            .px_3()
+            .py_2()
+            .rounded_lg()
+            .cursor_pointer()
+            .bg(rgba(0x111827f2))
+            .hover(|style| style.bg(rgb(0x374151)))
+            .text_color(rgb(0xf9fafb))
+            .text_sm()
+            // A click here is for the card, not for the picture behind it.
+            .occlude()
+            .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
+            .child(format!("{} (enter)", skip_label(segment.kind)))
+            .on_click(cx.listener(|this, _, _, cx| this.skip(cx)))
     }
 
     /// Makes what is playing the last: what follows it leaves the queue.
@@ -1078,7 +1152,9 @@ impl PlayerView {
                         mut request,
                         note,
                         previews,
+                        segments,
                     }) => {
+                        this.segments.insert(queue_id, segments);
                         match previews {
                             Some(previews) => this.previews.insert(queue_id, previews),
                             None => this.previews.remove(&queue_id),
@@ -1162,6 +1238,8 @@ impl PlayerView {
     fn heading(&self, cx: &mut Context<Self>) -> Div {
         let says: &[(pad::Button, &str)] = if self.menu.is_some() {
             &keys::PAD_LIST_LEGEND
+        } else if self.skippable().is_some() {
+            &keys::PAD_SKIP_LEGEND
         } else {
             &keys::PAD_LEGEND
         };
@@ -1374,9 +1452,11 @@ impl PlayerView {
             )
         });
         let list = list.map_or_else(String::new, |list| format!(" list={list:?}"));
+        let skip = self.skippable().map(|segment| skip_label(segment.kind));
+        let skip = skip.map_or_else(String::new, |skip| format!(" skip={skip:?}"));
         let passed = self.passed_through();
         println!(
-            "check: status={status} item={place:?} audio={audio:?} passed={passed} subtitles={subtitles:?}{list} next={next:?} pointed={pointed:?} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
+            "check: status={status} item={place:?} audio={audio:?} passed={passed} subtitles={subtitles:?}{list}{skip} next={next:?} pointed={pointed:?} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
             position.as_secs_f64(),
             self.title,
             self.problem
@@ -1385,6 +1465,17 @@ impl PlayerView {
         // Frames that cannot be counted do not count against it.
         let picture_moved = self.picture.is_some() && frames.is_none_or(|frames| frames > 0);
         self.problem.is_none() && picture_moved && position > Duration::from_secs(1)
+    }
+}
+
+/// What the card that offers to skip a stretch says.
+fn skip_label(kind: SegmentKind) -> &'static str {
+    match kind {
+        SegmentKind::Intro => "Skip intro",
+        SegmentKind::Outro => "Skip credits",
+        SegmentKind::Recap => "Skip recap",
+        SegmentKind::Preview => "Skip preview",
+        SegmentKind::Commercial => "Skip ad",
     }
 }
 
@@ -1420,6 +1511,8 @@ impl Render for PlayerView {
         // An open list is in the same place and was asked for.
         let next = self.next_up().filter(|_| menu.is_none());
         let next = next.map(|(title, seconds)| self.next_card(title, seconds, cx));
+        let skip = self.skippable();
+        let skip_card = skip.map(|segment| self.skip_card(segment, cx));
         let picture = self.picture.as_ref();
         // Where the picture is below the window, the window paints nothing over it.
         let see_through = picture.is_some_and(Picture::shows_through_the_window);
@@ -1429,6 +1522,8 @@ impl Render for PlayerView {
             .track_focus(&self.focus)
             .key_context(if self.menu.is_some() {
                 keys::LIST_CONTEXT
+            } else if skip.is_some() {
+                keys::SKIP_CONTEXT
             } else {
                 keys::CONTEXT
             })
@@ -1444,6 +1539,7 @@ impl Render for PlayerView {
             .on_action(cx.listener(|this, _: &keys::ListUp, _, cx| this.menu_move(false, cx)))
             .on_action(cx.listener(|this, _: &keys::ListDown, _, cx| this.menu_move(true, cx)))
             .on_action(cx.listener(|this, _: &keys::ListPick, _, cx| this.menu_pick_row(cx)))
+            .on_action(cx.listener(|this, _: &keys::Skip, _, cx| this.skip(cx)))
             .on_action(cx.listener(|this, _: &keys::TogglePause, _, cx| {
                 this.press(PlaybackCommand::TogglePause, cx);
             }))
@@ -1507,6 +1603,7 @@ impl Render for PlayerView {
             .children(heading)
             .children(controls)
             .children(next)
+            .children(skip_card)
             .children(menu)
     }
 }
@@ -1641,6 +1738,7 @@ mod tests {
                     request,
                     note: None,
                     previews: None,
+                    segments: Vec::new(),
                 })
             })
         }
@@ -1686,6 +1784,7 @@ mod tests {
                     request,
                     note: None,
                     previews: Some(previews),
+                    segments: Vec::new(),
                 })
             })
         }
@@ -1745,6 +1844,141 @@ mod tests {
         fn report(&mut self, _: &ItemId, report: Report) {
             self.told.borrow_mut().push(report.kind);
         }
+    }
+
+    /// One video of three minutes of which the source knows an intro (0:05 to 0:30), a recap
+    /// (1:00 to 1:10) and the credits (2:30 to the end).
+    struct Segmented {
+        unasked: bool,
+    }
+
+    impl Source for Segmented {
+        fn open(&mut self) -> Pending<Opened> {
+            Items(1).open()
+        }
+
+        fn skips_unasked(&self) -> bool {
+            self.unasked
+        }
+
+        fn locate(&mut self, item: &ItemId, _: &PlayerCapabilities) -> Pending<Located> {
+            let request = LoadRequest::new(fake_url(item), MediaKind::Video);
+            let segment = |kind, from, to| Segment {
+                kind,
+                start: Duration::from_secs(from),
+                end: Duration::from_secs(to),
+            };
+            let segments = vec![
+                segment(SegmentKind::Intro, 5, 30),
+                segment(SegmentKind::Recap, 60, 70),
+                segment(SegmentKind::Outro, 150, 180),
+            ];
+            Box::pin(async {
+                Ok(Located {
+                    request,
+                    note: None,
+                    previews: None,
+                    segments,
+                })
+            })
+        }
+    }
+
+    #[gpui::test]
+    fn a_stretch_the_source_knows_of_is_offered_to_skip_while_it_plays(cx: &mut TestAppContext) {
+        let source = Box::new(Segmented { unasked: false });
+        let (view, handle, cx) = playing_from(source, PlayerOptions::default(), cx);
+        let accept = |cx: &mut VisualTestContext| {
+            let press = pad::Press {
+                button: pad::Button::Accept,
+                kind: pad::Kind::Xbox,
+            };
+            cx.update(|window, cx| pad::press(press, window, cx));
+        };
+        let play_on = |seconds, cx: &mut VisualTestContext| {
+            handle.advance_time(Duration::from_secs(seconds), Instant::now());
+            hear(&view, &handle, cx);
+            handle.clear_calls();
+        };
+        let offered = |cx: &mut VisualTestContext| {
+            let skip = view.read_with(cx, |this, _| this.skippable());
+            assert_eq!(skip.is_some(), cx.debug_bounds("skip").is_some());
+            skip.map(|segment| segment.kind)
+        };
+
+        // Before the intro there is nothing to skip: enter does nothing, accept pauses.
+        assert_eq!(offered(cx), None);
+        cx.simulate_keystrokes("enter");
+        accept(cx);
+        assert_eq!(handle.calls(), [Call::SetPaused(true)]);
+        accept(cx);
+        hear(&view, &handle, cx);
+
+        // In it, accept skips to its end instead, and the card goes.
+        play_on(6, cx);
+        assert_eq!(offered(cx), Some(SegmentKind::Intro));
+        let legend = cx.update(|_, cx| pad::legend(&keys::PAD_SKIP_LEGEND, cx));
+        assert_eq!(legend.as_deref(), Some("A skip   Menu pause"));
+        accept(cx);
+        assert_eq!(handle.calls(), [Call::Seek(Duration::from_secs(30))]);
+        hear(&view, &handle, cx);
+        assert_eq!(offered(cx), None);
+
+        // A click on the card does the same.
+        play_on(31, cx);
+        assert_eq!(offered(cx), Some(SegmentKind::Recap));
+        let at = cx.debug_bounds("skip").unwrap().center();
+        cx.simulate_click(at, Modifiers::none());
+        assert_eq!(handle.calls(), [Call::Seek(Duration::from_secs(70))]);
+        hear(&view, &handle, cx);
+
+        // And enter. With a list open the card is out of the way, and enter is the list's.
+        play_on(85, cx);
+        assert_eq!(offered(cx), Some(SegmentKind::Outro));
+        view.update(cx, |this, cx| {
+            this.menu = Some(Menu::Quality);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert_eq!(offered(cx), None);
+        cx.simulate_keystrokes("escape");
+        cx.simulate_keystrokes("enter");
+        assert_eq!(handle.calls(), [Call::Seek(Duration::from_secs(180))]);
+    }
+
+    #[gpui::test]
+    fn a_stretch_is_skipped_unasked_where_the_source_says_so_but_once(cx: &mut TestAppContext) {
+        let source = Box::new(Segmented { unasked: true });
+        let (view, handle, cx) = playing_from(source, PlayerOptions::default(), cx);
+        let seeks = |handle: &FakeHandle| -> Vec<Call> {
+            let calls = handle.calls().into_iter();
+            calls.filter(|call| matches!(call, Call::Seek(_))).collect()
+        };
+        // Before the intro nothing happens; as it begins, it is left behind.
+        handle.advance_time(Duration::from_secs(3), Instant::now());
+        hear(&view, &handle, cx);
+        assert_eq!(seeks(&handle), []);
+        handle.advance_time(Duration::from_secs(3), Instant::now());
+        hear(&view, &handle, cx);
+        assert_eq!(seeks(&handle), [Call::Seek(Duration::from_secs(30))]);
+        assert!(cx.debug_bounds("skip").is_none());
+        handle.clear_calls();
+
+        // Whoever goes back into it sees it, and is offered the card as ever.
+        view.update(cx, |this, cx| {
+            this.press(PlaybackCommand::Seek(Duration::from_secs(10)), cx);
+        });
+        hear(&view, &handle, cx);
+        handle.advance_time(Duration::from_secs(1), Instant::now());
+        hear(&view, &handle, cx);
+        assert_eq!(seeks(&handle), [Call::Seek(Duration::from_secs(10))]);
+        assert!(cx.debug_bounds("skip").is_some());
+
+        // The next one is skipped again.
+        handle.clear_calls();
+        handle.advance_time(Duration::from_secs(50), Instant::now());
+        hear(&view, &handle, cx);
+        assert_eq!(seeks(&handle), [Call::Seek(Duration::from_secs(70))]);
     }
 
     /// One video, and what was chosen about handing its sound on undecoded.

@@ -140,6 +140,24 @@ pub struct Page<T> {
     pub total: usize,
 }
 
+/// A stretch of a video that many would rather not sit through, as a server knows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Segment {
+    pub kind: SegmentKind,
+    pub start: Duration,
+    pub end: Duration,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SegmentKind {
+    Intro,
+    /// The credits at the end.
+    Outro,
+    Recap,
+    Preview,
+    Commercial,
+}
+
 /// Small pictures of moments of a video, kept on sheets of several: the first is of the
 /// start, and each next one of `every` later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

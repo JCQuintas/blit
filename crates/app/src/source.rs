@@ -1,6 +1,6 @@
 //! What a program plugs into the player window.
 
-use domain::{ItemId, PlayerCapabilities, QueueItem, Thumbnails};
+use domain::{ItemId, PlayerCapabilities, QueueItem, Segment, Thumbnails};
 use player::{LoadRequest, Track, TrackId, TrackKind, reporting::Report};
 use std::{future::Future, pin::Pin, rc::Rc};
 
@@ -23,6 +23,9 @@ pub struct Located {
     pub note: Option<String>,
     /// Small pictures of moments of it, where the source has them.
     pub previews: Option<Previews>,
+    /// Its intro, its credits and the like, where the source knows of them, in the order
+    /// they come.
+    pub segments: Vec<Segment>,
 }
 
 /// Small pictures of moments of what plays, for the seek bar to show the one under the
@@ -88,6 +91,12 @@ pub trait Source {
     /// The user picked the one at `index` of [`Source::audio`] for `item`. The window has it
     /// located again right away.
     fn set_audio(&mut self, _item: &ItemId, _index: usize) {}
+
+    /// Whether the stretches of [`Located::segments`] are skipped as they begin, without
+    /// anybody asking: asked each time one begins, so a change holds at once.
+    fn skips_unasked(&self) -> bool {
+        false
+    }
 
     /// Whether surround sound is to be handed to the audio device undecoded where that can
     /// be, as was last chosen, for a source that keeps such choices.

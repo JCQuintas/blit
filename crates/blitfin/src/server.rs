@@ -137,6 +137,8 @@ const QUALITY: &str = "max-bitrate";
 const SERIES_TRACKS: &str = "series-tracks";
 /// And the key for whether surround sound is handed to the audio device undecoded: `1` if so.
 const PASSTHROUGH: &str = "audio-passthrough";
+/// And the key for whether intros, credits and the like are skipped unasked: `1` if so.
+const SKIPS: &str = "skip-segments";
 
 /// The limit an earlier run kept. Nothing kept, or nothing that is a limit, is no limit.
 fn kept_limit(kept: Option<String>) -> u32 {
@@ -303,6 +305,7 @@ struct Setup {
     max_bitrate: u32,
     series_tracks: String,
     passthrough: bool,
+    skips: bool,
     store: Store,
 }
 
@@ -330,6 +333,10 @@ impl Setup {
             log::warn!("what was chosen about passing sound through could not be read: {problem}");
             None
         });
+        let skips = values.get(SKIPS).await.unwrap_or_else(|problem| {
+            log::warn!("what was chosen about skipping intros could not be read: {problem}");
+            None
+        });
         let store = Store::new(Box::new(values), secrets(&config)?);
         Ok(Self {
             network,
@@ -338,6 +345,7 @@ impl Setup {
             max_bitrate,
             series_tracks: series_tracks.unwrap_or_default(),
             passthrough: passthrough.is_some_and(|kept| kept.trim() == "1"),
+            skips: skips.is_some_and(|kept| kept.trim() == "1"),
             store,
         })
     }
@@ -353,6 +361,7 @@ impl Setup {
             max_bitrate: Arc::new(AtomicU32::new(self.max_bitrate)),
             series_tracks: Arc::new(Mutex::new(self.series_tracks)),
             passthrough: Arc::new(AtomicBool::new(self.passthrough)),
+            skips: Arc::new(AtomicBool::new(self.skips)),
             settings: Arc::new(FileValues::new(&self.config)),
         }
     }
@@ -513,6 +522,9 @@ pub(crate) struct Connection {
     /// Surround sound is to be handed to the audio device undecoded. One for every handle
     /// too.
     passthrough: Arc<AtomicBool>,
+    /// Intros, credits and the like are skipped unasked. One for every handle too: chosen
+    /// at the grid, it holds for what plays next.
+    skips: Arc<AtomicBool>,
     /// Where what was picked is kept for the next run.
     settings: Arc<FileValues>,
 }
@@ -775,6 +787,17 @@ impl Connection {
         let user = self.client.session().map(|session| &session.user_name);
         let user = user.cloned().unwrap_or_default();
         (self.client.base_url().to_owned(), user)
+    }
+
+    /// Whether what a server knows as an intro, credits and the like is skipped unasked.
+    pub(crate) fn skips(&self) -> bool {
+        self.skips.load(Ordering::Relaxed)
+    }
+
+    /// The user chose that anew.
+    pub(crate) fn set_skips(&self, on: bool) {
+        self.skips.store(on, Ordering::Relaxed);
+        self.keep(SKIPS, u8::from(on).to_string());
     }
 
     /// Keeps something that was picked for the next run. Nobody waits for that but the end
@@ -1175,8 +1198,19 @@ impl Source for Playing {
             *asked += 1;
             *asked
         };
+        // Its intro and its credits, asked for meanwhile. It plays without them too.
+        let segments = network.run({
+            let (client, item) = (client.clone(), item.clone());
+            async move {
+                Ok(client.segments(&item).await.unwrap_or_else(|problem| {
+                    log::info!("the server did not say what could be skipped: {problem}");
+                    Vec::new()
+                }))
+            }
+        });
         Box::pin(async move {
             let (request, agreed) = negotiating.await?;
+            let segments = segments.await.unwrap_or_default();
             let note = match agreed.playing.method {
                 PlayMethod::DirectPlay => "as it is",
                 PlayMethod::Transcode => "converted by the server",
@@ -1207,6 +1241,7 @@ impl Source for Playing {
                 request,
                 note: Some(note.to_owned()),
                 previews,
+                segments,
             })
         })
     }
@@ -1296,6 +1331,10 @@ impl Source for Playing {
         let bits = limit.unwrap_or(0);
         self.connection.max_bitrate.store(bits, Ordering::Relaxed);
         self.connection.keep(QUALITY, bits.to_string());
+    }
+
+    fn skips_unasked(&self) -> bool {
+        self.connection.skips()
     }
 
     fn passthrough(&self) -> bool {

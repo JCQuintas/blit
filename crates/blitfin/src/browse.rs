@@ -571,12 +571,18 @@ enum Opt {
     Shown,
     Order,
     FromStart,
+    /// Intros, credits and the like are skipped unasked from here on.
+    // ponytail: one choice for every kind of them. A choice for each (credits of a movie
+    // can hide a scene) when somebody asks.
+    SkipUnasked,
+    /// Or offered to skip, as at first.
+    SkipAsked,
     Switch,
     SignOut,
 }
 
 impl Opt {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 11] = [
         Self::Search,
         Self::Letter,
         Self::Genre,
@@ -584,6 +590,8 @@ impl Opt {
         Self::Shown,
         Self::Order,
         Self::FromStart,
+        Self::SkipUnasked,
+        Self::SkipAsked,
         Self::Switch,
         Self::SignOut,
     ];
@@ -598,6 +606,9 @@ impl Opt {
             Self::Shown => "Unwatched, favourites, all",
             Self::Order => "Order",
             Self::FromStart => "Play from the start",
+            // Each says what picking it does: the one that is not so now is the one shown.
+            Self::SkipUnasked => "Skip intros by themselves",
+            Self::SkipAsked => "Ask before skipping intros",
             Self::Switch => "Switch user",
             Self::SignOut => "Sign out",
         }
@@ -1002,6 +1013,8 @@ impl Browse {
                 Opt::Letter => level.sortable && self.order == Order::Name,
                 Opt::Genre | Opt::Year | Opt::Shown | Opt::Order => level.sortable,
                 Opt::FromStart => self.card_item(level.selected).is_some_and(playable),
+                Opt::SkipUnasked => !self.connection.skips(),
+                Opt::SkipAsked => self.connection.skips(),
             })
             .collect()
     }
@@ -1036,6 +1049,8 @@ impl Browse {
             Opt::Shown => self.change_shown(cx),
             Opt::Order => self.change_order(cx),
             Opt::FromStart => self.open(self.level().selected, true, cx),
+            Opt::SkipUnasked => self.connection.set_skips(true),
+            Opt::SkipAsked => self.connection.set_skips(false),
             Opt::Switch => cx.emit(Leave::Switch),
             Opt::SignOut => cx.emit(Leave::SignOut),
         }

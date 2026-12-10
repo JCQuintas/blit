@@ -65,6 +65,7 @@ impl Source for Direct {
             request,
             note: None,
             previews: None,
+            segments: Vec::new(),
         })))
     }
 }

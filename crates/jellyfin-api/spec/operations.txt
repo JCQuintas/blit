@@ -29,3 +29,4 @@ GetQueryFiltersLegacy
 InitiateQuickConnect
 GetQuickConnectState
 AuthenticateWithQuickConnect
+GetItemSegments

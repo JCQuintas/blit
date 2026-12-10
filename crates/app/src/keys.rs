@@ -23,7 +23,8 @@ actions!(
         QualityList,
         ListUp,
         ListDown,
-        ListPick
+        ListPick,
+        Skip
     ]
 );
 
@@ -50,11 +51,19 @@ pub(crate) const PAD_LIST_LEGEND: [(crate::pad::Button, &str); 2] = [
     (crate::pad::Button::Back, "close"),
 ];
 
+/// And while a stretch of what plays can be skipped: accept does that, start still pauses.
+pub(crate) const PAD_SKIP_LEGEND: [(crate::pad::Button, &str); 2] = [
+    (crate::pad::Button::Accept, "skip"),
+    (crate::pad::Button::Start, "pause"),
+];
+
 /// The key context of the player window's root.
 pub(crate) const CONTEXT: &str = "Player";
 /// And while a list (audio, subtitles, quality) is open over it: the ways to move go through
 /// the list then, not through what plays.
 pub(crate) const LIST_CONTEXT: &str = "PlayerList";
+/// And while a stretch of what plays can be skipped: the player's, and one thing more.
+pub(crate) const SKIP_CONTEXT: &str = "Player Skippable";
 
 pub(crate) fn bind(cx: &mut App) {
     let context = Some(CONTEXT);
@@ -92,6 +101,13 @@ pub(crate) fn bind(cx: &mut App) {
         KeyBinding::new("padrt", StepForward, context),
         KeyBinding::new("padls", ToggleMute, context),
         KeyBinding::new("padrs", ToggleFullscreen, context),
+    ]);
+    // After the player's own: these take the button that accepts from pausing while there
+    // is something to skip.
+    let skippable = Some("Player && Skippable");
+    cx.bind_keys([
+        KeyBinding::new("enter", Skip, skippable),
+        KeyBinding::new("padaccept", Skip, skippable),
     ]);
     let list = Some(LIST_CONTEXT);
     cx.bind_keys([

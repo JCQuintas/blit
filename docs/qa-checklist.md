@@ -90,7 +90,7 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   follows still follow? (0037)
 - [ ] At home, Collections, then "Spike Pair": its two movies. One plays alone. (0037)
 
-## Playing (0013, 0017, 0018, 0024, 0025, 0030, 0032, 0033, 0041, 0042, 0045)
+## Playing (0013, 0017, 0018, 0024, 0025, 0030, 0032, 0033, 0041, 0042, 0045, 0046)
 
 - [ ] On an episode with audio in two languages, pick the other one, and subtitles. Leave,
   and play another episode of that series from the grid: it starts in that language with
@@ -112,6 +112,16 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   In Blitfin, quit and start: still on. (0045; no receiver was ever connected)
 - [ ] The same without a receiver, on the machine's own speakers: switched on, there is
   still sound, and the title does not say it is passed through. (0045)
+- [ ] **On a server with a plugin that finds intros and credits** (none was ever tried):
+  play an episode with an intro. "Skip intro" shows while it plays, bottom right; click
+  it, or `enter`, or accept on a controller: the episode goes on right after the intro.
+  At the credits "Skip credits" shows, and skipping them starts the next episode. (0046)
+- [ ] At the grid, open the list of things to do (start on a controller) and pick "Skip
+  intros by themselves". The next episode leaves its intro behind unasked; go back into
+  it: it plays, and the card offers. Quit and start: still so. Pick "Ask before skipping
+  intros": the card again. (0046)
+- [ ] Without such a server the stand-in does: `spikes/fixtures/segments_proxy.py`, as its
+  first lines say. (0046)
 
 - [ ] Sound comes out, in step with the picture.
 - [ ] Click the picture: pause. Double click: full screen and back.
@@ -219,6 +229,8 @@ and with controllers made up in a Linux kernel (docs/linux-runs.md).
 - Subtitles jump up when the control bar shows and back down when it goes (0024).
 - While sound is passed through, the volume keys and mute move the window's volume and
   change nothing: it is the receiver's then (0045).
+- Nothing says that an intro was skipped unasked: the picture jumps. And one choice covers
+  every kind, the credits of a movie included (0046).
 - The form's text field has no cursor to move and no selection (0028).
 - A level's cards take their shape from its first item (0023).
 - Picking a movie plays it at once; its page is a key away (`i`). Other clients show the page

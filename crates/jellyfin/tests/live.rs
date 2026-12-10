@@ -148,6 +148,8 @@ async fn sign_in_and_browse() {
     let similar = client.similar(&found.items[0].id, 6).await.unwrap();
     assert!(!similar.is_empty());
     assert!(similar.iter().all(|item| item.id != found.items[0].id));
+    // The server answers about segments, and has none: nothing on it finds any.
+    assert_eq!(client.segments(&found.items[0].id).await.unwrap(), []);
     // A playlist comes as it was put together when no order is asked for, and by name when
     // one is; a collection holds its two movies (spikes/fixtures/jellyfin_setup.py).
     let inside = async |kind: ItemKind, sort: Option<SortBy>| {
