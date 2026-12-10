@@ -25,3 +25,4 @@ ReportSessionEnded
 GetLatestMedia
 GetItem
 GetSimilarItems
+GetQueryFiltersLegacy

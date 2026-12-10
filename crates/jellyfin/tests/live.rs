@@ -952,3 +952,64 @@ async fn small_pictures_come_on_whole_sheets_and_need_the_sign_in() {
         Err(Error::Unauthorized)
     );
 }
+
+/// Needs the genres `spikes/fixtures/make-media.sh` writes next to the three movies: all are
+/// "Test pattern", and one each is "High dynamic range" and "Slow". All are of 2026.
+#[tokio::test]
+async fn a_library_is_narrowed_down_by_genre_and_by_year() {
+    let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
+        eprintln!("skipped: BLITFIN_TEST_SERVER is not set");
+        return;
+    };
+    let identity = ClientIdentity {
+        client: "Blitfin".into(),
+        device: "live test".into(),
+        device_id: "blitfin-live-filters".into(),
+        version: "0.1.0".into(),
+    };
+    let mut client = Jellyfin::new(&server, identity).unwrap();
+    client.sign_in("spike", "spike").await.unwrap();
+    let libraries = client.libraries().await.unwrap();
+    let movies = &libraries
+        .iter()
+        .find(|library| library.name == "Movies")
+        .unwrap()
+        .id;
+
+    let filters = client.filters(movies).await.unwrap();
+    assert_eq!(
+        filters.genres,
+        ["High dynamic range", "Slow", "Test pattern"]
+    );
+    assert_eq!(filters.years, [2026]);
+
+    let names = async |query: ItemQuery| -> Vec<String> {
+        let query = ItemQuery {
+            parent: Some(movies.clone()),
+            sort: Some(SortBy::Name),
+            ..query
+        };
+        let page = client.items(&query).await.unwrap();
+        page.items.into_iter().map(|item| item.name).collect()
+    };
+    let genre = |name: &str| ItemQuery {
+        genre: Some(name.to_owned()),
+        ..ItemQuery::default()
+    };
+    let year = |year| ItemQuery {
+        year: Some(year),
+        ..ItemQuery::default()
+    };
+    assert_eq!(names(genre("Slow")).await, ["Spike Long 480p (2026)"]);
+    assert_eq!(names(genre("Test pattern")).await.len(), 3);
+    assert_eq!(names(year(2026)).await.len(), 3);
+    assert_eq!(names(year(2025)).await, Vec::<String>::new());
+    // Both at once, and with what is still to watch (asked for as the grid asks).
+    let both = ItemQuery {
+        year: Some(2026),
+        recursive: true,
+        kinds: vec![ItemKind::Movie, ItemKind::Series],
+        ..genre("High dynamic range")
+    };
+    assert_eq!(names(both).await, ["Spike 4K HDR10 (2026)"]);
+}

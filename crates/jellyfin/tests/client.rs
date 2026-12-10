@@ -349,6 +349,70 @@ async fn a_home_screen_has_what_was_left_in_the_middle_and_what_comes_next() {
 }
 
 #[tokio::test]
+async fn a_library_says_what_it_can_be_narrowed_down_by_and_a_listing_is() {
+    let server = MockServer::start().await;
+    let library = fixture("user_views")["Items"][0]["Id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let other = "0123abcd0123abcd0123abcd0123abcd";
+    Mock::given(method("GET"))
+        .and(path("/Items/Filters"))
+        .and(query_param("userId", hyphenated(&user_id())))
+        .and(query_param("parentId", hyphenated(&library)))
+        .respond_with(recorded("filters_movies"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    // An answer with years in no order, and no word of genres.
+    Mock::given(method("GET"))
+        .and(path("/Items/Filters"))
+        .and(query_param("parentId", hyphenated(other)))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"Years": [1999, 2026, 2011]})),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/Items"))
+        .and(query_param("genres", "Slow"))
+        .and(query_param("years", "2026"))
+        .respond_with(recorded("items_movies"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    // Neither is named unless asked for.
+    Mock::given(method("GET"))
+        .and(path("/Items"))
+        .and(query_param_is_missing("genres"))
+        .and(query_param_is_missing("years"))
+        .respond_with(recorded("items_movies"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = signed_in(&server).await;
+
+    let filters = client.filters(&ItemId(library)).await.unwrap();
+    assert_eq!(
+        filters.genres,
+        ["High dynamic range", "Slow", "Test pattern"]
+    );
+    assert_eq!(filters.years, [2026]);
+    let filters = client.filters(&ItemId::from(other)).await.unwrap();
+    assert_eq!(filters.genres, Vec::<String>::new());
+    assert_eq!(filters.years, [2026, 2011, 1999]);
+
+    let narrowed = ItemQuery {
+        genre: Some("Slow".into()),
+        year: Some(2026),
+        ..ItemQuery::default()
+    };
+    client.items(&narrowed).await.unwrap();
+    client.items(&ItemQuery::default()).await.unwrap();
+}
+
+#[tokio::test]
 async fn only_some_of_a_listing_is_asked_for_with_a_filter() {
     let server = MockServer::start().await;
     for filter in ["IsUnplayed", "IsFavorite"] {

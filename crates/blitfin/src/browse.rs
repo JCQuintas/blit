@@ -46,7 +46,9 @@ actions!(
         OpenFromStart,
         ChangeOrder,
         ChangeShown,
-        About
+        About,
+        ChooseGenre,
+        ChooseYear
     ]
 );
 
@@ -57,6 +59,12 @@ const CONTEXT: &str = "Browse";
 const SEARCHING: &str = "BrowseSearch";
 /// How long nothing has to be typed before the server is asked.
 const SEARCH_PAUSE: Duration = Duration::from_millis(300);
+/// The key context of the grid while a list to pick from is open over it: the keys are the
+/// list's.
+const CHOOSING: &str = "BrowseChoice";
+/// How high a row of such a list is, and how many show at once.
+const CHOICE_ROW: f32 = 30.;
+const CHOICE_ROWS: usize = 12;
 
 pub(crate) fn bind_keys(cx: &mut App) {
     let context = Some(CONTEXT);
@@ -75,6 +83,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("/", Search, context),
         KeyBinding::new("o", ChangeOrder, context),
         KeyBinding::new("u", ChangeShown, context),
+        KeyBinding::new("g", ChooseGenre, context),
+        KeyBinding::new("y", ChooseYear, context),
         KeyBinding::new("i", About, context),
         KeyBinding::new("alt-enter", About, context),
     ]);
@@ -88,6 +98,14 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-enter", OpenFromStart, searching),
         KeyBinding::new("alt-enter", About, searching),
         KeyBinding::new("escape", Back, searching),
+    ]);
+    let choosing = Some(CHOOSING);
+    cx.bind_keys([
+        KeyBinding::new("up", MoveUp, choosing),
+        KeyBinding::new("down", MoveDown, choosing),
+        KeyBinding::new("enter", Open, choosing),
+        KeyBinding::new("escape", Back, choosing),
+        KeyBinding::new("backspace", Back, choosing),
     ]);
 }
 
@@ -286,6 +304,10 @@ struct Level {
     /// What is here is a library's or a folder's, shown in the order the user chose. Seasons
     /// and episodes are not: they come in their own order.
     sortable: bool,
+    /// Only what is of this genre is shown, and of this year: for this library, until it is
+    /// left.
+    genre: Option<String>,
+    year: Option<i32>,
     /// This is a page about one item: the item is the first card, and what the server finds
     /// to be like it are the others.
     about: Option<ItemId>,
@@ -313,6 +335,8 @@ impl Level {
             total: None,
             problem: None,
             sortable: false,
+            genre: None,
+            year: None,
             about: None,
             details: None,
             page_scroll: ScrollHandle::new(),
@@ -402,6 +426,58 @@ fn shown_label(only: Only) -> &'static str {
         Only::Unplayed => "unwatched",
         Only::Favorites => "favourites",
     }
+}
+
+/// What a library's items can be narrowed down by, picked from a list of what it has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Narrow {
+    Genre,
+    Year,
+}
+
+impl Narrow {
+    /// What the row that takes the limit away says, and the library's line while there is
+    /// none.
+    fn any(self) -> &'static str {
+        match self {
+            Self::Genre => "any genre",
+            Self::Year => "any year",
+        }
+    }
+}
+
+/// A list over the grid, to pick one row of.
+struct Choice {
+    of: Narrow,
+    /// What the library has of it, after the row for "any". `None` until the server has said.
+    rows: Option<Vec<String>>,
+    problem: Option<String>,
+    /// The row the keys are on; 0 is "any".
+    selected: usize,
+    scroll: UniformListScrollHandle,
+    /// Dropped with the list, which stops asking.
+    _loading: Task<()>,
+}
+
+impl Choice {
+    /// Every row by what it says, once the server has answered.
+    fn names(&self) -> Option<Vec<String>> {
+        let rows = self.rows.as_ref()?;
+        let any = std::iter::once(self.of.any().to_owned());
+        Some(any.chain(rows.iter().cloned()).collect())
+    }
+}
+
+/// The row a list starts on, counting the one for "any" as the first: that of what is chosen
+/// now, or "any" if nothing is, or the library has none of it any more.
+fn row_of(rows: &[String], chosen: Option<&str>) -> usize {
+    let at = chosen.and_then(|chosen| rows.iter().position(|row| row == chosen));
+    at.map_or(0, |at| at + 1)
+}
+
+/// What the row at `selected` stands for: nothing for the first, which is "any".
+fn picked(rows: &[String], selected: usize) -> Option<String> {
+    rows.get(selected.checked_sub(1)?).cloned()
 }
 
 /// The order a library's items are shown in.
@@ -509,9 +585,11 @@ pub(crate) struct Browse {
     /// The order libraries are shown in. Kept between runs.
     order: Order,
     /// Which of a library's items are shown. Everything again at the next start.
-    // ponytail: unwatched or favourites, for every library at once. Genres, years and a
-    // letter to jump to want a panel to choose them in, not one more key.
+    // ponytail: unwatched or favourites, for every library at once. A letter to jump to is
+    // still to come.
     only: Only,
+    /// A list to pick a genre or a year from, while it is open.
+    choice: Option<Choice>,
     /// Where home, which is longer than a window, is scrolled to.
     home_scroll: ScrollHandle,
     /// An episode was picked, and the episodes of its series are being asked for.
@@ -558,6 +636,7 @@ impl Browse {
             home_loading: Task::ready(()),
             order: Order::Name,
             only: Only::Everything,
+            choice: None,
             home_scroll: ScrollHandle::new(),
             sending_for_series: Task::ready(()),
             marks_to_send: VecDeque::new(),
@@ -645,6 +724,166 @@ impl Browse {
     }
 
     /// Where the user is.
+    /// Opens the list of what the library shown can be narrowed down by, and asks the server
+    /// what that is.
+    fn choose(&mut self, of: Narrow, cx: &mut Context<Self>) {
+        let level = self.level();
+        let (true, Some(parent)) = (level.sortable, level.parent.clone()) else {
+            return;
+        };
+        let chosen = match of {
+            Narrow::Genre => level.genre.clone(),
+            Narrow::Year => level.year.map(|year| year.to_string()),
+        };
+        let asking = self.connection.filters(parent);
+        let loading = cx.spawn(async move |this, cx| {
+            let answer = asking.await;
+            this.update(cx, |this, cx| {
+                let Some(choice) = &mut this.choice else {
+                    return;
+                };
+                match answer {
+                    Ok(filters) => {
+                        let rows = match of {
+                            Narrow::Genre => filters.genres,
+                            Narrow::Year => filters.years.iter().map(i32::to_string).collect(),
+                        };
+                        choice.selected = row_of(&rows, chosen.as_deref());
+                        choice
+                            .scroll
+                            .scroll_to_item(choice.selected, ScrollStrategy::Center);
+                        choice.rows = Some(rows);
+                    }
+                    Err(problem) => choice.problem = Some(problem),
+                }
+                cx.notify();
+            })
+            .ok();
+        });
+        self.choice = Some(Choice {
+            of,
+            rows: None,
+            problem: None,
+            selected: 0,
+            scroll: UniformListScrollHandle::default(),
+            _loading: loading,
+        });
+        cx.notify();
+    }
+
+    /// Moves along the list that is open.
+    fn choice_move(&mut self, down: bool, cx: &mut Context<Self>) {
+        let Some(choice) = &mut self.choice else {
+            return;
+        };
+        let last = choice.rows.as_ref().map_or(0, Vec::len);
+        choice.selected = if down {
+            (choice.selected + 1).min(last)
+        } else {
+            choice.selected.saturating_sub(1)
+        };
+        choice
+            .scroll
+            .scroll_to_item(choice.selected, ScrollStrategy::Center);
+        cx.notify();
+    }
+
+    /// Takes the row the list is on: the library is shown anew from the top, narrowed down
+    /// by it, or by nothing of the kind for the first row.
+    fn choice_pick(&mut self, cx: &mut Context<Self>) {
+        let Some(choice) = self.choice.take_if(|choice| choice.rows.is_some()) else {
+            return;
+        };
+        let picked = picked(choice.rows.as_deref().unwrap_or_default(), choice.selected);
+        let level = self.level_mut();
+        match choice.of {
+            Narrow::Genre => level.genre = picked,
+            Narrow::Year => level.year = picked.and_then(|year| year.parse().ok()),
+        }
+        (level.selected, level.moved) = (0, false);
+        level.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.reload(cx);
+        cx.notify();
+    }
+
+    /// The list that is open, if one is: under the far end of the line at the top.
+    fn choice_list(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let choice = self.choice.as_ref()?;
+        let words = |words: String, wrong: bool| {
+            div()
+                .p_2()
+                .text_sm()
+                .text_color(if wrong { rgb(0xfca5a5) } else { rgb(0x9ca3af) })
+                .child(words)
+                .into_any_element()
+        };
+        let body = match (&choice.problem, choice.names()) {
+            (Some(problem), _) => words(problem.clone(), true),
+            (None, None) => words("asking the server".to_owned(), false),
+            (None, Some(names)) => {
+                let (count, shown) = (names.len(), names.len().min(CHOICE_ROWS));
+                uniform_list(
+                    "choice",
+                    count,
+                    cx.processor(move |this, rows: Range<usize>, _, cx| {
+                        this.choice_rows(&names, rows, cx)
+                    }),
+                )
+                .track_scroll(&choice.scroll)
+                .h(px(CHOICE_ROW * shown as f32))
+                .into_any_element()
+            }
+        };
+        Some(
+            div()
+                .absolute()
+                .top(px(52.))
+                .right(px(EDGE))
+                .w(px(260.))
+                .p_1()
+                .rounded_lg()
+                .bg(rgb(0x111827))
+                .border_1()
+                .border_color(rgb(0x374151))
+                // A click here is for the list, not for the cards behind it.
+                .occlude()
+                .debug_selector(|| "choice".to_owned())
+                .child(body),
+        )
+    }
+
+    fn choice_rows(
+        &self,
+        names: &[String],
+        rows: Range<usize>,
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
+        let selected = self.choice.as_ref().map(|choice| choice.selected);
+        rows.filter_map(|index| {
+            let name = names.get(index)?.clone();
+            let row = div()
+                .id(("choice-row", index))
+                .h(px(CHOICE_ROW))
+                .px_2()
+                .flex()
+                .items_center()
+                .rounded_md()
+                .text_sm()
+                .cursor_pointer()
+                .when(Some(index) == selected, |row| row.bg(rgb(0x1f2937)))
+                .hover(|style| style.bg(rgb(0x1f2937)))
+                .child(name)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(choice) = &mut this.choice {
+                        choice.selected = index;
+                    }
+                    this.choice_pick(cx);
+                }));
+            Some(row)
+        })
+        .collect()
+    }
+
     fn level(&self) -> &Level {
         // There is always home.
         &self.levels[self.levels.len() - 1]
@@ -752,6 +991,8 @@ impl Browse {
         } else {
             Only::Everything
         };
+        // Set for libraries only.
+        let (genre, year) = (self.level().genre.clone(), self.level().year);
         if let Some(item) = self.level().about.clone() {
             let asking = connection.about(item);
             self.level_mut().loading = cx.spawn(async move |this, cx| {
@@ -813,6 +1054,8 @@ impl Browse {
                     },
                     None if only == Only::Everything => ItemQuery {
                         parent: parent.clone(),
+                        genre: genre.clone(),
+                        year,
                         ..ItemQuery::default()
                     },
                     // Only some of it. A 12.4.0 server filters a plain listing by marks as
@@ -826,6 +1069,8 @@ impl Browse {
                         recursive: true,
                         kinds: vec![ItemKind::Movie, ItemKind::Series],
                         only,
+                        genre: genre.clone(),
+                        year,
                         ..ItemQuery::default()
                     },
                 };
@@ -919,10 +1164,16 @@ impl Browse {
             .as_ref()
             .map_or_else(String::new, |term| format!(" search={term:?}"));
         let order = if level.sortable {
+            // A list that is open: its rows once it has them, and the one the keys are on.
+            let list = self.choice.as_ref().map_or_else(String::new, |choice| {
+                format!(" list={:?} row={}", choice.names(), choice.selected)
+            });
             format!(
-                " order={} shown={}",
+                " order={} shown={} genre={:?} year={:?}{list}",
                 self.order.key(),
-                shown_label(self.only)
+                shown_label(self.only),
+                level.genre,
+                level.year
             )
         } else {
             String::new()
@@ -983,6 +1234,9 @@ impl Browse {
 
     /// Moves the selection a row up or down, staying where it is at the edge.
     fn updown(&mut self, down: bool, cx: &mut Context<Self>) {
+        if self.choice.is_some() {
+            return self.choice_move(down, cx);
+        }
         let counts: Vec<usize> = self.sections().iter().map(|(_, count)| *count).collect();
         let rows = rows(&counts, self.columns);
         if let Some(target) = vertical(&rows, self.level().selected, down) {
@@ -998,6 +1252,8 @@ impl Browse {
         let Some(item) = self.card_item(index).cloned() else {
             return;
         };
+        // A list left open does not come along.
+        self.choice = None;
         let level = self.level_mut();
         (level.selected, level.moved) = (index, true);
         if item.is_folder {
@@ -1187,6 +1443,10 @@ impl Browse {
 
     /// Back up one level, unless this is home.
     fn back(&mut self, cx: &mut Context<Self>) {
+        // A list that is open goes first.
+        if self.choice.take().is_some() {
+            return cx.notify();
+        }
         if self.levels.len() > 1 {
             self.levels.pop();
             // What was watched down there may show up here.
@@ -1588,7 +1848,7 @@ impl Browse {
         });
         // In a library, at the far end of the line: which items and in what order. A click
         // on either changes it.
-        let choice = |id: &'static str, label: &'static str| {
+        let choice = |id: &'static str, label: String| {
             div()
                 .id(id)
                 .debug_selector(move || id.to_owned())
@@ -1602,12 +1862,24 @@ impl Browse {
                 .child(label)
         };
         let shown = self.level().sortable.then(|| {
-            choice("shown", shown_label(self.only))
+            choice("shown", shown_label(self.only).to_owned())
                 .on_click(cx.listener(|this, _, _, cx| this.change_shown(cx)))
         });
         let order = self.level().sortable.then(|| {
-            choice("order", self.order.label())
+            choice("order", self.order.label().to_owned())
                 .on_click(cx.listener(|this, _, _, cx| this.change_order(cx)))
+        });
+        // And what they are narrowed down by. A click opens the list to pick from.
+        let level = self.level();
+        let narrowed = |of: Narrow, by: Option<String>| by.unwrap_or_else(|| of.any().to_owned());
+        let genre = level.sortable.then(|| {
+            choice("genre", narrowed(Narrow::Genre, level.genre.clone()))
+                .on_click(cx.listener(|this, _, _, cx| this.choose(Narrow::Genre, cx)))
+        });
+        let year = level.sortable.then(|| {
+            let by = level.year.map(|year| year.to_string());
+            choice("year", narrowed(Narrow::Year, by))
+                .on_click(cx.listener(|this, _, _, cx| this.choose(Narrow::Year, cx)))
         });
         let (status, wrong) = self.status();
         div()
@@ -1641,6 +1913,8 @@ impl Browse {
                     .text_color(if wrong { rgb(0xfca5a5) } else { rgb(0x9ca3af) })
                     .child(status),
             )
+            .children(genre)
+            .children(year)
             .children(shown)
             .children(order)
             .children(leave)
@@ -1686,7 +1960,20 @@ impl Render for Browse {
             .bg(rgb(0x0b0f19))
             .text_color(rgb(0xf9fafb))
             .track_focus(&self.focus)
-            .key_context(if searching { SEARCHING } else { CONTEXT })
+            .relative()
+            .key_context(if self.choice.is_some() {
+                CHOOSING
+            } else if searching {
+                SEARCHING
+            } else {
+                CONTEXT
+            })
+            .on_action(cx.listener(|this, _: &ChooseGenre, _, cx| {
+                this.choose(Narrow::Genre, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ChooseYear, _, cx| {
+                this.choose(Narrow::Year, cx);
+            }))
             .on_action(cx.listener(|this, _: &Search, _, cx| this.search(cx)))
             .on_action(cx.listener(|this, _: &ChangeOrder, _, cx| this.change_order(cx)))
             .on_action(cx.listener(|this, _: &ChangeShown, _, cx| this.change_shown(cx)))
@@ -1699,6 +1986,9 @@ impl Render for Browse {
             .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.updown(false, cx)))
             .on_action(cx.listener(|this, _: &MoveDown, _, cx| this.updown(true, cx)))
             .on_action(cx.listener(|this, _: &Open, _, cx| {
+                if this.choice.is_some() {
+                    return this.choice_pick(cx);
+                }
                 this.open(this.level().selected, false, cx);
             }))
             .on_action(cx.listener(|this, _: &OpenFromStart, _, cx| {
@@ -1714,6 +2004,7 @@ impl Render for Browse {
             }))
             .child(self.heading(cx))
             .child(cards)
+            .children(self.choice_list(cx))
     }
 }
 
@@ -1965,6 +2256,18 @@ mod tests {
         let mut series = item(ItemKind::Series, "A show");
         series.is_folder = true;
         assert_eq!(page_hint(&series), "enter opens it");
+    }
+
+    #[test]
+    fn a_list_starts_on_what_is_chosen_and_its_first_row_is_for_any() {
+        let rows = ["Drama".to_owned(), "Slow".to_owned()];
+        assert_eq!(row_of(&rows, None), 0);
+        assert_eq!(row_of(&rows, Some("Slow")), 2);
+        // Chosen once, and the library has none of it any more.
+        assert_eq!(row_of(&rows, Some("Western")), 0);
+        assert_eq!(picked(&rows, 0), None);
+        assert_eq!(picked(&rows, 2).as_deref(), Some("Slow"));
+        assert_eq!(picked(&rows, 3), None);
     }
 
     #[test]

@@ -22,7 +22,7 @@ pub use client::{Jellyfin, ServerInfo, Session};
 pub use clock::{ClockSample, ServerClock, ServerTime};
 pub use error::{Error, Result};
 pub use identity::ClientIdentity;
-pub use items::{ItemQuery, Only, SortBy};
+pub use items::{Filters, ItemQuery, Only, SortBy};
 pub use playback::{PlayMethod, PlaybackSource, SubtitleFile};
 pub use remote::{PlayOrder, RemoteCommand};
 pub use reporting::NowPlaying;

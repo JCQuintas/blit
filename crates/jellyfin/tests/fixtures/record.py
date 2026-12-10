@@ -75,6 +75,11 @@ movies = call("GET", "/Items", query={
     "sortOrder": ["Ascending"], "fields": ["Overview"], "startIndex": 0, "limit": 50,
 })
 save("items_movies", movies)
+# What the movies can be narrowed down by: the genres and the years among them.
+movie_library = next(view for view in call("GET", "/UserViews", query={"userId": user_id})["Items"]
+                     if view["Name"] == "Movies")
+save("filters_movies", call("GET", "/Items/Filters",
+                            query={"userId": user_id, "parentId": movie_library["Id"]}))
 
 
 def children(parent):

@@ -28,6 +28,15 @@ pub enum Only {
     Favorites,
 }
 
+/// What a library's items can be narrowed down by: what occurs among them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Filters {
+    /// By name, as the server orders them.
+    pub genres: Vec<String>,
+    /// The latest first.
+    pub years: Vec<i32>,
+}
+
 /// What to list. The default lists the direct children of nothing, so set at least `parent` or
 /// `recursive`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -42,6 +51,10 @@ pub struct ItemQuery {
     pub recursive: bool,
     pub search: Option<String>,
     pub only: Only,
+    /// Only what is of this genre, by the name the server lists it under.
+    pub genre: Option<String>,
+    /// Only what is of this year.
+    pub year: Option<i32>,
     pub sort: Option<SortBy>,
     pub descending: bool,
     pub start: usize,
@@ -82,6 +95,12 @@ impl Jellyfin {
             Only::Unplayed => request = request.filters(vec![types::ItemFilter::IsUnplayed]),
             Only::Favorites => request = request.filters(vec![types::ItemFilter::IsFavorite]),
         }
+        if let Some(genre) = &query.genre {
+            request = request.genres(vec![genre.clone()]);
+        }
+        if let Some(year) = query.year {
+            request = request.years(vec![year]);
+        }
         if let Some(sort) = query.sort {
             let order = if query.descending {
                 types::SortOrder::Descending
@@ -113,6 +132,25 @@ impl Jellyfin {
 }
 
 impl Jellyfin {
+    /// The genres and the years that occur in a library or folder (`GetQueryFiltersLegacy`:
+    /// one answer for both).
+    pub async fn filters(&self, parent: &ItemId) -> Result<Filters> {
+        let answer = self
+            .api
+            .get_query_filters_legacy()
+            .user_id(self.user_id()?)
+            .parent_id(parse_id(parent)?)
+            .send()
+            .await?
+            .into_inner();
+        let mut years = answer.years.unwrap_or_default();
+        years.sort_unstable_by(|a, b| b.cmp(a));
+        Ok(Filters {
+            genres: answer.genres.unwrap_or_default(),
+            years,
+        })
+    }
+
     /// The videos the user left in the middle, the most recently watched first: the server's
     /// "continue watching".
     pub async fn resume_items(&self, limit: usize) -> Result<Vec<MediaItem>> {

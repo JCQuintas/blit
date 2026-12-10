@@ -23,7 +23,7 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] A server behind `https://`: signing in works, and so does remote control (0022), which
   opens a secure socket of its own.
 
-## Browsing (0021, 0023, 0026, 0027, 0029, 0031)
+## Browsing (0021, 0023, 0026, 0027, 0029, 0031, 0034)
 
 - [ ] Home shows "Continue watching" and "Next up" when there is something for them, and the
   libraries. Pictures appear, blurred first on a slow connection.
@@ -44,6 +44,13 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] In a library, `u` or a click on "everything" at the top right shows only what is
   unwatched, then only the favourites, then everything again. Mark something in Jellyfin's
   own web client and look again: it is there, or gone, at once.
+- [ ] In a library, `g` or a click on "any genre" at the top right opens a list of its
+  genres; `y` or "any year" one of its years. Never seen in a window so far: does the list sit
+  under the top line, at the right, over the cards? Arrows and enter pick, a click on a row
+  picks, escape closes. The first row shows everything again. Pick a genre and a year
+  together, and with "unwatched".
+- [ ] In a real library with dozens of genres and years: the list scrolls with the arrows and
+  the wheel, and the row the keys are on stays in view.
 - [ ] `i` on a card, or the other mouse button, shows a page about it: plot, people, "more
   like this". Enter there plays it; escape goes back. With a real film: is a long plot or a
   long cast readable?

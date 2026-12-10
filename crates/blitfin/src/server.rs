@@ -10,7 +10,8 @@ use domain::{
 use futures::channel::mpsc;
 use images::ImageRequest;
 use jellyfin::{
-    ClientIdentity, ItemQuery, Jellyfin, NowPlaying, PlayMethod, RemoteCommand, Session, SortBy,
+    ClientIdentity, Filters, ItemQuery, Jellyfin, NowPlaying, PlayMethod, RemoteCommand, Session,
+    SortBy,
 };
 use platform::storage::{FileSecrets, FileValues, KeychainSecrets, KvStore, SecretStore};
 use player::{
@@ -488,6 +489,18 @@ impl Connection {
                 Vec::new()
             });
             Ok((details, alike))
+        })
+    }
+
+    /// The genres and the years that occur in a library or folder.
+    pub(crate) fn filters(
+        &self,
+        parent: ItemId,
+    ) -> impl Future<Output = Result<Filters, String>> + use<> {
+        let client = self.client.clone();
+        self.network.run(async move {
+            let filters = client.filters(&parent).await;
+            filters.map_err(|error| error.to_string())
         })
     }
 
