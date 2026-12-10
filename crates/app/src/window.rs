@@ -1,6 +1,6 @@
 use crate::{
     icons::{Icon, Icons},
-    keys,
+    keys, pad,
     picture::{Picture, TRANSPARENT_WINDOW},
     seek_bar::{SeekBar, SeekTo},
     source::{Located, Opened, Previews, Source},
@@ -64,6 +64,9 @@ pub enum Step {
     /// Moves the pointer to a place in the window, no button held. Written `point:<x>,<y>`,
     /// from the left and from the top; a negative number counts from the far edge.
     Point(f32, f32),
+    /// Presses a button of a controller, by the way a real one's presses come in. Written
+    /// `pad:<button>`, with the names of `pad::Button::name`.
+    Pad(pad::Button),
 }
 
 /// The two numbers of a `point:` step.
@@ -108,6 +111,9 @@ impl Check {
                 _ if step.starts_with("point:") => place(&step["point:".len()..])
                     .map(|(x, y)| Step::Point(x, y))
                     .ok_or_else(|| format!("--keys: {step:?} needs two numbers, as point:300,-26")),
+                _ if step.starts_with("pad:") => pad::Button::named(&step["pad:".len()..])
+                    .map(Step::Pad)
+                    .ok_or_else(|| format!("--keys: {step:?} names no button of a controller")),
                 (_, Some(seconds)) => seconds
                     .parse::<f64>()
                     .ok()
@@ -162,6 +168,13 @@ impl Check {
                                 cx.update(|window, cx| window.dispatch_keystroke(key, cx))
                                     .ok();
                             }
+                        }
+                        Step::Pad(button) => {
+                            let press = pad::Press {
+                                button,
+                                kind: pad::Kind::default(),
+                            };
+                            cx.update(|window, cx| pad::press(press, window, cx)).ok();
                         }
                         Step::Close => {
                             cx.update(|window, _| window.remove_window()).ok();
@@ -1293,9 +1306,30 @@ pub fn run<V: Render>(
         })
         .detach();
         let opened = cx.open_window(options, |window, cx| cx.new(|cx| root(window, cx)));
-        if let Err(error) = opened {
-            log::error!("could not open a window: {error}");
-            cx.quit();
+        match opened {
+            Ok(window) => {
+                // What controllers press goes to the window as keys, while it is the window in
+                // front: a controller is everybody's, not the front window's alone as the
+                // keyboard is.
+                let mut presses = pad::listen();
+                cx.spawn(async move |cx| {
+                    while let Some(press) = presses.next().await {
+                        let sent = window.update(cx, |_, window, cx| {
+                            if window.is_window_active() {
+                                pad::press(press, window, cx);
+                            }
+                        });
+                        if sent.is_err() {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+            }
+            Err(error) => {
+                log::error!("could not open a window: {error}");
+                cx.quit();
+            }
         }
         cx.activate(true);
     });
@@ -1571,6 +1605,72 @@ mod tests {
                 Call::SetMuted(false)
             ]
         );
+    }
+
+    #[gpui::test]
+    fn a_controller_does_what_the_keys_do(cx: &mut TestAppContext) {
+        let options = PlayerOptions {
+            can_go_back: true,
+            ..PlayerOptions::default()
+        };
+        let (view, handle, cx) = playing_items(3, options, cx);
+        let title = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.title.clone());
+        let press = |button, cx: &mut VisualTestContext| {
+            let press = pad::Press {
+                button,
+                kind: pad::Kind::PlayStation,
+            };
+            cx.update(|window, cx| pad::press(press, window, cx));
+        };
+        use pad::Button as B;
+
+        press(B::Accept, cx);
+        press(B::Start, cx);
+        assert_eq!(
+            handle.calls(),
+            [Call::SetPaused(true), Call::SetPaused(false)]
+        );
+        handle.clear_calls();
+        // The ways to move, and the triggers: through what plays, and the volume.
+        for button in [
+            B::Right,
+            B::RightTrigger,
+            B::Left,
+            B::LeftTrigger,
+            B::Down,
+            B::Up,
+        ] {
+            press(button, cx);
+        }
+        let seconds = |seconds| Call::Seek(Duration::from_secs(seconds));
+        assert_eq!(
+            handle.calls(),
+            [
+                seconds(10),
+                seconds(20),
+                seconds(10),
+                seconds(0),
+                Call::SetVolume(0.95),
+                Call::SetVolume(1.)
+            ]
+        );
+        hear(&view, &handle, cx);
+        handle.clear_calls();
+        press(B::LeftStick, cx);
+        assert_eq!(handle.calls(), [Call::SetMuted(true)]);
+        // The bumpers go along the queue.
+        press(B::RightBumper, cx);
+        hear(&view, &handle, cx);
+        assert_eq!(title(cx), "Item 2");
+        press(B::LeftBumper, cx);
+        hear(&view, &handle, cx);
+        assert_eq!(title(cx), "Item 1");
+        // And the window knows whose buttons they were, to name them by.
+        cx.update(|_, cx| assert_eq!(cx.try_global(), Some(&pad::InUse(pad::Kind::PlayStation))));
+
+        let backs = backs(&view, cx);
+        press(B::Back, cx);
+        assert_eq!(backs.get(), 1);
     }
 
     #[gpui::test]
@@ -2064,7 +2164,7 @@ mod tests {
             "--shot",
             "out.png",
             "--keys",
-            "space wait:1.5 f type:a/B point:300,-26.5 close quit",
+            "space wait:1.5 f type:a/B point:300,-26.5 pad:accept pad:lb close quit",
         ]);
         assert_eq!(
             check,
@@ -2077,6 +2177,8 @@ mod tests {
                     Step::Key(Keystroke::parse("f").unwrap()),
                     Step::Type("a/B".to_owned()),
                     Step::Point(300., -26.5),
+                    Step::Pad(pad::Button::Accept),
+                    Step::Pad(pad::Button::LeftBumper),
                     Step::Close,
                     Step::Quit
                 ],
@@ -2103,6 +2205,7 @@ mod tests {
             &["--check", "2", "--keys", "wait:-1"],
             &["--check", "2", "--keys", "point:300"],
             &["--check", "2", "--keys", "point:300,low"],
+            &["--check", "2", "--keys", "pad:turbo"],
         ] {
             assert!(take(args).0.is_err(), "{args:?}");
         }

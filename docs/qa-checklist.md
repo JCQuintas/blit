@@ -104,6 +104,27 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] Play something longer than the display's sleep time without touching anything: on macOS
   the display stays on; paused, it sleeps as usual. (On Linux it sleeps either way: not built.)
 
+## Game controllers (0035)
+
+Nothing here was ever tried with a real controller: only with presses made up by a script.
+
+- [ ] Plug in an Xbox controller, by cable. In Blitfin: the D-pad and the left stick move
+  the selection, and holding one goes on moving. A opens and plays, B goes back.
+- [ ] The same with a PlayStation controller (✕ accepts, ○ goes back) and a Nintendo one (A,
+  the right one of the two, accepts; B goes back). If the two are the wrong way round, does
+  `BLIT_PAD_ACCEPT=east` or `=south` put them right?
+- [ ] The same over Bluetooth. Switch a controller on while the program runs, and off again.
+- [ ] A controller with a switch for how it reports (8BitDo and the like): each position.
+- [ ] A cheap one whose D-pad reports as an axis: does it move the selection once per push?
+- [ ] In the grid: X marks watched, Y shows the page, the bumpers go by pages, the triggers
+  to the ends, the left stick pressed marks a favourite, the right one opens the letters,
+  the small left button searches, the small right one opens the list of what else there is.
+- [ ] In the player: A pauses, left and right step, up and down change the volume, the
+  bumpers go along the queue, X and Y go through subtitles and audio, the left stick pressed
+  switches the sound off, the right one goes full screen, B leaves.
+- [ ] With another window in front, the controller does nothing here.
+- [ ] Rest a thumb on a stick without pushing it: nothing moves.
+
 ## Being controlled (0022)
 
 - [ ] In Jellyfin's web or mobile client, "Play on" lists Blitfin. Play something on it, pause,

@@ -51,7 +51,10 @@ actions!(
         ChooseYear,
         ChooseLetter,
         First,
-        Last
+        Last,
+        PageUp,
+        PageDown,
+        Options
     ]
 );
 
@@ -91,6 +94,22 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("j", ChooseLetter, context),
         KeyBinding::new("home", First, context),
         KeyBinding::new("end", Last, context),
+        KeyBinding::new("pageup", PageUp, context),
+        KeyBinding::new("pagedown", PageDown, context),
+        // A controller's buttons (`app::pad`); its ways to move are the arrow keys. What has
+        // no button of its own is in the list the start button opens.
+        KeyBinding::new("padaccept", Open, context),
+        KeyBinding::new("padback", Back, context),
+        KeyBinding::new("padwest", ToggleWatched, context),
+        KeyBinding::new("padnorth", About, context),
+        KeyBinding::new("padls", ToggleFavourite, context),
+        KeyBinding::new("padrs", ChooseLetter, context),
+        KeyBinding::new("padselect", Search, context),
+        KeyBinding::new("padstart", Options, context),
+        KeyBinding::new("padlb", PageUp, context),
+        KeyBinding::new("padrb", PageDown, context),
+        KeyBinding::new("padlt", First, context),
+        KeyBinding::new("padrt", Last, context),
         KeyBinding::new("i", About, context),
         KeyBinding::new("alt-enter", About, context),
     ]);
@@ -106,6 +125,15 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", Back, searching),
         KeyBinding::new("home", First, searching),
         KeyBinding::new("end", Last, searching),
+        KeyBinding::new("pageup", PageUp, searching),
+        KeyBinding::new("pagedown", PageDown, searching),
+        KeyBinding::new("padaccept", Open, searching),
+        KeyBinding::new("padback", Back, searching),
+        KeyBinding::new("padnorth", About, searching),
+        KeyBinding::new("padlb", PageUp, searching),
+        KeyBinding::new("padrb", PageDown, searching),
+        KeyBinding::new("padlt", First, searching),
+        KeyBinding::new("padrt", Last, searching),
     ]);
     let choosing = Some(CHOOSING);
     cx.bind_keys([
@@ -116,6 +144,15 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("backspace", Back, choosing),
         KeyBinding::new("home", First, choosing),
         KeyBinding::new("end", Last, choosing),
+        KeyBinding::new("pageup", PageUp, choosing),
+        KeyBinding::new("pagedown", PageDown, choosing),
+        KeyBinding::new("padaccept", Open, choosing),
+        KeyBinding::new("padback", Back, choosing),
+        KeyBinding::new("padstart", Back, choosing),
+        KeyBinding::new("padlb", PageUp, choosing),
+        KeyBinding::new("padrb", PageDown, choosing),
+        KeyBinding::new("padlt", First, choosing),
+        KeyBinding::new("padrt", Last, choosing),
     ]);
 }
 
@@ -438,13 +475,53 @@ fn shown_label(only: Only) -> &'static str {
     }
 }
 
-/// What is picked from a list over a library's grid: a genre or a year to narrow its items
-/// down by, out of those it has, or a letter to go to.
+/// What is picked from a list over the grid: a genre or a year to narrow a library's items
+/// down by, out of those it has; a letter to go to; or one of the things there is to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pick {
     Genre,
     Year,
     Letter,
+    Options,
+}
+
+/// The things there is to do where the user is that a controller has no button for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Opt {
+    Search,
+    Letter,
+    Genre,
+    Year,
+    Shown,
+    Order,
+    FromStart,
+    SignOut,
+}
+
+impl Opt {
+    const ALL: [Self; 8] = [
+        Self::Search,
+        Self::Letter,
+        Self::Genre,
+        Self::Year,
+        Self::Shown,
+        Self::Order,
+        Self::FromStart,
+        Self::SignOut,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Search => "Search",
+            Self::Letter => "Go to a letter",
+            Self::Genre => "Genre",
+            Self::Year => "Year",
+            Self::Shown => "Everything, unwatched or favourites",
+            Self::Order => "Order",
+            Self::FromStart => "Play from the start",
+            Self::SignOut => "Sign out",
+        }
+    }
 }
 
 impl Pick {
@@ -456,6 +533,8 @@ impl Pick {
             Self::Genre => "any genre",
             Self::Year => "any year",
             Self::Letter => "0–9",
+            // Always the first of them.
+            Self::Options => Opt::Search.label(),
         }
     }
 }
@@ -772,6 +851,9 @@ impl Browse {
     /// Opens the list of what the library shown can be narrowed down by, and asks the server
     /// what that is.
     fn choose(&mut self, of: Pick, cx: &mut Context<Self>) {
+        if of == Pick::Options {
+            return self.choose_option(cx);
+        }
         let level = self.level();
         let (true, Some(parent)) = (level.sortable, level.parent.clone()) else {
             return;
@@ -780,6 +862,7 @@ impl Browse {
             Pick::Genre => level.genre.clone(),
             Pick::Year => level.year.map(|year| year.to_string()),
             Pick::Letter => return self.choose_letter(cx),
+            Pick::Options => return,
         };
         let asking = self.connection.filters(parent);
         let loading = cx.spawn(async move |this, cx| {
@@ -794,7 +877,7 @@ impl Browse {
                             Pick::Genre => filters.genres,
                             Pick::Year => filters.years.iter().map(i32::to_string).collect(),
                             // Not asked of the server.
-                            Pick::Letter => return,
+                            Pick::Letter | Pick::Options => return,
                         };
                         choice.selected = row_of(&rows, chosen.as_deref());
                         choice
@@ -817,6 +900,55 @@ impl Browse {
             _loading: loading,
         });
         cx.notify();
+    }
+
+    /// What there is to do here beside what the controller's buttons do, the search first.
+    fn options(&self) -> Vec<Opt> {
+        let level = self.level();
+        let playable = |item: &MediaItem| item.playable.is_some();
+        Opt::ALL
+            .into_iter()
+            .filter(|option| match option {
+                Opt::Search | Opt::SignOut => true,
+                Opt::Letter => level.sortable && self.order == Order::Name,
+                Opt::Genre | Opt::Year | Opt::Shown | Opt::Order => level.sortable,
+                Opt::FromStart => self.card_item(level.selected).is_some_and(playable),
+            })
+            .collect()
+    }
+
+    /// Opens the list of those.
+    fn choose_option(&mut self, cx: &mut Context<Self>) {
+        // Not over a page about one thing, nor while searching: their keys are their own.
+        if self.level().about.is_some() || self.level().search.is_some() {
+            return;
+        }
+        let rows = self.options().into_iter().skip(1);
+        self.choice = Some(Choice {
+            of: Pick::Options,
+            rows: Some(rows.map(|option| option.label().to_owned()).collect()),
+            problem: None,
+            selected: 0,
+            scroll: UniformListScrollHandle::default(),
+            _loading: Task::ready(()),
+        });
+        cx.notify();
+    }
+
+    /// Does the one that was picked; the first row is the search.
+    fn option(&mut self, label: Option<String>, cx: &mut Context<Self>) {
+        cx.notify();
+        let picked = label.and_then(|label| Opt::ALL.into_iter().find(|o| o.label() == label));
+        match picked.unwrap_or(Opt::Search) {
+            Opt::Search => self.search(cx),
+            Opt::Letter => self.choose(Pick::Letter, cx),
+            Opt::Genre => self.choose(Pick::Genre, cx),
+            Opt::Year => self.choose(Pick::Year, cx),
+            Opt::Shown => self.change_shown(cx),
+            Opt::Order => self.change_order(cx),
+            Opt::FromStart => self.open(self.level().selected, true, cx),
+            Opt::SignOut => cx.emit(Leave),
+        }
     }
 
     /// Opens the list of letters to go to. Only while names give the order: a letter is no
@@ -887,6 +1019,29 @@ impl Browse {
         cx.notify();
     }
 
+    /// Goes some rows up or down: about a windowful of cards, or of a list that is open.
+    // ponytail: three rows of cards, whatever the window's height. Ask the list how many it
+    // shows once somebody minds.
+    fn page_along(&mut self, down: bool, cx: &mut Context<Self>) {
+        let step = |from: usize, by: usize| {
+            if down {
+                from.saturating_add(by)
+            } else {
+                from.saturating_sub(by)
+            }
+        };
+        let Some(choice) = &mut self.choice else {
+            let target = step(self.level().selected, 3 * self.columns);
+            return self.select(target, cx);
+        };
+        let last = choice.rows.as_ref().map_or(0, Vec::len);
+        choice.selected = step(choice.selected, CHOICE_ROWS - 1).min(last);
+        choice
+            .scroll
+            .scroll_to_item(choice.selected, ScrollStrategy::Center);
+        cx.notify();
+    }
+
     /// Moves along the list that is open.
     fn choice_move(&mut self, down: bool, cx: &mut Context<Self>) {
         let Some(choice) = &mut self.choice else {
@@ -917,6 +1072,7 @@ impl Browse {
             Pick::Genre => level.genre = picked,
             Pick::Year => level.year = picked.and_then(|year| year.parse().ok()),
             Pick::Letter => return self.jump(picked, cx),
+            Pick::Options => return self.option(picked, cx),
         }
         (level.selected, level.moved) = (0, false);
         level.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -1261,11 +1417,11 @@ impl Browse {
             .search
             .as_ref()
             .map_or_else(String::new, |term| format!(" search={term:?}"));
+        // A list that is open: its rows once it has them, and the one the keys are on.
+        let list = self.choice.as_ref().map_or_else(String::new, |choice| {
+            format!(" list={:?} row={}", choice.names(), choice.selected)
+        });
         let order = if level.sortable {
-            // A list that is open: its rows once it has them, and the one the keys are on.
-            let list = self.choice.as_ref().map_or_else(String::new, |choice| {
-                format!(" list={:?} row={}", choice.names(), choice.selected)
-            });
             format!(
                 " order={} shown={} genre={:?} year={:?}{list}",
                 self.order.key(),
@@ -1274,7 +1430,7 @@ impl Browse {
                 level.year
             )
         } else {
-            String::new()
+            list
         };
         let page = level.details.as_ref().map_or_else(String::new, |details| {
             format!(
@@ -2096,6 +2252,11 @@ impl Render for Browse {
             }))
             .on_action(cx.listener(|this, _: &First, _, cx| this.go_to_end(false, cx)))
             .on_action(cx.listener(|this, _: &Last, _, cx| this.go_to_end(true, cx)))
+            .on_action(cx.listener(|this, _: &PageUp, _, cx| this.page_along(false, cx)))
+            .on_action(cx.listener(|this, _: &PageDown, _, cx| this.page_along(true, cx)))
+            .on_action(cx.listener(|this, _: &Options, _, cx| {
+                this.choose(Pick::Options, cx);
+            }))
             .on_action(cx.listener(|this, _: &Search, _, cx| this.search(cx)))
             .on_action(cx.listener(|this, _: &ChangeOrder, _, cx| this.change_order(cx)))
             .on_action(cx.listener(|this, _: &ChangeShown, _, cx| this.change_shown(cx)))

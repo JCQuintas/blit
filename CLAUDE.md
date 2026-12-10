@@ -19,7 +19,8 @@ Jellyfin client on GPUI (desktop + web).
 
 ## Run
 
-- libmpv has to be installed (`brew install mpv`; `libmpv-dev` on Debian and Ubuntu).
+- libmpv has to be installed (`brew install mpv`; `libmpv-dev` on Debian and Ubuntu), and on
+  Linux libudev to build (`libudev-dev`), for game controllers.
 - Two programs (docs/decisions/0016). Blit, the player: `cargo run -p blit -- <file or address>`.
   Blitfin, the Jellyfin client: `cargo run -p blitfin` shows a form to sign in the first
   time and goes back to that server afterwards (docs/decisions/0019, 0028). For scripts,
@@ -33,7 +34,9 @@ Jellyfin client on GPUI (desktop + web).
   drawn, and its picture is of what it showed last.
 - `--keys "space right"` with `--check` presses those keys halfway through; `wait:<seconds>`,
   `type:<text>`, `point:<x>,<y>` (moves the pointer there; a negative number counts from the
-  right or the bottom, and the seek bar is at `-34`), `close` and `quit` can stand among them.
+  right or the bottom, and the seek bar is at `-34`), `pad:<button>` (a press on a game
+  controller: `accept`, `back`, `start`, `lb` and the rest of `Button::name` in
+  `crates/app/src/pad.rs`), `close` and `quit` can stand among them.
   The player's keys are in `crates/app/src/keys.rs`
   (docs/decisions/0018, 0032), the grid's in `crates/blitfin/src/browse.rs`. How many times
   `down` it is from the top of home to the libraries depends on the window's width; `end` is
@@ -47,6 +50,10 @@ Jellyfin client on GPUI (desktop + web).
   without one, set `BLITFIN_SECRETS=file` together with a `BLITFIN_CONFIG_DIR` of the run's own:
   the tokens then go to plain files there, and nobody's real keychain is touched.
   `BLITFIN_SLOW_PICTURES=<milliseconds>` holds every picture back, to see what shows meanwhile.
+- Every screen, list and action has to be reachable with a game controller as well as with
+  the keyboard and the pointer (docs/decisions/0035): bind its buttons where the keys are bound,
+  and try it with `pad:` steps. `BLIT_PAD_ACCEPT=east` or `=south` says which of the two lower
+  buttons accepts.
 - Blit must never depend on the `jellyfin` crate, directly or through `crates/app`:
   `cargo tree -p blit -e normal | grep -i jellyfin` has to print nothing. CI checks it.
 - `BLITFIN_TEST_SERVER=http://127.0.0.1:8096 cargo test -p jellyfin --test live` runs the Jellyfin

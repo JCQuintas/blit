@@ -1,4 +1,5 @@
-//! What Blit and Blitfin are both made of: the player window, the scripted check and logging.
+//! What Blit and Blitfin are both made of: the player window, game controllers, the scripted
+//! check and logging.
 //!
 //! A program brings a [`Source`], which says where the things it plays come from, and calls
 //! [`run`]. Nothing in here knows about any server (docs/decisions/0016).
@@ -9,6 +10,7 @@
 mod icons;
 mod keys;
 pub mod logging;
+pub mod pad;
 mod picture;
 mod seek_bar;
 mod shot;

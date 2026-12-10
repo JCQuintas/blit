@@ -41,5 +41,19 @@ pub(crate) fn bind(cx: &mut App) {
         KeyBinding::new("p", PreviousItem, context),
         // Closes a menu, leaves full screen, or goes back to where the player was opened from.
         KeyBinding::new("escape", Back, context),
+        // A controller's buttons (`crate::pad`). Its ways to move are the arrow keys above:
+        // left and right through what plays, up and down for the volume.
+        KeyBinding::new("padaccept", TogglePause, context),
+        KeyBinding::new("padstart", TogglePause, context),
+        KeyBinding::new("padback", Back, context),
+        KeyBinding::new("padwest", NextSubtitles, context),
+        KeyBinding::new("padnorth", NextAudio, context),
+        KeyBinding::new("padselect", NextQuality, context),
+        KeyBinding::new("padlb", PreviousItem, context),
+        KeyBinding::new("padrb", NextItem, context),
+        KeyBinding::new("padlt", StepBack, context),
+        KeyBinding::new("padrt", StepForward, context),
+        KeyBinding::new("padls", ToggleMute, context),
+        KeyBinding::new("padrs", ToggleFullscreen, context),
     ]);
 }

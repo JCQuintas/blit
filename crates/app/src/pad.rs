@@ -1,0 +1,540 @@
+//! Game controllers.
+//!
+//! What a controller sends becomes keystrokes for the window, so a screen says what a button
+//! does there the way it says what a key does: with a binding in its key context. The ways to
+//! move, which are the D-pad and both sticks, are the arrow keys. Every other button is a key
+//! of its own that no keyboard has (`padaccept`, `padback` and so on, [`Button::key`]), which
+//! also keeps a button from ever typing a letter into a field (docs/decisions/0035).
+
+use futures::channel::mpsc;
+use gilrs::{Axis, EventType, GamepadId, Gilrs};
+use gpui::{App, Keystroke, Window};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
+
+/// A button, by what it is for rather than by what is printed on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Button {
+    /// The D-pad, or either stick pushed that way.
+    Up,
+    Down,
+    Left,
+    Right,
+    /// Of the four on the right, the two lower ones: which is which goes by the controller's
+    /// [`Kind`].
+    Accept,
+    Back,
+    /// The left one and the top one of those four.
+    West,
+    North,
+    /// The upper pair on the far edge, then the lower pair.
+    LeftBumper,
+    RightBumper,
+    LeftTrigger,
+    RightTrigger,
+    /// The two small ones in the middle, left then right.
+    Select,
+    Start,
+    /// A stick pressed in.
+    LeftStick,
+    RightStick,
+}
+
+impl Button {
+    pub const ALL: [Self; 16] = [
+        Self::Up,
+        Self::Down,
+        Self::Left,
+        Self::Right,
+        Self::Accept,
+        Self::Back,
+        Self::West,
+        Self::North,
+        Self::LeftBumper,
+        Self::RightBumper,
+        Self::LeftTrigger,
+        Self::RightTrigger,
+        Self::Select,
+        Self::Start,
+        Self::LeftStick,
+        Self::RightStick,
+    ];
+
+    /// What a scripted run calls it after `pad:`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Up => "up",
+            Self::Down => "down",
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Accept => "accept",
+            Self::Back => "back",
+            Self::West => "west",
+            Self::North => "north",
+            Self::LeftBumper => "lb",
+            Self::RightBumper => "rb",
+            Self::LeftTrigger => "lt",
+            Self::RightTrigger => "rt",
+            Self::Select => "select",
+            Self::Start => "start",
+            Self::LeftStick => "ls",
+            Self::RightStick => "rs",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|button| button.name() == name)
+    }
+
+    /// The key it is to the window: an arrow key for a way to move, else a key of its own
+    /// name to bind in a key context.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Up => "up",
+            Self::Down => "down",
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Accept => "padaccept",
+            Self::Back => "padback",
+            Self::West => "padwest",
+            Self::North => "padnorth",
+            Self::LeftBumper => "padlb",
+            Self::RightBumper => "padrb",
+            Self::LeftTrigger => "padlt",
+            Self::RightTrigger => "padrt",
+            Self::Select => "padselect",
+            Self::Start => "padstart",
+            Self::LeftStick => "padls",
+            Self::RightStick => "padrs",
+        }
+    }
+}
+
+/// Whose layout a controller has. It decides which of the two lower buttons on the right
+/// accepts, and what the buttons are called.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    /// Also what a controller of no known kind is taken for, and one that reports the way
+    /// an Xbox controller does (XInput), whoever made it.
+    #[default]
+    Xbox,
+    PlayStation,
+    /// Accepts with the right one of the two, where the others accept with the lower one.
+    Nintendo,
+}
+
+impl Kind {
+    /// From who made the controller (its USB vendor number), else from what it calls itself.
+    /// A controller with a switch for how it reports is the kind it reports as.
+    pub fn of(name: &str, vendor: Option<u16>) -> Self {
+        match vendor {
+            Some(0x057e) => return Self::Nintendo,
+            Some(0x054c) => return Self::PlayStation,
+            Some(0x045e) => return Self::Xbox,
+            _ => {}
+        }
+        let name = name.to_ascii_lowercase();
+        let named = |words: &[&str]| words.iter().any(|word| name.contains(word));
+        if named(&["nintendo", "switch", "joy-con", "joycon", "pro controller"]) {
+            Self::Nintendo
+        } else if named(&[
+            "playstation",
+            "dualsense",
+            "dualshock",
+            "sony",
+            "ps3",
+            "ps4",
+            "ps5",
+        ]) {
+            Self::PlayStation
+        } else {
+            Self::Xbox
+        }
+    }
+
+    /// What is printed on `button`, or what it is called.
+    pub fn label(self, button: Button) -> &'static str {
+        use Button as B;
+        match (self, button) {
+            (_, B::Up) => "↑",
+            (_, B::Down) => "↓",
+            (_, B::Left) => "←",
+            (_, B::Right) => "→",
+            (Self::PlayStation, B::Accept) => "✕",
+            (Self::PlayStation, B::Back) => "○",
+            (Self::PlayStation, B::West) => "□",
+            (Self::PlayStation, B::North) => "△",
+            (Self::PlayStation, B::LeftBumper) => "L1",
+            (Self::PlayStation, B::RightBumper) => "R1",
+            (Self::PlayStation, B::LeftTrigger) => "L2",
+            (Self::PlayStation, B::RightTrigger) => "R2",
+            (Self::PlayStation, B::Select) => "Share",
+            (Self::PlayStation, B::Start) => "Options",
+            (Self::PlayStation, B::LeftStick) => "L3",
+            (Self::PlayStation, B::RightStick) => "R3",
+            (_, B::Accept) => "A",
+            (_, B::Back) => "B",
+            // Nintendo prints X on top and Y on the left; Xbox the other way round.
+            (Self::Nintendo, B::West) => "Y",
+            (Self::Nintendo, B::North) => "X",
+            (Self::Nintendo, B::LeftBumper) => "L",
+            (Self::Nintendo, B::RightBumper) => "R",
+            (Self::Nintendo, B::LeftTrigger) => "ZL",
+            (Self::Nintendo, B::RightTrigger) => "ZR",
+            (Self::Nintendo, B::Select) => "−",
+            (Self::Nintendo, B::Start) => "+",
+            (Self::Xbox, B::West) => "X",
+            (Self::Xbox, B::North) => "Y",
+            (Self::Xbox, B::LeftBumper) => "LB",
+            (Self::Xbox, B::RightBumper) => "RB",
+            (Self::Xbox, B::LeftTrigger) => "LT",
+            (Self::Xbox, B::RightTrigger) => "RT",
+            (Self::Xbox, B::Select) => "View",
+            (Self::Xbox, B::Start) => "Menu",
+            (_, B::LeftStick) => "LS",
+            (_, B::RightStick) => "RS",
+        }
+    }
+}
+
+/// One press of a button, or one more for a way to move that is held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Press {
+    pub button: Button,
+    /// Of the controller it came from.
+    pub kind: Kind,
+}
+
+/// The controller that was last used, for a screen to say what its buttons do in the
+/// controller's own words: a global, there once one was used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InUse(pub Kind);
+
+impl gpui::Global for InUse {}
+
+/// Gives the window a press as the key it stands for.
+pub fn press(press: Press, window: &mut Window, cx: &mut App) {
+    if cx.try_global::<InUse>() != Some(&InUse(press.kind)) {
+        cx.set_global(InUse(press.kind));
+        window.refresh();
+    }
+    match Keystroke::parse(press.button.key()) {
+        Ok(key) => {
+            window.dispatch_keystroke(key, cx);
+        }
+        // None of the names above is one GPUI refuses; a test goes through them all.
+        Err(error) => log::error!("a controller's button is no key: {error}"),
+    }
+}
+
+/// Which button of ours one of the library's is. `east_accepts` is whether the right one of
+/// the two lower buttons accepts.
+fn button(physical: gilrs::Button, east_accepts: bool) -> Option<Button> {
+    use gilrs::Button as P;
+    Some(match physical {
+        P::DPadUp => Button::Up,
+        P::DPadDown => Button::Down,
+        P::DPadLeft => Button::Left,
+        P::DPadRight => Button::Right,
+        P::South if east_accepts => Button::Back,
+        P::East if east_accepts => Button::Accept,
+        P::South => Button::Accept,
+        P::East => Button::Back,
+        P::West => Button::West,
+        P::North => Button::North,
+        P::LeftTrigger => Button::LeftBumper,
+        P::RightTrigger => Button::RightBumper,
+        P::LeftTrigger2 => Button::LeftTrigger,
+        P::RightTrigger2 => Button::RightTrigger,
+        P::Select => Button::Select,
+        P::Start => Button::Start,
+        P::LeftThumb => Button::LeftStick,
+        P::RightThumb => Button::RightStick,
+        // The one in the middle belongs to the system; the rest no controller in use has.
+        P::Mode | P::C | P::Z | P::Unknown => return None,
+    })
+}
+
+/// Whether the right one of the two lower buttons accepts on a controller of `kind`.
+/// `BLIT_PAD_ACCEPT=east` or `=south` says so for every controller, for one that is taken
+/// for the wrong kind.
+fn east_accepts(kind: Kind, wish: Option<&str>) -> bool {
+    match wish {
+        Some("east") => true,
+        Some("south") => false,
+        _ => kind == Kind::Nintendo,
+    }
+}
+
+/// How far a stick has to be pushed to count as a press of that way, and how far back it has
+/// to come to count as let go. Apart, so a stick held near either does not flutter.
+const PUSHED: f32 = 0.6;
+const LET_GO: f32 = 0.35;
+
+/// One stick, as the way it is pushed.
+#[derive(Default)]
+struct Stick {
+    x: f32,
+    y: f32,
+    way: Option<Button>,
+}
+
+impl Stick {
+    /// Takes a new place along one axis, which is how controllers report, and says which way
+    /// was let go of and which was taken, if that changed. Up and right are positive.
+    fn moved(&mut self, x: Option<f32>, y: Option<f32>) -> (Option<Button>, Option<Button>) {
+        (self.x, self.y) = (x.unwrap_or(self.x), y.unwrap_or(self.y));
+        let reach = if self.way.is_some() { LET_GO } else { PUSHED };
+        let way = if self.x.abs().max(self.y.abs()) < reach {
+            None
+        } else if self.x.abs() >= self.y.abs() {
+            Some(if self.x < 0. {
+                Button::Left
+            } else {
+                Button::Right
+            })
+        } else {
+            Some(if self.y < 0. {
+                Button::Down
+            } else {
+                Button::Up
+            })
+        };
+        if way == self.way {
+            return (None, None);
+        }
+        (std::mem::replace(&mut self.way, way), way)
+    }
+}
+
+/// How long a way to move has to be held before it goes on by itself, and how often then.
+const REPEAT_AFTER: Duration = Duration::from_millis(400);
+const REPEAT_EVERY: Duration = Duration::from_millis(110);
+
+/// The ways to move that are held down, each with when it is to go again.
+#[derive(Default)]
+struct Held(Vec<(Button, Instant)>);
+
+impl Held {
+    fn press(&mut self, button: Button, now: Instant) {
+        self.release(button);
+        if matches!(
+            button,
+            Button::Up | Button::Down | Button::Left | Button::Right
+        ) {
+            self.0.push((button, now + REPEAT_AFTER));
+        }
+    }
+
+    fn release(&mut self, button: Button) {
+        self.0.retain(|(held, _)| *held != button);
+    }
+
+    /// Those whose time has come at `now`: each once, however late it is.
+    fn due(&mut self, now: Instant) -> Vec<Button> {
+        let mut due = Vec::new();
+        for (button, next) in &mut self.0 {
+            if *next <= now {
+                due.push(*button);
+                *next = now + REPEAT_EVERY;
+            }
+        }
+        due
+    }
+}
+
+/// Starts listening to every controller there is or comes to be, on a thread of its own, and
+/// hands back what they press. Where controllers cannot be listened to nothing ever comes,
+/// and a line in the log says why.
+pub fn listen() -> mpsc::UnboundedReceiver<Press> {
+    let (sender, presses) = mpsc::unbounded();
+    let thread = std::thread::Builder::new().name("controllers".to_owned());
+    if let Err(error) = thread.spawn(move || read(&sender)) {
+        log::warn!("controllers are not listened to: {error}");
+    }
+    presses
+}
+
+fn read(sender: &mpsc::UnboundedSender<Press>) {
+    let mut gilrs = match Gilrs::new() {
+        Ok(gilrs) => gilrs,
+        Err(error) => return log::warn!("controllers are not listened to: {error}"),
+    };
+    let wish = std::env::var("BLIT_PAD_ACCEPT").ok();
+    let mut held = Held::default();
+    let mut sticks: HashMap<(GamepadId, bool), Stick> = HashMap::new();
+    let mut kind = Kind::default();
+    while !sender.is_closed() {
+        // Often while something is held, for it to go again in time; seldom otherwise.
+        let wait = Duration::from_millis(if held.0.is_empty() { 500 } else { 20 });
+        let event = gilrs.next_event_blocking(Some(wait));
+        let now = Instant::now();
+        let mut pressed = Vec::new();
+        if let Some(event) = event {
+            let pad = gilrs.gamepad(event.id);
+            let of = Kind::of(pad.name(), pad.vendor_id());
+            let east = east_accepts(of, wish.as_deref());
+            match event.event {
+                EventType::ButtonPressed(physical, _) => {
+                    if let Some(button) = button(physical, east) {
+                        kind = of;
+                        held.press(button, now);
+                        pressed.push(button);
+                    }
+                }
+                EventType::ButtonReleased(physical, _) => {
+                    if let Some(button) = button(physical, east) {
+                        held.release(button);
+                    }
+                }
+                EventType::AxisChanged(axis, value, _) => {
+                    let (right, x, y) = match axis {
+                        Axis::LeftStickX => (false, Some(value), None),
+                        Axis::LeftStickY => (false, None, Some(value)),
+                        Axis::RightStickX => (true, Some(value), None),
+                        Axis::RightStickY => (true, None, Some(value)),
+                        // A D-pad that reports as an axis comes as buttons already.
+                        _ => continue,
+                    };
+                    let stick = sticks.entry((event.id, right)).or_default();
+                    let (let_go, taken) = stick.moved(x, y);
+                    if let Some(button) = let_go {
+                        held.release(button);
+                    }
+                    if let Some(button) = taken {
+                        kind = of;
+                        held.press(button, now);
+                        pressed.push(button);
+                    }
+                }
+                EventType::Connected => {
+                    log::info!("controller connected: {} ({of:?})", pad.name());
+                }
+                EventType::Disconnected => {
+                    log::info!("controller gone: {}", pad.name());
+                    sticks.retain(|(id, _), _| *id != event.id);
+                    // Nothing it held goes on without it.
+                    held = Held::default();
+                }
+                _ => {}
+            }
+        }
+        pressed.extend(held.due(now));
+        for button in pressed {
+            if sender.unbounded_send(Press { button, kind }).is_err() {
+                return;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_button_is_a_key_and_has_a_name_of_its_own() {
+        for button in Button::ALL {
+            assert!(Keystroke::parse(button.key()).is_ok(), "{button:?}");
+            assert_eq!(Button::named(button.name()), Some(button));
+            for kind in [Kind::Xbox, Kind::PlayStation, Kind::Nintendo] {
+                assert!(!kind.label(button).is_empty());
+            }
+        }
+        assert_eq!(Button::named("turbo"), None);
+    }
+
+    #[test]
+    fn a_controller_is_the_kind_it_reports_as() {
+        assert_eq!(
+            Kind::of("Wireless Controller", Some(0x054c)),
+            Kind::PlayStation
+        );
+        assert_eq!(
+            Kind::of("DualSense Wireless Controller", None),
+            Kind::PlayStation
+        );
+        assert_eq!(Kind::of("Xbox Series X Controller", None), Kind::Xbox);
+        assert_eq!(
+            Kind::of("Nintendo Switch Pro Controller", None),
+            Kind::Nintendo
+        );
+        // One with a switch for how it reports: as Nintendo's, as Xbox's, as itself.
+        assert_eq!(Kind::of("Pro Controller", Some(0x057e)), Kind::Nintendo);
+        assert_eq!(Kind::of("8BitDo Pro 2", Some(0x045e)), Kind::Xbox);
+        assert_eq!(Kind::of("8BitDo Pro 2", Some(0x2dc8)), Kind::Xbox);
+        assert_eq!(Kind::of("", None), Kind::Xbox);
+    }
+
+    #[test]
+    fn the_lower_two_buttons_change_places_on_a_nintendo_controller() {
+        use gilrs::Button as P;
+        let on = |kind, wish| east_accepts(kind, wish);
+        assert_eq!(button(P::South, on(Kind::Xbox, None)), Some(Button::Accept));
+        assert_eq!(
+            button(P::East, on(Kind::PlayStation, None)),
+            Some(Button::Back)
+        );
+        assert_eq!(
+            button(P::East, on(Kind::Nintendo, None)),
+            Some(Button::Accept)
+        );
+        assert_eq!(
+            button(P::South, on(Kind::Nintendo, None)),
+            Some(Button::Back)
+        );
+        // Said from outside, for a controller taken for the wrong kind.
+        assert_eq!(
+            button(P::South, on(Kind::Nintendo, Some("south"))),
+            Some(Button::Accept)
+        );
+        assert_eq!(
+            button(P::East, on(Kind::Xbox, Some("east"))),
+            Some(Button::Accept)
+        );
+        assert_eq!(button(P::LeftTrigger, false), Some(Button::LeftBumper));
+        assert_eq!(button(P::RightTrigger2, false), Some(Button::RightTrigger));
+        assert_eq!(button(P::Mode, false), None);
+    }
+
+    #[test]
+    fn a_stick_is_a_way_once_pushed_far_and_until_it_comes_well_back() {
+        let mut stick = Stick::default();
+        assert_eq!(stick.moved(Some(0.5), None), (None, None));
+        assert_eq!(stick.moved(Some(0.7), None), (None, Some(Button::Right)));
+        // Back under what it took to count, and it still counts.
+        assert_eq!(stick.moved(Some(0.5), None), (None, None));
+        assert_eq!(stick.moved(Some(0.2), None), (Some(Button::Right), None));
+        // Up is positive. Round to the other axis without letting go: one way for another.
+        assert_eq!(stick.moved(None, Some(0.9)), (None, Some(Button::Up)));
+        assert_eq!(
+            stick.moved(Some(-1.), None),
+            (Some(Button::Up), Some(Button::Left))
+        );
+        assert_eq!(
+            stick.moved(Some(0.), Some(-1.)),
+            (Some(Button::Left), Some(Button::Down))
+        );
+        assert_eq!(stick.moved(None, Some(0.)), (Some(Button::Down), None));
+    }
+
+    #[test]
+    fn a_way_that_is_held_goes_again_after_a_while_and_then_often() {
+        let start = Instant::now();
+        let after = |millis| start + Duration::from_millis(millis);
+        let mut held = Held::default();
+        held.press(Button::Down, start);
+        // Not a way to move: pressed once however long it is held.
+        held.press(Button::Accept, start);
+        assert_eq!(held.due(after(399)), []);
+        assert_eq!(held.due(after(400)), [Button::Down]);
+        assert_eq!(held.due(after(450)), []);
+        assert_eq!(held.due(after(510)), [Button::Down]);
+        // Late by several turns: once.
+        assert_eq!(held.due(after(2000)), [Button::Down]);
+        held.release(Button::Down);
+        assert_eq!(held.due(after(4000)), []);
+    }
+}
