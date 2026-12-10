@@ -21,6 +21,9 @@ Status: accepted (2026-12-04). First real controls in the window both programs s
   is followed all over the window; playback seeks once, where the pointer is let go. While
   held, the bar shows where it would go. Seeking on every move would be a request per move
   against a server that converts.
+- **The time under the pointer is said above the bar** (added 2026-12-10), while the pointer
+  is over it or holds it: where a click would go. The bar keeps it, like the drag, and
+  nothing is asked of the player by pointing.
 - **Every one of these goes through the session as a command**, like everything else (plan
   §4.5). The window only works out the target.
 - **A seek shows at once.** `PlaybackSession` takes the target as the position as soon as the
@@ -44,6 +47,10 @@ Status: accepted (2026-12-04). First real controls in the window both programs s
   even when let go outside the bar, a click on a button does only its own thing and the keys
   still work after it, and the controls hide, return and stay as described. Taking the click
   blocking out of the bar makes the button test fail.
+- The time under the pointer (2026-12-10): a test moves the pointer a quarter along the bar
+  and finds the time of that place said above the bar and around the pointer, no seek asked
+  for, and nothing said once the pointer is off the bar. Only in the test window: the
+  scripted check has no pointer.
 - The scripted check can press keys halfway through (`--keys "right right"`), through GPUI's
   own key dispatch. With real mpv on macOS:
 

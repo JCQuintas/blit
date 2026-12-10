@@ -14,7 +14,12 @@ pub(crate) struct SeekBar {
     duration: Option<Duration>,
     /// How far along the bar the pointer is, 0 to 1, while it is held down on it.
     drag: Option<f32>,
+    /// The same while the pointer is over the bar, held down or not.
+    hover: Option<f32>,
 }
+
+/// The room the time under the pointer is centred in.
+const POINTED_WIDTH: f32 = 64.;
 
 /// Where the user asked playback to go.
 pub(crate) struct SeekTo(pub Duration);
@@ -27,6 +32,7 @@ impl SeekBar {
             position: Duration::ZERO,
             duration: None,
             drag: None,
+            hover: None,
         }
     }
 
@@ -46,6 +52,13 @@ impl SeekBar {
     /// Whether the pointer is held down on the bar.
     pub(crate) fn dragging(&self) -> bool {
         self.drag.is_some()
+    }
+
+    /// The time the pointer points at on the bar: where a click would go, or where letting
+    /// go would.
+    pub(crate) fn pointed_at(&self) -> Option<Duration> {
+        let at = self.drag.or(self.hover)?;
+        Some(self.length()?.mul_f32(at))
     }
 
     /// The length of what plays, if it has one that can be sought in.
@@ -103,10 +116,17 @@ fn follow_pointer(
         }
         // The release can be lost, for one when it happens over another window.
         let at = event.dragging().then(|| fraction_at(event.position.x, bar));
+        let over = bar
+            .contains(&event.position)
+            .then(|| fraction_at(event.position.x, bar));
         moved
             .update(cx, |this, cx| {
-                if this.drag.is_some() && this.drag != at {
+                let dragged = this.drag.is_some() && this.drag != at;
+                if dragged {
                     this.drag = at;
+                }
+                if dragged || this.hover != over {
+                    this.hover = over;
                     cx.notify();
                 }
             })
@@ -140,6 +160,27 @@ impl Render for SeekBar {
         });
         let view = cx.weak_entity();
         let label = || div().flex_none().min_w(px(40.)).text_sm();
+        // The time under the pointer, said above it.
+        let pointed = self.drag.or(self.hover).zip(self.pointed_at());
+        let pointed = pointed.map(|(at, time)| {
+            div()
+                .absolute()
+                .bottom(px(22.))
+                .left(relative(at))
+                .ml(px(-POINTED_WIDTH / 2.))
+                .w(px(POINTED_WIDTH))
+                .flex()
+                .justify_center()
+                .debug_selector(|| "seek-time".to_owned())
+                .child(
+                    div()
+                        .px_1()
+                        .rounded_sm()
+                        .bg(rgba(0x111827f2))
+                        .text_xs()
+                        .child(clock(time)),
+                )
+        });
         div()
             .flex()
             .flex_1()
@@ -173,6 +214,7 @@ impl Render for SeekBar {
                             .rounded_full()
                             .bg(rgb(0xffffff)),
                     )
+                    .children(pointed)
                     .when_some(length, |track, length| {
                         track
                             .child(

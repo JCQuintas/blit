@@ -1837,6 +1837,33 @@ mod tests {
     }
 
     #[gpui::test]
+    fn pointing_at_the_seek_bar_says_the_time_there(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+        hear(&view, &handle, cx);
+        let pointed = |cx: &mut VisualTestContext| {
+            view.read_with(cx, |this, cx| this.seek_bar.read(cx).pointed_at())
+        };
+        assert_eq!((pointed(cx), cx.debug_bounds("seek-time")), (None, None));
+
+        let at = on_the_seek_bar(0.25, cx);
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        let quarter = FAKE_DURATION / 4;
+        assert!(pointed(cx).is_some_and(|time| time.abs_diff(quarter) < Duration::from_secs(1)));
+        // Said above the bar, around the pointer.
+        let (label, bar) = (
+            cx.debug_bounds("seek-time").unwrap(),
+            cx.debug_bounds("seek-track").unwrap(),
+        );
+        assert!(label.bottom() <= bar.top(), "{label:?} {bar:?}");
+        assert!(label.left() < at.x && at.x < label.right());
+        // Nothing was asked of the player by pointing.
+        assert_eq!(seeks(&handle), []);
+
+        cx.simulate_mouse_move(point(px(200.), px(200.)), None, Modifiers::none());
+        assert_eq!((pointed(cx), cx.debug_bounds("seek-time")), (None, None));
+    }
+
+    #[gpui::test]
     fn the_controls_go_away_while_playing_and_come_back(cx: &mut TestAppContext) {
         let (view, handle, cx) = playing(cx);
         let shown = |cx: &mut VisualTestContext| cx.debug_bounds("seek-track").is_some();

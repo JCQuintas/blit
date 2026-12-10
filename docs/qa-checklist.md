@@ -53,6 +53,8 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] Sound comes out, in step with the picture.
 - [ ] Click the picture: pause. Double click: full screen and back.
 - [ ] Click and drag on the seek bar; let go outside the bar.
+- [ ] Point at the seek bar without pressing: the time there is said above the pointer, also
+  near both ends of the bar, and goes away when the pointer leaves.
 - [ ] Leave the pointer still: the controls go away after three seconds and come back when it
   moves. Does the pointer itself stay visible over the picture? (It does; hiding it is not
   built.)
