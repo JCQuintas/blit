@@ -101,8 +101,7 @@ missing above it.
 
 - "Stop after this" holds for what is playing; there is no setting that turns the following
   off for good. The card cannot be put away without deciding, has no picture of what
-  follows, and was not clicked with a real mouse (only in the test window). Not run on
-  Linux yet.
+  follows, and was not clicked with a real mouse (only in the test window).
 - The series comes in one answer, however long it is. Specials (season 0) sort first, not
   where they belong among the others. Episodes the server lists but has no file for were not
   tried; only what plays is queued.
@@ -112,4 +111,4 @@ missing above it.
   mpv tests of ADR 0011 cover the player's side).
 - A play request from another client still plays one item (ADR 0022).
 - No list of what is queued, and nothing to add to it or take from it.
-- Run on Linux since (`docs/linux-runs.md`).
+- Run on Linux since, the card and the next season included (`docs/linux-runs.md`).

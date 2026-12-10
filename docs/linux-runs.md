@@ -99,3 +99,30 @@ pressed halfway through the run:
 | 12 s, `--max-bitrate 2500000` | `q` | 2 Mbps | converted | 8.52 s |
 
 The container, its image and the scratch directory were removed afterwards.
+
+## 2026-12-10, at `bb0b3c3` (what follows, tracks, quality kept)
+
+A new container on the same host (Arch, mpv 0.42.0, headless sway, the NVIDIA card), the
+Mac's test server reached through a tunnel. Format, lint and the build clean; 202 tests
+pass. The server as it makes a user unless said, and reset between the groups:
+
+| Run | Result |
+|---|---|
+| S01E01 by a search, looked at 14 s in | `item 1/4`, the card over the picture: "Next in 7 s", "Spike Show S01E02", both buttons |
+| escape with the card up | `item 1/1`, no card, still playing at 15.21 s |
+| `n` with the card up | `item 2/4` at 2.88 s |
+| S01E02 by a search, left to run out | S02E01 as `item 3/4`: the next season follows |
+| S02E01, then `p` | S01E02 as `item 2/4` |
+| the 1080p clip, `q q` | 8 Mbps; the next run starts at 8 Mbps; four more `q`, and the run after starts at Original |
+| S02E01, nothing pressed | English audio, no subtitles |
+| S02E01, `a`, `s`, then `n` | S02E02 with Portuguese audio and English subtitles |
+| the same, S02E01 left to run out | S02E02 with the same at 3.46 s |
+| S02E01, `a` and `s`; then again with nothing pressed | the server's pick for it becomes (2, 3), and the second run starts with Portuguese audio and English subtitles |
+| a user who prefers Portuguese audio and always wants Portuguese subtitles, S02E01 | both Portuguese; "Linha 10" in the picture |
+| that user, `s` to none, then `n` | S02E02 with Portuguese audio and no subtitles |
+
+The first time, the run that leaves S02E01 to run out came straight after the one with `n`
+and gave English audio and Portuguese subtitles: the server had kept the first run's choice
+for S02E01, the keys moved on from there, and that is what was carried. Run again with the
+server reset, it gave the row above.
+

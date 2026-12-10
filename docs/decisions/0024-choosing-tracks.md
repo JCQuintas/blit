@@ -213,5 +213,6 @@ what the file itself carries.
 - Subtitles jump up and down as the controls come and go; nothing eases the move. Whether
   picture-based subtitles (PGS, VobSub) move too was not tried.
 - No choice of video track, no delay or size settings for subtitles.
-- Through Blitfin, picking from the lists by click was tried only for subtitle files. The keys and the subtitle files were run on Linux since
-  (`docs/linux-runs.md`).
+- Through Blitfin, picking from the lists by click was tried only for subtitle files. The
+  keys and the subtitle files were run on Linux since, and so were the server's pick, telling
+  the server, and a choice carried to the next episode (`docs/linux-runs.md`).
