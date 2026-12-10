@@ -51,6 +51,10 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   together, and with "unwatched".
 - [ ] In a real library with dozens of genres and years: the list scrolls with the arrows and
   the wheel, and the row the keys are on stays in view.
+- [ ] In a library ordered by name, `j` then a letter, or a click on "A–Z" and on a letter,
+  goes to the first name at or after it: the card is selected and in view. A name behind
+  "The" is under its next word. With another order there is no "A–Z".
+- [ ] `home` and `end` go to the first and the last card, and the grid scrolls there.
 - [ ] `i` on a card, or the other mouse button, shows a page about it: plot, people, "more
   like this". Enter there plays it; escape goes back. With a real film: is a long plot or a
   long cast readable?

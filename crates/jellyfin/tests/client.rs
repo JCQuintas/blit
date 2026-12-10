@@ -380,6 +380,7 @@ async fn a_library_says_what_it_can_be_narrowed_down_by_and_a_listing_is() {
         .and(path("/Items"))
         .and(query_param("genres", "Slow"))
         .and(query_param("years", "2026"))
+        .and(query_param("nameLessThan", "M"))
         .respond_with(recorded("items_movies"))
         .expect(1)
         .mount(&server)
@@ -389,6 +390,7 @@ async fn a_library_says_what_it_can_be_narrowed_down_by_and_a_listing_is() {
         .and(path("/Items"))
         .and(query_param_is_missing("genres"))
         .and(query_param_is_missing("years"))
+        .and(query_param_is_missing("nameLessThan"))
         .respond_with(recorded("items_movies"))
         .expect(1)
         .mount(&server)
@@ -408,6 +410,7 @@ async fn a_library_says_what_it_can_be_narrowed_down_by_and_a_listing_is() {
     let narrowed = ItemQuery {
         genre: Some("Slow".into()),
         year: Some(2026),
+        name_before: Some("M".into()),
         ..ItemQuery::default()
     };
     client.items(&narrowed).await.unwrap();

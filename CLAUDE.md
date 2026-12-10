@@ -35,7 +35,10 @@ Jellyfin client on GPUI (desktop + web).
   `type:<text>`, `point:<x>,<y>` (moves the pointer there; a negative number counts from the
   right or the bottom, and the seek bar is at `-34`), `close` and `quit` can stand among them.
   The player's keys are in `crates/app/src/keys.rs`
-  (docs/decisions/0018, 0032), the grid's in `crates/blitfin/src/browse.rs`.
+  (docs/decisions/0018, 0032), the grid's in `crates/blitfin/src/browse.rs`. How many times
+  `down` it is from the top of home to the libraries depends on the window's width; `end` is
+  the last card there, the server's folder for playlists, so `end left enter` opens the last
+  library ("Stacks" on the test server) and `end left left left enter` the first.
 - `BLIT_LOG=info` or `BLITFIN_LOG=info` makes a program say more on standard error (default
   `warn`), including what mpv itself reports, such as the decoder it picked. `debug` adds a
   great deal from the graphics stack. Blitfin's settings live under the identifier `dev.jcquintas.blitfin`;

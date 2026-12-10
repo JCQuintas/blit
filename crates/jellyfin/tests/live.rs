@@ -1093,4 +1093,23 @@ async fn many_small_movies_come_in_pages_and_are_narrowed_down() {
     })
     .await;
     assert_eq!((total, names.len()), (11, 3));
+
+    // Where a name would come: so many sort before it, whatever the case. Asked for with a
+    // limit of one, because none at all is what 0 means to the server.
+    let before = |name: &str| ItemQuery {
+        name_before: Some(name.to_owned()),
+        limit: Some(1),
+        ..ItemQuery::default()
+    };
+    assert_eq!(ask(before("L")).await.0, 56);
+    assert_eq!(ask(before("l")).await.0, 56);
+    assert_eq!(ask(before("A")).await.0, 2);
+    // No name begins with Q: its place is that of the next name there is.
+    assert_eq!(ask(before("Q")).await.0, 87);
+    assert_eq!(first[87], "Russet Bars (2006)");
+    let western = ItemQuery {
+        genre: Some("Western".into()),
+        ..before("M")
+    };
+    assert_eq!(ask(western).await.0, 5);
 }

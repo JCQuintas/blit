@@ -55,6 +55,9 @@ pub struct ItemQuery {
     pub genre: Option<String>,
     /// Only what is of this year.
     pub year: Option<i32>,
+    /// Only what sorts before this by name, whatever its case. `Page::total` is then how many
+    /// do: the place, in the whole listing ordered by name, of the first that does not.
+    pub name_before: Option<String>,
     pub sort: Option<SortBy>,
     pub descending: bool,
     pub start: usize,
@@ -100,6 +103,9 @@ impl Jellyfin {
         }
         if let Some(year) = query.year {
             request = request.years(vec![year]);
+        }
+        if let Some(name) = &query.name_before {
+            request = request.name_less_than(name.clone());
         }
         if let Some(sort) = query.sort {
             let order = if query.descending {

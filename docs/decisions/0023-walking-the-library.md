@@ -93,8 +93,8 @@ Against the local Jellyfin 12.4.0 server:
   watching", "next up" or "latest".
 - (A page about one item came with ADR 0031; it is asked for, and picking still plays.) No
   detail page: a movie or an episode plays at once, with no overview, cast or choices first.
-- (Search came with ADR 0029, the order and unwatched or favourites on 2026-12-10, genre
-  and year with ADR 0034.) No
+- (Search came with ADR 0029, the order and unwatched or favourites on 2026-12-10, genre,
+  year and the jump to a letter with ADR 0034.) No
   filter by genre or year and no jump to a letter; those want a panel to choose in. What is
   shown in part lists movies and series only. A series is not offered "play next unwatched".
 - The shape of a level's cards is guessed from its first item, which is wrong for a mixed
