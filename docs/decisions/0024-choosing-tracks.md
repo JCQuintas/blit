@@ -50,8 +50,57 @@ what the file itself carries.
     and playback goes on.
   - A player that claims no subtitle formats gets no direct play for such an item: the
     server would draw its pick into the picture, which is a conversion. The live test says so.
+- **A file starts with the tracks the server picks** (added 2026-12-10). The server knows
+  what the user set about languages and subtitles, and names its pick in the answer about
+  how to play an item (`DefaultAudioStreamIndex`, `DefaultSubtitleStreamIndex`, each the
+  `Index` of one of the `MediaStreams`). For a file played as it is, the Jellyfin client
+  turns each into the track's place among the tracks of its kind inside the file, counted
+  from 1 (`PlaybackSource::audio_track`, `subtitle_track`), which is how mpv numbers them;
+  streams that are files of their own are not counted. Blitfin puts them into the load
+  request, and where the server names no subtitle track inside the file it asks for none
+  (`SubtitleStart::Off`, mpv's `sid=no`), so that a track the file marks as its default does
+  not show against what the user set. A subtitle file the server picked is still switched
+  to when it is added. A request that says nothing (`SubtitleStart::PlayersChoice`, what
+  Blit sends) leaves it to the player, as before. For a conversion nothing is said: the
+  server puts its audio pick into the stream (`AudioStreamIndex` in the address it gives)
+  and hands text subtitles out as files, the picked one marked.
+
+  Asked of the test server (12.4.0) for an episode with English and Portuguese audio
+  (streams 1 and 2, the first the file's default) and subtitles (3 and 4, neither marked):
+
+  | The user's settings | Audio | Subtitles |
+  |---|---|---|
+  | as the server makes a user (mode Default) | 1 | absent |
+  | audio language por, "play default audio track" off | 2 | absent |
+  | audio language por, "play default audio track" on | 1 | absent |
+  | subtitle mode Always, language por | 1 | 4 |
+  | subtitle mode Always, no language | 1 | 3 |
+  | subtitle mode Smart, language por | 1 | 4 |
+  | subtitle mode None, or OnlyForced | 1 | absent |
 
 ## Verified
+
+- The server's pick (2026-12-10). Tests: from a recording made for a user who prefers
+  Portuguese, the second audio and the second subtitle track; none where the server names
+  none; nothing said for a conversion; for the clip with subtitle files, numbered before
+  what is inside it, still the first audio track. Real mpv: a request's `Off` shows no
+  subtitles on a file that would show its own, `Track` shows that one, and neither stays
+  for the next file. Blitfin with real mpv on macOS, the user's settings changed on the
+  test server between runs:
+
+  | Settings, item | Audio | Subtitles |
+  |---|---|---|
+  | as made, S02E01 | eng | none |
+  | audio por, subtitles Always por, S02E01 | por | por ("Linha 5" in the picture) |
+  | subtitles Always, S02E01 | eng | eng |
+  | subtitles Smart por, S02E01 | eng | por |
+  | subtitles None, S02E01 | eng | none |
+  | as made, the long clip | its one | the English file, as before |
+  | subtitles None, the long clip | its one | none |
+  | por and Always por: S01E02 left to run into S02E01 | por | por |
+  | the same: S02E01, then `n` | por | por, on S02E02 |
+  | the same: S02E01, then `s` and `a` | eng | none |
+  | the same: S02E01 converted (100 kbps) | the one in the stream | the Portuguese file |
 
 - Tests: the labels; the order the keys go through, including a single subtitle track and
   nothing to choose from; in GPUI's test window with the fake player, the buttons appear only
@@ -86,16 +135,17 @@ what the file itself carries.
 - **Only what the file carries and what comes as files beside it.** When the server converts,
   it sends one audio track; choosing then means asking the server again with the choice,
   which is not built. Nor are burned-in subtitles, or remembering a choice per series.
-- **The server's pick is followed only among subtitle files.** Among the tracks inside a file
-  mpv chooses by its own rules, so a user who told the server "no subtitles" may still get a
-  file's default track. What is chosen is not told to the server either (the reports carry no
-  subtitle index).
+- **What the user picks is not told to the server** (the reports carry no audio or subtitle
+  index), so the server cannot remember a choice for the next episode, which it would
+  (`RememberAudioSelections`, `RememberSubtitleSelections`).
+- The server's pick was not tried on a file whose own default is another subtitle track
+  (through Blitfin; the player test has one), nor on containers other than Matroska and
+  MP4, nor that a conversion's audio is the picked one by ear: the address says so.
 - An item ending while one of its subtitle files is still being fetched: mpv is expected to
   give the fetch up, and how it went is then ignored. Not tried.
 - The lists were opened only in tests; a scripted run has no way to click.
 - Subtitles jump up and down as the controls come and go; nothing eases the move. Whether
   picture-based subtitles (PGS, VobSub) move too was not tried.
 - No choice of video track, no delay or size settings for subtitles.
-- Through Blitfin only subtitle files were tried (its test files have one audio track and no
-  subtitles inside). The keys and the subtitle files were run on Linux since
+- Through Blitfin, picking from the lists by click was tried only for subtitle files. The keys and the subtitle files were run on Linux since
   (`docs/linux-runs.md`).

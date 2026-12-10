@@ -461,14 +461,19 @@ async fn the_latest_of_a_library_is_asked_for_by_the_library() {
             .all(|movie| movie.playable == Some(MediaKind::Video))
     );
 
-    // The show's four episodes came together, so they come as the show, which opens.
+    // Episodes that came together come as what holds them, which opens: the show when it
+    // was all of them, a season when it was that season's (as recorded, the second's, whose
+    // files were made again later).
     let shows = client.latest(&library, 5).await.unwrap();
     assert_eq!(shows.len(), 1);
-    assert_eq!(
-        (shows[0].kind, shows[0].is_folder),
-        (ItemKind::Series, true)
-    );
-    assert_eq!(shows[0].name, "Spike Show");
+    let latest = &shows[0];
+    assert!(latest.is_folder && latest.playable.is_none());
+    assert!(matches!(latest.kind, ItemKind::Series | ItemKind::Season));
+    let show = match latest.kind {
+        ItemKind::Season => latest.series_name.as_deref(),
+        _ => Some(latest.name.as_str()),
+    };
+    assert_eq!(show, Some("Spike Show"));
 }
 
 #[tokio::test]
@@ -800,6 +805,81 @@ async fn subtitles_that_are_files_of_their_own_come_with_where_to_get_them() {
             file(1, "por", "Portuguese - SUBRIP - External", false)
         ]
     );
+    // The files are numbered before what is inside the clip, whose one audio track is still
+    // the first there. No subtitles are inside.
+    assert_eq!(recorded["MediaSources"][0]["DefaultAudioStreamIndex"], 3);
+    assert_eq!((source.audio_track, source.subtitle_track), (Some(1), None));
+}
+
+#[tokio::test]
+async fn the_tracks_the_server_picks_inside_a_file_are_counted_as_a_player_counts() {
+    // Recorded for a user who prefers Portuguese audio and always wants Portuguese
+    // subtitles, on an episode with English then Portuguese of each inside.
+    let recorded = fixture("playback_info_tracks");
+    let source = &recorded["MediaSources"][0];
+    let id = source["Id"].as_str().unwrap();
+    let kinds: Vec<&str> = source["MediaStreams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|stream| stream["Type"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["Video", "Audio", "Audio", "Subtitle", "Subtitle"]);
+    assert_eq!(
+        (
+            &source["DefaultAudioStreamIndex"],
+            &source["DefaultSubtitleStreamIndex"]
+        ),
+        (&json!(2), &json!(4))
+    );
+    let server = MockServer::start().await;
+    let client = signed_in(&server).await;
+    let answer = |recorded: &Value| {
+        Mock::given(method("POST"))
+            .and(path(format!("/Items/{}/PlaybackInfo", hyphenated(id))))
+            .respond_with(ResponseTemplate::new(200).set_body_json(recorded.clone()))
+            .up_to_n_times(1)
+    };
+    let ask = || async {
+        client
+            .playback_source(
+                &ItemId(id.to_owned()),
+                MediaKind::Video,
+                &plays_any_video(),
+                None,
+            )
+            .await
+            .unwrap()
+    };
+
+    answer(&recorded).mount(&server).await;
+    let picked = ask().await;
+    assert_eq!(picked.method, PlayMethod::DirectPlay);
+    assert_eq!(
+        (picked.audio_track, picked.subtitle_track),
+        (Some(2), Some(2))
+    );
+    // They are inside the file: none comes as a file of its own.
+    assert_eq!(picked.subtitles, []);
+
+    // Where the server names no subtitles, there are none to have on.
+    let mut none = recorded.clone();
+    none["MediaSources"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("DefaultSubtitleStreamIndex");
+    answer(&none).mount(&server).await;
+    let picked = ask().await;
+    assert_eq!((picked.audio_track, picked.subtitle_track), (Some(2), None));
+
+    // A conversion has the choice in it: nothing is said about the tracks of a file.
+    let mut converted = recorded.clone();
+    converted["MediaSources"][0]["SupportsDirectPlay"] = json!(false);
+    converted["MediaSources"][0]["TranscodingUrl"] = json!("/videos/x/master.m3u8?ApiKey=t");
+    answer(&converted).mount(&server).await;
+    let picked = ask().await;
+    assert_eq!(picked.method, PlayMethod::Transcode);
+    assert_eq!((picked.audio_track, picked.subtitle_track), (None, None));
 }
 
 /// The clip the playback fixtures were recorded for.

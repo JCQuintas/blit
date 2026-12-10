@@ -13,7 +13,7 @@ use jellyfin::{
 };
 use platform::storage::{FileSecrets, FileValues, KeychainSecrets, KvStore, SecretStore};
 use player::{
-    LoadRequest, SubMeta,
+    LoadRequest, SubMeta, SubtitleStart, TrackId,
     reporting::{Report, ReportKind},
 };
 use std::{
@@ -618,6 +618,14 @@ async fn negotiate(
     let mut request = LoadRequest::new(url, MediaKind::Video);
     request.headers = source.headers;
     request.start = start;
+    // A file played as it is starts with the tracks the server picks for this user, not
+    // with the ones the file marks. A conversion has the server's pick in it.
+    if source.method == PlayMethod::DirectPlay {
+        request.audio_track = source.audio_track.map(|track| TrackId(track.into()));
+        request.subtitle_track = source.subtitle_track.map_or(SubtitleStart::Off, |track| {
+            SubtitleStart::Track(TrackId(track.into()))
+        });
+    }
     request.external_subtitles = source
         .subtitles
         .into_iter()

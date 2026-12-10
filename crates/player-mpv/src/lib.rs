@@ -22,7 +22,7 @@ use ffi::{Core, Event, Value, Watch};
 pub use macos::VideoView;
 use player::{
     EndReason, Instant, LoadRequest, Player, PlayerError, PlayerEvent, PlayerSnapshot, Result,
-    SeekTarget, SubMeta, Track, TrackId, TrackKind, VideoParams, VideoSurface,
+    SeekTarget, SubMeta, SubtitleStart, Track, TrackId, TrackKind, VideoParams, VideoSurface,
 };
 use std::{
     collections::VecDeque,
@@ -273,8 +273,10 @@ fn file_options(request: &LoadRequest) -> Result<String> {
     if let Some(TrackId(id)) = request.audio_track {
         options.push(("aid", id.to_string()));
     }
-    if let Some(TrackId(id)) = request.subtitle_track {
-        options.push(("sid", id.to_string()));
+    match request.subtitle_track {
+        SubtitleStart::PlayersChoice => {}
+        SubtitleStart::Off => options.push(("sid", "no".to_owned())),
+        SubtitleStart::Track(TrackId(id)) => options.push(("sid", id.to_string())),
     }
     if !request.headers.is_empty() {
         // All of them in one option: naming an option twice in this list keeps only the last.

@@ -7,8 +7,8 @@
 
 use domain::MediaKind;
 use player::{
-    EndReason, LoadRequest, Player, PlayerEvent, SeekTarget, SubMeta, Track, TrackId, TrackKind,
-    VideoParams,
+    EndReason, LoadRequest, Player, PlayerEvent, SeekTarget, SubMeta, SubtitleStart, Track,
+    TrackId, TrackKind, VideoParams,
 };
 use player_mpv::MpvPlayer;
 use std::{
@@ -416,6 +416,27 @@ fn a_request_can_start_in_the_middle_and_choose_its_tracks() {
         position >= Duration::from_millis(1200) - FRAME,
         "{position:?}"
     );
+}
+
+#[test]
+fn a_request_says_which_subtitles_a_file_starts_with() {
+    let mut rig = rig();
+    let mut starts_with = |start| {
+        let mut request = long();
+        request.subtitle_track = start;
+        rig.player.load(request).unwrap();
+        let (_, tracks) = rig.loaded();
+        let chosen: Vec<TrackId> = tracks_of(&tracks, TrackKind::Subtitle)
+            .iter()
+            .filter(|track| track.selected)
+            .map(|track| track.id)
+            .collect();
+        chosen
+    };
+    assert_eq!(starts_with(SubtitleStart::Off), []);
+    assert_eq!(starts_with(SubtitleStart::Track(TrackId(1))), [TrackId(1)]);
+    // And none again: what one file was started with does not stay for the next.
+    assert_eq!(starts_with(SubtitleStart::Off), []);
 }
 
 #[test]

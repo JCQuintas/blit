@@ -32,6 +32,13 @@ pub struct PlaybackSource {
     pub play_session_id: Option<String>,
     /// Subtitles that are not in what `url` gives: the player fetches each by itself.
     pub subtitles: Vec<SubtitleFile>,
+    /// The tracks inside the file that the server would have on for this user, from what the
+    /// user set about languages and subtitles: where each stands among the file's tracks of
+    /// its kind, counted from 1, which is how players number them. Only for a file played as
+    /// it is ([`PlayMethod::DirectPlay`]); a conversion has the server's choice in it. No
+    /// subtitle track means none of those in the file, though one of `subtitles` may be on.
+    pub audio_track: Option<u32>,
+    pub subtitle_track: Option<u32>,
 }
 
 /// Subtitles the server hands out as a file of their own, apart from the video.
@@ -71,6 +78,21 @@ impl fmt::Debug for PlaybackSource {
             .field("play_session_id", &self.play_session_id)
             .finish_non_exhaustive()
     }
+}
+
+/// Where the stream the server numbers `index` stands among the streams of `kind` inside the
+/// file, counted from 1. `None` when it is not one of them: no index, or a file of its own.
+fn track_in_file(
+    streams: &[types::MediaStream],
+    kind: types::MediaStreamType,
+    index: Option<i32>,
+) -> Option<u32> {
+    let index = index?;
+    let place = streams
+        .iter()
+        .filter(|stream| stream.type_ == Some(kind) && stream.is_external != Some(true))
+        .position(|stream| stream.index == Some(index))?;
+    u32::try_from(place + 1).ok()
 }
 
 /// The subtitles among `streams` that the server hands out as files of their own. Which
@@ -152,9 +174,25 @@ impl Jellyfin {
         let media_source_id = source
             .id
             .ok_or_else(|| Error::invalid("media source without an id"))?;
+        let streams = source.media_streams.unwrap_or_default();
+        let (audio_track, subtitle_track) = if source.supports_direct_play == Some(true) {
+            let track = |kind, index| track_in_file(&streams, kind, index);
+            (
+                track(
+                    types::MediaStreamType::Audio,
+                    source.default_audio_stream_index,
+                ),
+                track(
+                    types::MediaStreamType::Subtitle,
+                    source.default_subtitle_stream_index,
+                ),
+            )
+        } else {
+            (None, None)
+        };
         let subtitles = subtitle_files(
             self.base_url(),
-            source.media_streams.unwrap_or_default(),
+            streams,
             source.default_subtitle_stream_index,
         );
 
@@ -202,6 +240,8 @@ impl Jellyfin {
             media_source_id,
             play_session_id: answer.play_session_id,
             subtitles,
+            audio_track,
+            subtitle_track,
         })
     }
 }

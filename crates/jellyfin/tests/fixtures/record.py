@@ -133,3 +133,25 @@ save("playback_info_subtitles", call("POST", f"/Items/{long_clip['Id']}/Playback
         "SubtitleProfiles": [{"Format": "srt", "Method": "External"}],
     },
 }))
+
+# The second season's episodes have two audio and two subtitle tracks inside the file. Which
+# ones the server would have on depends on what the user set: here Portuguese audio rather
+# than the file's default, and Portuguese subtitles always. The settings are put back after
+# (POST /Users/Configuration, UpdateUserConfiguration in the spec).
+settings = call("GET", "/Users/Me")["Configuration"]
+second_season = children(seasons["Items"][1]["Id"])
+call("POST", "/Users/Configuration", {
+    **settings, "AudioLanguagePreference": "por", "PlayDefaultAudioTrack": False,
+    "SubtitleMode": "Always", "SubtitleLanguagePreference": "por",
+}, query={"userId": user_id})
+try:
+    save("playback_info_tracks", call("POST", f"/Items/{second_season['Items'][0]['Id']}/PlaybackInfo", {
+        "UserId": user_id,
+        "DeviceProfile": {
+            "DirectPlayProfiles": [{"Type": "Video"}],
+            "TranscodingProfiles": converted,
+            "SubtitleProfiles": [{"Format": "subrip", "Method": "Embed"}],
+        },
+    }))
+finally:
+    call("POST", "/Users/Configuration", settings, query={"userId": user_id})

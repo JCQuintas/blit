@@ -62,6 +62,10 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   picture comes back within a few seconds where it was, the line at the top says "converted
   by the server", and the next thing played comes in the same quality. Quit and start
   again: still that quality. Pick "Original" again.
+- [ ] In the server's settings for your user, prefer an audio language other than a file's
+  default and set subtitles to "Always" in some language; play a file that has both inside
+  (season 2 of "Spike Show" on the test server): it starts with those. Set subtitles to
+  "None": a file that marks subtitles as its default starts without them.
 - [ ] In Blitfin, play something with subtitle files beside it ("Spike Long" on the test
   server): the one the server picks is on from the start, the list names them all, and
   picking another changes the line at once.

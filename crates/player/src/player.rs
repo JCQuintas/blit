@@ -29,11 +29,22 @@ pub struct LoadRequest {
     /// Extra HTTP headers, e.g. authorization. Keeps tokens out of URLs.
     pub headers: Vec<(String, String)>,
     pub audio_track: Option<TrackId>,
-    pub subtitle_track: Option<TrackId>,
+    pub subtitle_track: SubtitleStart,
     /// Subtitles that are files of their own. The playback session takes them out and adds
     /// them once the file is open ([`Player::add_external_subtitle`]); a player never sees
     /// them here.
     pub external_subtitles: Vec<(Url, SubMeta)>,
+}
+
+/// The subtitles a file starts with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SubtitleStart {
+    /// Whatever the player makes of the file and of what the file marks.
+    #[default]
+    PlayersChoice,
+    /// None, whatever the file marks.
+    Off,
+    Track(TrackId),
 }
 
 impl LoadRequest {
@@ -44,7 +55,7 @@ impl LoadRequest {
             start: Duration::ZERO,
             headers: Vec::new(),
             audio_track: None,
-            subtitle_track: None,
+            subtitle_track: SubtitleStart::PlayersChoice,
             external_subtitles: Vec::new(),
         }
     }
