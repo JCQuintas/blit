@@ -54,13 +54,18 @@ Linux (`zbus`), and Windows again later.
 | Blit, a scripted run as usual | not listed |
 | Blit, a scripted run with `BLIT_MEDIA_CONTROLS=1`, space | `listed=true`, paused |
 
+On Linux the entry's thread did not show: paused for four seconds, Blit took no more
+processor time listed than not (7 and 13 hundredths of a second, which is what one run
+differs from the next by).
+
 Gate: format, lint for both targets and the tests pass.
 
 ## Not done, not verified
 
 - **Nobody pressed a media key**, and nobody looked at the system's own panel: a script
   cannot press one without the whole machine hearing it. `docs/qa-checklist.md` has it.
-- Linux: see `docs/linux-runs.md` once it was run there.
+- Run on Linux since, on a session bus, asked through `playerctl` (`docs/linux-runs.md`,
+  at `87600f5`). No desktop's own panel or media keys were tried there either.
 - **Windows** holds nothing: the window's handle is not passed yet (ADR 0005).
 - **The web** has the Media Session API; nothing uses it yet.
 - No picture, and no name of a series or an artist: the title alone.

@@ -72,4 +72,4 @@ Gate: format, lint for both targets and the tests pass.
   window is high is cut off by it.
 - What the root view does with a key, text and a message has no test of its own: it takes
   a connection to a server to make one. The scripted runs above stand in.
-- Not run on Linux.
+- Run on Linux since, under sway (`docs/linux-runs.md`, at `87600f5`).

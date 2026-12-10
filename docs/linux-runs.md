@@ -230,3 +230,74 @@ container:
 | at home: a series as one id | `1/4`, its first episode |
 
 The container, its image and the scratch directory were removed afterwards.
+
+## 2026-12-11, at `87600f5` (sound passed through, skipping, a remote, the system's controls)
+
+ADRs 0045 to 0048. The same host, a fresh Arch container (mpv 0.42.0, sway 1.12, the NVIDIA
+card, 1920x1080; D-Bus 1.16.6 and playerctl 2.4.1 for the last part), the Mac's test server
+reached through a tunnel. Built without debugging information, on half the cores. Format,
+lint and the build clean; 262 tests pass (those that need the server skip themselves there).
+This was the first time the Linux half of the system's controls was compiled at all.
+
+Sound passed through (ADR 0045), Blit on a clip with Dolby Digital sound, to no device:
+
+| Run | Result |
+|---|---|
+| as it is | `passed=false` |
+| the audio list, down, enter | `passed=true`, playing on |
+| the same by controller: north, down, accept | `passed=true`; the picture's title says "sound passed through" |
+| on, then off the same way | `passed=false` |
+| Blitfin, a movie with stereo sound, the switch by controller | kept as `1`; nothing to pass, `passed=false` |
+| the next start, the audio list open | two rows, in the picture the switch on |
+| off by keys | kept as `0` |
+
+Skipping (ADR 0046), through the stand-in that answers for the server's segments:
+
+| Run | Result |
+|---|---|
+| S02E01, an intro from 1 s to 12 s | `skip="Skip intro"` at 5 s; in the picture the card at the bottom right |
+| enter | at 14.5 s after 7 s |
+| accept on a controller, then start | skipped, then paused at 12.8 s |
+| from home, the card of what is next, credits from 2 s: accept | `2/4` goes on to `3/4` |
+| one episode alone, credits from 2 s: accept | it ends; home |
+| converted at 100 kbps, enter | at 14 s, still converted |
+| a movie with a recap | `skip="Skip recap"` |
+| the list of things to do, by controller | "Skip intros by themselves" among the five rows |
+| accept on it; S02E01 after, nothing pressed | kept as `1`; at 16 s after 6 s |
+| accept on it again; S02E01 after | kept as `0`; the card again |
+
+Another client's remote (ADR 0047), the Mac as the other client, asking the server:
+
+| Run | Result |
+|---|---|
+| at home: a message for 8 s | on screen at the end, "Dinner", "In five minutes"; the server lists 21 commands |
+| at home: down, down, right, select | the movie under the selection plays |
+| at home: "go to search", then text | the search open with the text, one result |
+| at home: the menu | the list of things to do open |
+| a movie from 90 s: on, on, back; a message without a heading | at 112.5 s after 14 s; "Message from Server", "Phone for you" over the picture |
+| a movie plays: back | home |
+| a movie plays: text | plays on, not muted |
+| a movie plays: the menu, then down | plays on, not paused; the volume at 0.95 |
+
+The system's controls (ADR 0048), on a session bus started in the container, asked with
+`playerctl` the way a desktop's media keys and panel ask:
+
+| Run | Result |
+|---|---|
+| no bus in the session, asked to be listed | plays; not listed; nothing fails |
+| a scripted run that does not ask | "No players found" |
+| the bus in its usual place, not named | `blit.instance<pid>`; identity "Blit"; the file's name and 20 s; "Playing" |
+| after it ended | "No players found" |
+| `play-pause` | "Paused", and the place stands still; the run ends paused |
+| `pause`, `play` | "Paused", "Playing" |
+| a place (12 s), a step on (3 s), a step back (5 s) | 12.0 s; 15.9 s a second later; 11.8 s a second after that |
+| a place past the end | nothing, as MPRIS has it |
+| paused, a step past the end | 20.0 s, the end |
+| `stop`, Blit | "Stopped"; nothing loaded |
+| two of Blit at once | two entries |
+| Blitfin from the card of what is next: `next`, `next`, `previous` | S01E02, S02E01, S02E02, S02E01 again, `3/4` |
+| Blitfin, a movie: `stop` | home; "No players found" while Blitfin runs on |
+| Blit paused, listed and not: processor time over 4 s | 0.07 s and 0.13 s: the entry's thread does not show |
+
+The marks these runs left on the Mac's test server were put back.
+The container, its image and the scratch directory were removed afterwards.

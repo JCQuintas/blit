@@ -52,7 +52,8 @@ Gate: format, lint for both targets and the tests pass.
 
 - **Nobody heard it.** No receiver was connected: that a real audio device takes the
   sound, and that a receiver's display then names the format, is for a person
-  (`docs/qa-checklist.md`). Not run on Linux.
+  (`docs/qa-checklist.md`).
+- Run on Linux since, under sway (`docs/linux-runs.md`, at `87600f5`).
 - One switch for every format. A link that carries fewer (optical: Dolby Digital and DTS
   without its extension) gets the others decoded where the device says no; a television
   that says yes and plays nothing is not helped. A list of formats when somebody needs it.
