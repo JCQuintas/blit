@@ -122,6 +122,29 @@ async fn sign_in_and_browse() {
     assert_eq!(details.genres, ["Test pattern", "High dynamic range"]);
     assert_eq!(details.community_rating, Some(8.1));
     assert_eq!(details.people.len(), 3);
+    // What the first of them had a part in: two movies and the show, this movie among them.
+    // By name, where the server takes a number for its worth: 4 comes before 1080.
+    let ada = &details.people[0];
+    assert_eq!(ada.name, "Ada Example");
+    let hers = client
+        .items(&ItemQuery {
+            recursive: true,
+            kinds: vec![ItemKind::Movie, ItemKind::Series],
+            person: ada.id.clone(),
+            sort: Some(SortBy::Name),
+            ..ItemQuery::default()
+        })
+        .await
+        .unwrap();
+    let hers: Vec<&str> = hers.items.iter().map(|item| item.name.as_str()).collect();
+    assert_eq!(
+        hers,
+        [
+            "Spike 4K HDR10 (2026)",
+            "Spike 1080p H264 (2026)",
+            "Spike Show"
+        ]
+    );
     let similar = client.similar(&found.items[0].id, 6).await.unwrap();
     assert!(!similar.is_empty());
     assert!(similar.iter().all(|item| item.id != found.items[0].id));

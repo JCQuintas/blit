@@ -33,6 +33,8 @@ pub enum ItemKind {
     Playlist,
     Collection,
     Folder,
+    /// Somebody who had a part in other items; what they are in is asked for by them.
+    Person,
     Other,
 }
 
@@ -103,14 +105,16 @@ pub enum PersonKind {
 }
 
 /// Someone who had a part in an item.
-// ponytail: a name and a part. Their picture and a page of what else they are in want the
-// person's id and picture tag from the server, which are there to be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Person {
+    /// Who it is to the server: what else they are in is asked for by it.
+    pub id: Option<ItemId>,
     pub name: String,
     pub kind: PersonKind,
     /// The part played, for an actor.
     pub role: Option<String>,
+    /// A picture of them, where the server has one.
+    pub image: Option<ItemImage>,
 }
 
 /// One item with what a listing leaves out.

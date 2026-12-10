@@ -55,6 +55,8 @@ pub struct ItemQuery {
     pub genre: Option<String>,
     /// Only what is of this year.
     pub year: Option<i32>,
+    /// Only what this person had a part in.
+    pub person: Option<ItemId>,
     /// Only what sorts before this by name, whatever its case. `Page::total` is then how many
     /// do: the place, in the whole listing ordered by name, of the first that does not.
     pub name_before: Option<String>,
@@ -103,6 +105,9 @@ impl Jellyfin {
         }
         if let Some(year) = query.year {
             request = request.years(vec![year]);
+        }
+        if let Some(person) = &query.person {
+            request = request.person_ids(vec![parse_id(person)?]);
         }
         if let Some(name) = &query.name_before {
             request = request.name_less_than(name.clone());
@@ -323,6 +328,7 @@ fn to_api_kind(kind: ItemKind) -> Option<types::BaseItemKind> {
         ItemKind::Playlist => types::BaseItemKind::Playlist,
         ItemKind::Collection => types::BaseItemKind::BoxSet,
         ItemKind::Folder => types::BaseItemKind::Folder,
+        ItemKind::Person => types::BaseItemKind::Person,
         ItemKind::Other => return None,
     })
 }
@@ -341,13 +347,30 @@ fn from_api_kind(kind: Option<types::BaseItemKind>) -> ItemKind {
         Some(types::BaseItemKind::Folder | types::BaseItemKind::CollectionFolder) => {
             ItemKind::Folder
         }
+        Some(types::BaseItemKind::Person) => ItemKind::Person,
         _ => ItemKind::Other,
     }
 }
 
 /// `None` for someone without a name. A part that is empty, as a director's is, is none.
 fn person(dto: types::BaseItemPerson) -> Option<Person> {
+    let id = dto.id.map(item_id);
+    let mut blurs = dto.image_blur_hashes;
+    // A picture is asked for by whom it is of, so nobody without an id has one.
+    let image = id
+        .clone()
+        .zip(dto.primary_image_tag)
+        .map(|(item, tag)| ItemImage {
+            item,
+            blurhash: blurs
+                .as_mut()
+                .and_then(|blurs| blurs.primary.remove(&tag))
+                .flatten(),
+            tag,
+        });
     Some(Person {
+        id,
+        image,
         name: dto.name.filter(|name| !name.is_empty())?,
         kind: match dto.type_ {
             Some(types::PersonKind::Actor | types::PersonKind::GuestStar) => PersonKind::Actor,

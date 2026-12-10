@@ -381,6 +381,10 @@ async fn a_library_says_what_it_can_be_narrowed_down_by_and_a_listing_is() {
         .and(query_param("genres", "Slow"))
         .and(query_param("years", "2026"))
         .and(query_param("nameLessThan", "M"))
+        .and(query_param(
+            "personIds",
+            "dc8cac01-77bf-d268-bccc-66f7bb200520",
+        ))
         .respond_with(recorded("items_movies"))
         .expect(1)
         .mount(&server)
@@ -391,6 +395,7 @@ async fn a_library_says_what_it_can_be_narrowed_down_by_and_a_listing_is() {
         .and(query_param_is_missing("genres"))
         .and(query_param_is_missing("years"))
         .and(query_param_is_missing("nameLessThan"))
+        .and(query_param_is_missing("personIds"))
         .respond_with(recorded("items_movies"))
         .expect(1)
         .mount(&server)
@@ -411,6 +416,7 @@ async fn a_library_says_what_it_can_be_narrowed_down_by_and_a_listing_is() {
         genre: Some("Slow".into()),
         year: Some(2026),
         name_before: Some("M".into()),
+        person: Some(ItemId::from("dc8cac0177bfd268bccc66f7bb200520")),
         ..ItemQuery::default()
     };
     client.items(&narrowed).await.unwrap();
@@ -554,6 +560,13 @@ async fn one_item_in_full_has_its_genres_people_and_ratings() {
             ("Grace Example", PersonKind::Director, None),
         ]
     );
+    // Each comes with who they are to the server, to ask what else they are in. These have
+    // no picture.
+    assert_eq!(
+        details.people[0].id,
+        Some(ItemId::from("dc8cac0177bfd268bccc66f7bb200520"))
+    );
+    assert!(details.people.iter().all(|person| person.image.is_none()));
 
     let similar = client.similar(&movie, 6).await.unwrap();
     assert!(!similar.is_empty());

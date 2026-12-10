@@ -53,8 +53,9 @@ Linux: see `docs/linux-runs.md`.
 
 ## Not done, not verified
 
-- **People are names.** No pictures of them, no page of what else somebody is in, though the
-  server sends an id and a picture tag for each.
+- (Cards for them, and what somebody is in, came with ADR 0036.) **People are names.** No
+  pictures of them, no page of what else somebody is in, though the server sends an id and a
+  picture tag for each.
 - **No backdrop behind the page, no seasons or episodes on a series' page, no list of the
   streams** (which audio and subtitles there are, what the file is). No choice of version or
   quality before playing.

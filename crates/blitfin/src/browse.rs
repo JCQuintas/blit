@@ -261,6 +261,11 @@ fn label(item: &MediaItem, home: bool) -> String {
         (ItemKind::Episode, _) if item.index_number.is_some() => {
             format!("{}. {}", number(item.index_number), item.name)
         }
+        // Somebody on a page about what they had a part in: the part goes under the name.
+        (ItemKind::Person, _) => match &item.overview {
+            Some(part) => format!("{}\n{part}", item.name),
+            None => item.name.clone(),
+        },
         _ => item.name.clone(),
     }
 }
@@ -362,8 +367,10 @@ struct Level {
     /// left.
     genre: Option<String>,
     year: Option<i32>,
-    /// This is a page about one item: the item is the first card, and what the server finds
-    /// to be like it are the others.
+    /// What is here is what this person had a part in, wherever on the server it is.
+    person: Option<ItemId>,
+    /// This is a page about one item: the item is the first card, then come its people, and
+    /// then what the server finds to be like it.
     about: Option<ItemId>,
     /// What the page says, once the server has answered.
     details: Option<Details>,
@@ -391,6 +398,7 @@ impl Level {
             sortable: false,
             genre: None,
             year: None,
+            person: None,
             about: None,
             details: None,
             page_scroll: ScrollHandle::new(),
@@ -400,6 +408,53 @@ impl Level {
             loading: Task::ready(()),
         }
     }
+}
+
+/// How many of an item's people get a card on its page; the lines of names have them all.
+const PEOPLE: usize = 12;
+
+/// A card for somebody on a page: their picture, their name, and their part where a card
+/// keeps what is said about an item. `None` for somebody the server gave no id, about whom
+/// nothing could be asked.
+fn person_card(person: &Person) -> Option<MediaItem> {
+    let part = match (person.kind, &person.role) {
+        (PersonKind::Actor, Some(role)) => Some(format!("as {role}")),
+        (PersonKind::Director, _) => Some("Director".to_owned()),
+        (PersonKind::Writer, _) => Some("Writer".to_owned()),
+        _ => None,
+    };
+    Some(MediaItem {
+        id: person.id.clone()?,
+        name: person.name.clone(),
+        kind: ItemKind::Person,
+        is_folder: false,
+        playable: None,
+        production_year: None,
+        runtime: None,
+        overview: part,
+        series_name: None,
+        index_number: None,
+        parent_index_number: None,
+        series: None,
+        user_data: UserData::default(),
+        primary_image: person.image.clone(),
+        backdrop_image: None,
+    })
+}
+
+/// The cards of a page: the item, the first of its people, each of them once (by the first
+/// part the server lists them with), and what is like the item.
+fn page_cards(details: &Details, alike: Vec<MediaItem>) -> Vec<MediaItem> {
+    let mut people: Vec<MediaItem> = Vec::new();
+    for card in details.people.iter().filter_map(person_card) {
+        if people.len() < PEOPLE && people.iter().all(|other| other.id != card.id) {
+            people.push(card);
+        }
+    }
+    std::iter::once(details.item.clone())
+        .chain(people)
+        .chain(alike)
+        .collect()
 }
 
 /// How long something runs, as one reads it on a page: "45 s", "6 min", "1 h 52 min".
@@ -1228,9 +1283,18 @@ impl Browse {
     fn sections(&self) -> Vec<(String, usize)> {
         let items = self.level().items.len();
         if self.level().about.is_some() {
+            let cards = &self.level().items;
+            let people = cards
+                .iter()
+                .filter(|item| item.kind == ItemKind::Person)
+                .count();
             return [
                 (String::new(), items.min(1)),
-                ("More like this".to_owned(), items.saturating_sub(1)),
+                ("Cast and crew".to_owned(), people),
+                (
+                    "More like this".to_owned(),
+                    items.saturating_sub(1 + people),
+                ),
             ]
             .into_iter()
             .filter(|(_, count)| *count > 0)
@@ -1306,6 +1370,7 @@ impl Browse {
         let depth = self.levels.len() - 1;
         let parent = self.level().parent.clone();
         let search = self.level().search.clone();
+        let person = self.level().person.clone();
         let (sort, descending) = if self.level().sortable {
             self.order.query()
         } else {
@@ -1329,8 +1394,7 @@ impl Browse {
                     };
                     match answer {
                         Ok((details, alike)) => {
-                            level.items =
-                                std::iter::once(details.item.clone()).chain(alike).collect();
+                            level.items = page_cards(&details, alike);
                             level.total = Some(level.items.len());
                             level.problem = None;
                             level.details = Some(details);
@@ -1369,15 +1433,24 @@ impl Browse {
         self.level_mut().loading = cx.spawn(async move |this, cx| {
             let mut start = 0;
             loop {
-                let query = match &search {
+                let query = match (&search, &person) {
                     // What is called something like it, wherever it is.
-                    Some(term) => ItemQuery {
+                    (Some(term), _) => ItemQuery {
                         recursive: true,
                         kinds: vec![ItemKind::Movie, ItemKind::Series, ItemKind::Episode],
                         search: Some(term.trim().to_owned()),
                         ..ItemQuery::default()
                     },
-                    None => listing(parent.clone(), only, genre.clone(), year),
+                    // What somebody had a part in, wherever it is.
+                    // ponytail: movies and series. An episode somebody was only a guest in is
+                    // left out; ask for episodes too once a library has such guests.
+                    (None, Some(person)) => ItemQuery {
+                        recursive: true,
+                        kinds: vec![ItemKind::Movie, ItemKind::Series],
+                        person: Some(person.clone()),
+                        ..ItemQuery::default()
+                    },
+                    (None, None) => listing(parent.clone(), only, genre.clone(), year),
                 };
                 let page = connection
                     .items(ItemQuery {
@@ -1570,7 +1643,13 @@ impl Browse {
         (self.choice, self.keyboard) = (None, None);
         let level = self.level_mut();
         (level.selected, level.moved) = (index, true);
-        if item.is_folder {
+        if item.kind == ItemKind::Person {
+            let mut level = Level::new(item.name, None);
+            level.person = Some(item.id);
+            self.levels.push(level);
+            self.reload(cx);
+            cx.notify();
+        } else if item.is_folder {
             let mut level = Level::new(item.name, Some(item.id));
             level.sortable = item.kind == ItemKind::Folder;
             self.levels.push(level);
@@ -1589,7 +1668,10 @@ impl Browse {
         let Some(item) = self.card_item(index).cloned() else {
             return;
         };
-        if item.kind == ItemKind::Folder || self.level().about.as_ref() == Some(&item.id) {
+        // Nor has somebody: their card opens what they are in.
+        if matches!(item.kind, ItemKind::Folder | ItemKind::Person)
+            || self.level().about.as_ref() == Some(&item.id)
+        {
             return;
         }
         let level = self.level_mut();
@@ -1674,6 +1756,10 @@ impl Browse {
         let Some(item) = self.card_item(self.level().selected) else {
             return;
         };
+        // Nobody is watched.
+        if item.kind == ItemKind::Person {
+            return;
+        }
         let (id, before) = (item.id.clone(), item.user_data);
         let on = match mark {
             Mark::Watched => !before.played,
@@ -2065,9 +2151,19 @@ impl Browse {
     fn page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let shape = Shape::of(&self.level().items);
         let own = self.card(0, shape, window, cx);
-        let alike: Vec<_> = (1..self.card_count())
-            .filter_map(|index| self.card(index, shape, window, cx))
-            .collect();
+        // After the page's own card, each section's cards under its name.
+        let mut shelves = Vec::new();
+        let mut start = 0;
+        for (name, count) in self.sections() {
+            let cards = start..start + count;
+            start = cards.end;
+            if !name.is_empty() {
+                let cards: Vec<_> = cards
+                    .filter_map(|index| self.card(index, shape, window, cx))
+                    .collect();
+                shelves.push((name, cards));
+            }
+        }
         let level = self.level();
         let quiet = rgb(0x9ca3af);
         let mut words = div().flex_1().min_w_0().flex().flex_col().gap_3();
@@ -2112,7 +2208,7 @@ impl Browse {
                     .children(own)
                     .child(words),
             );
-        if !alike.is_empty() {
+        for (name, cards) in shelves {
             page = page
                 .child(
                     div()
@@ -2120,7 +2216,7 @@ impl Browse {
                         .pb_2()
                         .text_sm()
                         .text_color(quiet)
-                        .child("More like this"),
+                        .child(name),
                 )
                 .child(
                     div()
@@ -2129,7 +2225,7 @@ impl Browse {
                         .flex()
                         .flex_wrap()
                         .gap(px(GAP))
-                        .children(alike),
+                        .children(cards),
                 );
         }
         self.forget_old_pictures(window, cx);
@@ -2564,9 +2660,12 @@ mod tests {
         movie.production_year = Some(1999);
         movie.runtime = Some(Duration::from_secs(112 * 60));
         let person = |name: &str, kind, role: Option<&str>| Person {
+            // Kit is somebody the server gave no id.
+            id: (name != "Kit").then(|| ItemId::from(name)),
             name: name.to_owned(),
             kind,
             role: role.map(str::to_owned),
+            image: (name == "Ada").then(|| image("ada")),
         };
         let mut details = Details {
             item: movie,
@@ -2589,6 +2688,23 @@ mod tests {
             credits(&details.people),
             ["With Ada (Herself), Ben", "Directed by Grace"]
         );
+        // Its cards: the film, whoever the server knows, each once, and what is like it.
+        details.people.push(person("Ada", PersonKind::Writer, None));
+        let cards = page_cards(&details, vec![item(ItemKind::Movie, "Another film")]);
+        let said: Vec<String> = cards.iter().map(|card| label(card, true)).collect();
+        assert_eq!(
+            said,
+            [
+                "A film",
+                "Ada\nas Herself",
+                "Grace\nDirector",
+                "Ben",
+                "Another film"
+            ]
+        );
+        assert_eq!(cards[1].kind, ItemKind::Person);
+        assert_eq!(cards[1].primary_image, Some(image("ada")));
+        details.people.pop();
         // Nothing known is nothing said, not a row of dots.
         (details.item.production_year, details.item.runtime) = (None, None);
         (details.community_rating, details.official_rating) = (None, None);

@@ -23,7 +23,7 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] A server behind `https://`: signing in works, and so does remote control (0022), which
   opens a secure socket of its own.
 
-## Browsing (0021, 0023, 0026, 0027, 0029, 0031, 0034)
+## Browsing (0021, 0023, 0026, 0027, 0029, 0031, 0034, 0036)
 
 - [ ] Home shows "Continue watching" and "Next up" when there is something for them, and the
   libraries. Pictures appear, blurred first on a slow connection.
@@ -57,6 +57,10 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] `i` on a card, or the other mouse button, shows a page about it: plot, people, "more
   like this". Enter there plays it; escape goes back. With a real film: is a long plot or a
   long cast readable?
+- [ ] On that page, under "Cast and crew": a card for each of the first twelve people, with
+  a picture where the server has one (never seen: the test server has none), the name and
+  the part. Click one, or move onto it and press enter: what that person is in, movies and
+  series from every library. Back returns to the page, on that card. (0036)
 
 ## Playing (0013, 0017, 0018, 0024, 0025, 0030, 0032, 0033)
 
