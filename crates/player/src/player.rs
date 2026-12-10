@@ -156,6 +156,10 @@ pub enum PlayerEvent {
     TracksChanged(Vec<Track>),
     Error(PlayerError),
     VideoParams(VideoParams),
+    /// The sound now leaves undecoded, for a receiver to decode, or no longer does. Asking for
+    /// it ([`Player::set_passthrough`]) is not enough: what plays has to have such sound, and
+    /// the audio device has to take it.
+    AudioPassedThrough(bool),
 }
 
 /// A media player. Implementations deliver their [`PlayerEvent`]s out of band (a channel given at
@@ -178,6 +182,16 @@ pub trait Player: Send {
     fn set_rate(&mut self, rate: f64);
     fn set_volume(&mut self, volume: f32);
     fn set_muted(&mut self, muted: bool);
+    /// Whether [`Player::set_passthrough`] does anything here. Where it does not, nobody is
+    /// offered it.
+    fn can_pass_through(&self) -> bool {
+        false
+    }
+    /// Hands surround sound that comes compressed (Dolby Digital, DTS and their kin) to the
+    /// audio device as it is, for a receiver to decode, where the device takes it; everything
+    /// else is decoded here as before. [`PlayerEvent::AudioPassedThrough`] says when that
+    /// happens. Volume and mute are the receiver's then.
+    fn set_passthrough(&mut self, _on: bool) {}
     fn select_track(&mut self, kind: TrackKind, id: Option<TrackId>);
     fn add_external_subtitle(&mut self, url: Url, meta: SubMeta);
     /// How much of the bottom of the picture is covered by something drawn over it, such as

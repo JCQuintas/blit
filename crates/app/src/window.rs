@@ -232,6 +232,8 @@ enum MenuPick {
     Quality(usize),
     /// The audio the source is to deliver with, by its place among what it offers.
     Audio(usize),
+    /// Surround sound handed on undecoded, or no longer.
+    Passthrough,
 }
 
 /// A row of an open list.
@@ -316,6 +318,8 @@ pub struct PlayerView {
     menu: Option<Menu>,
     /// The row of it the keys are on.
     menu_row: usize,
+    /// Surround sound is to be handed to the audio device undecoded, where that can be.
+    passthrough: bool,
     /// Where an item is to go on from once it has been located again, as after a change of
     /// quality.
     go_on_from: Option<(QueueId, Duration)>,
@@ -365,6 +369,7 @@ impl PlayerView {
         let mut this = Self {
             session: None,
             title: source.waiting(),
+            passthrough: source.passthrough(),
             source,
             capabilities: PlayerCapabilities::default(),
             notes: HashMap::new(),
@@ -401,7 +406,7 @@ impl PlayerView {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut this = Self::without_player(source, options, window, cx);
-        this.session = Some(PlaybackSession::new(player, Box::new(LocalAuthority)));
+        this.hold(player);
         this.open(cx);
         this
     }
@@ -432,10 +437,7 @@ impl PlayerView {
             Err(problem) => self.problem = Some(problem),
         }
 
-        self.session = Some(PlaybackSession::new(
-            Box::new(player),
-            Box::new(LocalAuthority),
-        ));
+        self.hold(Box::new(player));
         cx.spawn(async move |this, cx| {
             while let Some(event) = events.next().await {
                 if this
@@ -448,6 +450,15 @@ impl PlayerView {
         })
         .detach();
         Ok(())
+    }
+
+    /// The session around a player, which is told what was chosen about its sound.
+    fn hold(&mut self, player: Box<dyn player::Player>) {
+        let mut session = PlaybackSession::new(player, Box::new(LocalAuthority));
+        if self.passthrough {
+            session.set_passthrough(true);
+        }
+        self.session = Some(session);
     }
 
     /// Asks the source what to play first, and plays it.
@@ -809,6 +820,7 @@ impl PlayerView {
             Menu::Tracks(TrackKind::Audio) => {
                 tracks::of_kind(self.tracks(), TrackKind::Audio).count() > 1
                     || !self.source_audio().is_empty()
+                    || self.can_pass_through()
             }
             Menu::Tracks(kind) => tracks::of_kind(self.tracks(), kind).count() > 0,
             Menu::Quality => !self.source.qualities().is_empty(),
@@ -824,10 +836,17 @@ impl PlayerView {
         cx.notify();
     }
 
+    /// Whether the player can hand sound on undecoded: nobody is offered it otherwise.
+    fn can_pass_through(&self) -> bool {
+        let session = self.session.as_ref();
+        session.is_some_and(PlaybackSession::can_pass_through)
+    }
+
     /// The rows of a list: one a track, and for subtitles one for none first; or one a
-    /// quality.
+    /// quality. The audio's ends with the switch for handing sound on undecoded, where the
+    /// player can: no button of a controller is left for a list of its own.
     fn menu_entries(&self, menu: Menu) -> Vec<MenuEntry> {
-        match menu {
+        let mut rows: Vec<MenuEntry> = match menu {
             // The source's audio, where the choice is its own.
             Menu::Tracks(TrackKind::Audio) if !self.source_audio().is_empty() => self
                 .source_audio()
@@ -877,7 +896,17 @@ impl PlayerView {
                     pick: MenuPick::Quality(index),
                 })
                 .collect(),
+        };
+        if menu == Menu::Tracks(TrackKind::Audio) && self.can_pass_through() {
+            rows.push(MenuEntry {
+                key: usize::MAX,
+                selector: "passthrough".to_owned(),
+                name: "Pass through to a receiver".to_owned(),
+                on: self.passthrough,
+                pick: MenuPick::Passthrough,
+            });
         }
+        rows
     }
 
     /// Up or down the open list, and no further than its ends.
@@ -902,6 +931,13 @@ impl PlayerView {
             MenuPick::Track(kind, to) => self.press(PlaybackCommand::SelectTrack(kind, to), cx),
             MenuPick::Quality(index) => self.set_quality(index, cx),
             MenuPick::Audio(index) => self.set_audio(index, cx),
+            MenuPick::Passthrough => {
+                self.passthrough = !self.passthrough;
+                if let Some(session) = &mut self.session {
+                    session.set_passthrough(self.passthrough);
+                }
+                self.source.set_passthrough(self.passthrough);
+            }
         }
         cx.notify();
     }
@@ -1105,10 +1141,20 @@ impl PlayerView {
             .as_ref()
             .and_then(|session| session.state().current)
             .and_then(|current| self.notes.get(&current));
-        match note {
-            Some(note) => format!("{}  ·  {what}  ·  {note}", self.title),
-            None => format!("{}  ·  {what}", self.title),
+        // Said only when it happens: asking for it is not enough (`Player::set_passthrough`).
+        let passed = self.passed_through().then_some("sound passed through");
+        let mut line = format!("{}  ·  {what}", self.title);
+        for more in note.map(String::as_str).into_iter().chain(passed) {
+            line.push_str("  ·  ");
+            line.push_str(more);
         }
+        line
+    }
+
+    /// The sound leaves undecoded.
+    fn passed_through(&self) -> bool {
+        let state = self.session.as_ref().map(PlaybackSession::state);
+        state.is_some_and(|state| state.passed_through)
     }
 
     /// The top of the window: the way back if there is one, what plays, and what went wrong if
@@ -1328,8 +1374,9 @@ impl PlayerView {
             )
         });
         let list = list.map_or_else(String::new, |list| format!(" list={list:?}"));
+        let passed = self.passed_through();
         println!(
-            "check: status={status} item={place:?} audio={audio:?} subtitles={subtitles:?}{list} next={next:?} pointed={pointed:?} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
+            "check: status={status} item={place:?} audio={audio:?} passed={passed} subtitles={subtitles:?}{list} next={next:?} pointed={pointed:?} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
             position.as_secs_f64(),
             self.title,
             self.problem
@@ -1698,6 +1745,90 @@ mod tests {
         fn report(&mut self, _: &ItemId, report: Report) {
             self.told.borrow_mut().push(report.kind);
         }
+    }
+
+    /// One video, and what was chosen about handing its sound on undecoded.
+    struct Keeps(Rc<Cell<bool>>);
+
+    impl Source for Keeps {
+        fn open(&mut self) -> Pending<Opened> {
+            Items(1).open()
+        }
+
+        fn locate(&mut self, item: &ItemId, can: &PlayerCapabilities) -> Pending<Located> {
+            Items(1).locate(item, can)
+        }
+
+        fn passthrough(&self) -> bool {
+            self.0.get()
+        }
+
+        fn set_passthrough(&mut self, on: bool) {
+            self.0.set(on);
+        }
+    }
+
+    #[gpui::test]
+    fn sound_is_passed_through_from_the_audio_list_and_the_source_keeps_that(
+        cx: &mut TestAppContext,
+    ) {
+        let kept = Rc::new(Cell::new(false));
+        let source = Box::new(Keeps(kept.clone()));
+        let (view, handle, cx) = playing_from(source, PlayerOptions::default(), cx);
+        let title = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.status_line());
+        // A player that cannot: nothing is offered for one track, as ever.
+        assert_eq!(cx.debug_bounds("audio"), None);
+
+        // One that can: the list is there for the switch alone. By controller.
+        handle.let_pass_through();
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("audio").is_some());
+        for button in [pad::Button::North, pad::Button::Accept] {
+            let press = pad::Press {
+                button,
+                kind: pad::Kind::Xbox,
+            };
+            cx.update(|window, cx| pad::press(press, window, cx));
+        }
+        assert_eq!(handle.calls(), [Call::SetPassthrough(true)]);
+        assert!(kept.get());
+        // Asked for is not yet done: the title says it when the player does.
+        assert!(!title(cx).contains("passed through"));
+        handle.emit(PlayerEvent::AudioPassedThrough(true));
+        hear(&view, &handle, cx);
+        assert!(title(cx).ends_with("sound passed through"), "{}", title(cx));
+        handle.clear_calls();
+
+        // With tracks to choose from it is the last row, and the key for the next audio
+        // track does not stop at it. By the keys.
+        handle.emit(offers(1, None));
+        hear(&view, &handle, cx);
+        cx.simulate_keystrokes("shift-a");
+        assert!(cx.debug_bounds("passthrough").is_some());
+        cx.simulate_keystrokes("down down down enter");
+        assert_eq!(handle.calls(), [Call::SetPassthrough(false)]);
+        assert!(!kept.get());
+        handle.clear_calls();
+        cx.simulate_keystrokes("a a");
+        assert_eq!(
+            handle.calls(),
+            [
+                Call::SelectTrack(TrackKind::Audio, Some(TrackId(2))),
+                Call::SelectTrack(TrackKind::Audio, Some(TrackId(1)))
+            ]
+        );
+    }
+
+    #[gpui::test]
+    fn what_was_chosen_about_passing_sound_through_holds_from_the_start(cx: &mut TestAppContext) {
+        let (player, handle) = FakePlayer::with_handle();
+        cx.add_window_view(|window, cx| {
+            let source = Box::new(Keeps(Rc::new(Cell::new(true))));
+            let options = PlayerOptions::default();
+            PlayerView::with_player(Box::new(player), source, options, window, cx)
+        });
+        assert_eq!(handle.calls().first(), Some(&Call::SetPassthrough(true)));
     }
 
     #[gpui::test]

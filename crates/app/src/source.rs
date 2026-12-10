@@ -89,6 +89,15 @@ pub trait Source {
     /// located again right away.
     fn set_audio(&mut self, _item: &ItemId, _index: usize) {}
 
+    /// Whether surround sound is to be handed to the audio device undecoded where that can
+    /// be, as was last chosen, for a source that keeps such choices.
+    fn passthrough(&self) -> bool {
+        false
+    }
+
+    /// The user chose that anew.
+    fn set_passthrough(&mut self, _on: bool) {}
+
     /// What `number` is, where the source has numbers of its own for the tracks of `item`,
     /// as a server has for the streams of a file: for whoever asks for a track by one, as
     /// another client does. `None` for a number it does not know.

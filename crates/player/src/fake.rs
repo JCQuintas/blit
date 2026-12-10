@@ -30,6 +30,7 @@ pub enum Call {
     SetRate(f64),
     SetVolume(f32),
     SetMuted(bool),
+    SetPassthrough(bool),
     SelectTrack(TrackKind, Option<TrackId>),
     AddExternalSubtitle(Url),
     AttachSurface(VideoSurface),
@@ -50,6 +51,7 @@ struct Shared {
     paused: bool,
     rate: f64,
     covered_bottom: f32,
+    can_pass_through: bool,
 }
 
 impl Shared {
@@ -90,6 +92,7 @@ impl FakePlayer {
             paused: false,
             rate: 1.,
             covered_bottom: 0.,
+            can_pass_through: false,
         }));
         (
             Self {
@@ -162,6 +165,14 @@ impl Player for FakePlayer {
         self.note(Call::SetMuted(muted));
     }
 
+    fn can_pass_through(&self) -> bool {
+        lock(&self.shared).can_pass_through
+    }
+
+    fn set_passthrough(&mut self, on: bool) {
+        self.note(Call::SetPassthrough(on));
+    }
+
     fn select_track(&mut self, kind: TrackKind, id: Option<TrackId>) {
         self.note(Call::SelectTrack(kind, id));
     }
@@ -211,6 +222,11 @@ impl Player for FakePlayer {
 }
 
 impl FakeHandle {
+    /// From here on the player says it can hand sound on undecoded.
+    pub fn let_pass_through(&self) {
+        lock(&self.shared).can_pass_through = true;
+    }
+
     /// What the player was last told about how much of the picture's bottom is covered.
     pub fn covered_bottom(&self) -> f32 {
         lock(&self.shared).covered_bottom

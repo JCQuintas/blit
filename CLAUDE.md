@@ -55,6 +55,9 @@ Jellyfin client on GPUI (desktop + web).
   `BLITFIN_CONFIG_DIR` moves them, `BLITFIN_CACHE_DIR` its cached pictures. Among them is
   what was picked for each series, its audio and its subtitles (`k-series-tracks`,
   docs/decisions/0041): remove it before a scripted run that looks at which tracks are on.
+  `k-audio-passthrough` is `1` where surround sound is handed to the audio device undecoded
+  (docs/decisions/0045; the switch is the last row of the player's audio list, and a
+  scripted run says `passed=true` when it happens, which takes a file with such sound).
   `k-max-bitrate` is the quality limit kept, in bits a second: one below what a file takes
   makes the server convert it (`100000` does for the second season's episodes;
   docs/decisions/0042).

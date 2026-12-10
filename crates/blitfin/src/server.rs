@@ -26,7 +26,7 @@ use std::{
     rc::Rc,
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::Duration,
 };
@@ -135,6 +135,8 @@ async fn device_id(values: &dyn KvStore) -> Result<String, String> {
 const QUALITY: &str = "max-bitrate";
 /// And the key for what was picked for each series, its audio and its subtitles (`tracks`).
 const SERIES_TRACKS: &str = "series-tracks";
+/// And the key for whether surround sound is handed to the audio device undecoded: `1` if so.
+const PASSTHROUGH: &str = "audio-passthrough";
 
 /// The limit an earlier run kept. Nothing kept, or nothing that is a limit, is no limit.
 fn kept_limit(kept: Option<String>) -> u32 {
@@ -300,6 +302,7 @@ struct Setup {
     device_id: String,
     max_bitrate: u32,
     series_tracks: String,
+    passthrough: bool,
     store: Store,
 }
 
@@ -323,6 +326,10 @@ impl Setup {
             log::warn!("what was picked for each series could not be read: {problem}");
             None
         });
+        let passthrough = values.get(PASSTHROUGH).await.unwrap_or_else(|problem| {
+            log::warn!("what was chosen about passing sound through could not be read: {problem}");
+            None
+        });
         let store = Store::new(Box::new(values), secrets(&config)?);
         Ok(Self {
             network,
@@ -330,6 +337,7 @@ impl Setup {
             device_id,
             max_bitrate,
             series_tracks: series_tracks.unwrap_or_default(),
+            passthrough: passthrough.is_some_and(|kept| kept.trim() == "1"),
             store,
         })
     }
@@ -344,6 +352,7 @@ impl Setup {
             device_id: self.device_id,
             max_bitrate: Arc::new(AtomicU32::new(self.max_bitrate)),
             series_tracks: Arc::new(Mutex::new(self.series_tracks)),
+            passthrough: Arc::new(AtomicBool::new(self.passthrough)),
             settings: Arc::new(FileValues::new(&self.config)),
         }
     }
@@ -501,6 +510,9 @@ pub(crate) struct Connection {
     /// What was picked for each series, its audio and its subtitles, as it is kept
     /// (`tracks`). One for every handle, like the limit.
     series_tracks: Arc<Mutex<String>>,
+    /// Surround sound is to be handed to the audio device undecoded. One for every handle
+    /// too.
+    passthrough: Arc<AtomicBool>,
     /// Where what was picked is kept for the next run.
     settings: Arc<FileValues>,
 }
@@ -1284,6 +1296,15 @@ impl Source for Playing {
         let bits = limit.unwrap_or(0);
         self.connection.max_bitrate.store(bits, Ordering::Relaxed);
         self.connection.keep(QUALITY, bits.to_string());
+    }
+
+    fn passthrough(&self) -> bool {
+        self.connection.passthrough.load(Ordering::Relaxed)
+    }
+
+    fn set_passthrough(&mut self, on: bool) {
+        self.connection.passthrough.store(on, Ordering::Relaxed);
+        self.connection.keep(PASSTHROUGH, u8::from(on).to_string());
     }
 
     fn summary(&self) -> String {

@@ -47,6 +47,8 @@ pub struct PlaybackState {
     pub volume: f32,
     pub muted: bool,
     pub tracks: Vec<Track>,
+    /// The sound leaves undecoded, for a receiver to decode.
+    pub passed_through: bool,
 }
 
 impl Default for PlaybackState {
@@ -63,6 +65,7 @@ impl Default for PlaybackState {
             volume: 1.,
             muted: false,
             tracks: Vec::new(),
+            passed_through: false,
         }
     }
 }
@@ -212,6 +215,17 @@ impl PlaybackSession {
         self.player.set_covered_bottom(fraction);
     }
 
+    /// Whether the player can hand sound on undecoded at all.
+    pub fn can_pass_through(&self) -> bool {
+        self.player.can_pass_through()
+    }
+
+    /// Has the player hand compressed surround sound on undecoded where it can, or decode
+    /// everything. Not a playback command either: it is about this machine's audio device.
+    pub fn set_passthrough(&mut self, on: bool) {
+        self.player.set_passthrough(on);
+    }
+
     pub fn queue(&self) -> &Queue {
         &self.queue
     }
@@ -270,6 +284,10 @@ impl PlaybackSession {
             }
             PlayerEvent::TracksChanged(tracks) => {
                 self.state.tracks = tracks;
+                self.changed();
+            }
+            PlayerEvent::AudioPassedThrough(passed) => {
+                self.state.passed_through = passed;
                 self.changed();
             }
             PlayerEvent::Error(error) => self.events.push(SessionEvent::PlayerError(error)),

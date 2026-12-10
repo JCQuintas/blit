@@ -90,7 +90,7 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   follows still follow? (0037)
 - [ ] At home, Collections, then "Spike Pair": its two movies. One plays alone. (0037)
 
-## Playing (0013, 0017, 0018, 0024, 0025, 0030, 0032, 0033, 0041, 0042)
+## Playing (0013, 0017, 0018, 0024, 0025, 0030, 0032, 0033, 0041, 0042, 0045)
 
 - [ ] On an episode with audio in two languages, pick the other one, and subtitles. Leave,
   and play another episode of that series from the grid: it starts in that language with
@@ -104,6 +104,14 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   quality back up: still that language. (0042)
 - [ ] Play something as it is, pick the other audio, then turn the quality down until it
   is converted: still the audio picked. (0042; not tried by script)
+- [ ] **With a receiver or a sound bar** on HDMI or an optical link: play something with
+  Dolby Digital or DTS sound, open the audio list (`shift-a`, north on a controller) and
+  pick "Pass through to a receiver". The title says "sound passed through", the receiver
+  names the format, and there is sound; the picture stays in step. Pick it again: decoded
+  here, sound still. Something with other sound (AAC): sound as ever, switch on or off.
+  In Blitfin, quit and start: still on. (0045; no receiver was ever connected)
+- [ ] The same without a receiver, on the machine's own speakers: switched on, there is
+  still sound, and the title does not say it is passed through. (0045)
 
 - [ ] Sound comes out, in step with the picture.
 - [ ] Click the picture: pause. Double click: full screen and back.
@@ -209,6 +217,8 @@ and with controllers made up in a Linux kernel (docs/linux-runs.md).
 ## Known rough edges, to judge rather than to check
 
 - Subtitles jump up when the control bar shows and back down when it goes (0024).
+- While sound is passed through, the volume keys and mute move the window's volume and
+  change nothing: it is the receiver's then (0045).
 - The form's text field has no cursor to move and no selection (0028).
 - A level's cards take their shape from its first item (0023).
 - Picking a movie plays it at once; its page is a key away (`i`). Other clients show the page

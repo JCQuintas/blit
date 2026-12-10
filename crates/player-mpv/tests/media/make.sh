@@ -5,6 +5,8 @@
 #   two-tracks.mkv  2 s, 160x90, H.264, two audio tracks (eng "Tone A", por "Tone B"), one
 #                   SubRip track (eng)
 #   short.mkv       1 s, 96x54, H.264, one audio track
+#   surround.mkv    3 s, 96x54, H.264, one audio track of the kind a receiver decodes (Dolby
+#                   Digital, AC-3; two channels of it do)
 set -eu
 cd "$(dirname "$0")"
 
@@ -36,6 +38,11 @@ ffmpeg -hide_banner -loglevel error -y \
 ffmpeg -hide_banner -loglevel error -y \
     -f lavfi -i "$(video 96x54 1)" -f lavfi -i "$(tone 660 1)" \
     -map 0:v -map 1:a $x264 $aac -bitexact short.mkv
+
+# shellcheck disable=SC2086
+ffmpeg -hide_banner -loglevel error -y \
+    -f lavfi -i "$(video 96x54 3)" -f lavfi -i "$(tone 550 3)" \
+    -map 0:v -map 1:a $x264 -c:a ac3 -b:a 64k -ac 2 -bitexact surround.mkv
 
 rm subs.srt
 ls -l ./*.mkv

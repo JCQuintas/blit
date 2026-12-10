@@ -47,6 +47,13 @@ const PAUSE: u64 = 2;
 const PAUSED_FOR_CACHE: u64 = 3;
 const SPEED: u64 = 4;
 const TRACK_LIST: u64 = 5;
+const AUDIO_OUT: u64 = 6;
+
+/// What is handed on undecoded when that is asked for: all that mpv can wrap for a digital
+/// link. Where the audio device refuses one of them, mpv decodes that as before.
+// ponytail: one switch for all of them. A list to pick from when somebody's link (optical
+// carries only the first and DTS without its extension) or television needs fewer.
+const PASSED_THROUGH: &str = "ac3,eac3,dts-hd,truehd";
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     // Nothing guarded here is left half-updated by a panic.
@@ -156,6 +163,8 @@ impl MpvPlayer {
         core.observe(SPEED, "speed", Watch::Double)
             .map_err(PlayerError)?;
         core.observe(TRACK_LIST, "track-list", Watch::Change)
+            .map_err(PlayerError)?;
+        core.observe(AUDIO_OUT, "audio-out-params/format", Watch::Change)
             .map_err(PlayerError)?;
         // mpv's passing remarks only when somebody listens at that level; they are many.
         core.request_log(log::log_enabled!(target: "mpv", log::Level::Info))
@@ -351,6 +360,15 @@ impl Player for MpvPlayer {
         self.set("mute", yes_no(muted));
     }
 
+    fn can_pass_through(&self) -> bool {
+        true
+    }
+
+    fn set_passthrough(&mut self, on: bool) {
+        // Takes hold at once, in the middle of a file too: mpv opens its audio output anew.
+        self.set("audio-spdif", if on { PASSED_THROUGH } else { "" });
+    }
+
     fn set_covered_bottom(&mut self, fraction: f32) {
         // mpv places subtitles by a percentage of the picture's height, 100 being where they
         // are by themselves. Never above the middle, whatever is asked.
@@ -502,6 +520,8 @@ struct EventLoop<'a> {
     buffering: bool,
     seeking: bool,
     tracks: Vec<Track>,
+    /// The sound leaves undecoded.
+    passed_through: bool,
     position_reported: Option<Instant>,
 }
 
@@ -515,6 +535,7 @@ impl<'a> EventLoop<'a> {
             buffering: false,
             seeking: false,
             tracks: Vec::new(),
+            passed_through: false,
             position_reported: None,
         }
     }
@@ -632,6 +653,16 @@ impl<'a> EventLoop<'a> {
                 if tracks != self.tracks {
                     self.tracks.clone_from(&tracks);
                     emit(PlayerEvent::TracksChanged(tracks));
+                }
+            }
+            // What the audio output was opened with: mpv names undecoded formats "spdif-...".
+            // Nothing is open between files, and then nothing is passed either.
+            Event::Property { id: AUDIO_OUT, .. } => {
+                let format = self.core.get_string("audio-out-params/format");
+                let passed = format.is_some_and(|format| format.starts_with("spdif"));
+                if passed != self.passed_through {
+                    self.passed_through = passed;
+                    emit(PlayerEvent::AudioPassedThrough(passed));
                 }
             }
             Event::Log {

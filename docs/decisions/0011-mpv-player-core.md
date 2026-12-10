@@ -77,6 +77,6 @@ a local server. In its final form the suite ran 20 times in a row without a fail
   converted stream carries the access token, so the query of every address is cut before the
   text is logged. A test loads an unreachable address with a token-like query on real mpv and
   finds the complaint in the log without the token; with the cut removed, it fails.
-- Audio device choice, passthrough and volume normalisation.
+- Audio device choice and volume normalisation. (Passthrough done since: ADR 0045.)
 - CI installs libmpv on Linux and macOS and leaves this crate out on Windows. The workflow has
   not run: the repository has no remote yet.

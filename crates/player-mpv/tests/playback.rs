@@ -54,6 +54,11 @@ fn short() -> LoadRequest {
     clip("short.mkv")
 }
 
+/// The 3 s clip whose sound is Dolby Digital.
+fn surround() -> LoadRequest {
+    clip("surround.mkv")
+}
+
 fn secs(duration: Duration) -> f64 {
     duration.as_secs_f64()
 }
@@ -573,6 +578,57 @@ fn volume_and_mute_raise_no_error() {
             .any(|event| matches!(event, PlayerEvent::Error(_))),
         "{events:?}"
     );
+}
+
+fn says_passed(event: &PlayerEvent) -> Option<bool> {
+    match event {
+        PlayerEvent::AudioPassedThrough(passed) => Some(*passed),
+        _ => None,
+    }
+}
+
+// The audio device of these tests is mpv's null one, which takes whatever it is given: what
+// is checked is that mpv opens it for undecoded sound, not that a receiver plays it.
+#[test]
+fn surround_sound_is_handed_on_undecoded_when_asked_and_only_then() {
+    let mut rig = rig();
+    assert!(rig.player.can_pass_through());
+    rig.player.load(surround()).unwrap();
+    rig.loaded();
+    let events = rig.during(Duration::from_millis(300));
+    assert!(!events.iter().any(|event| says_passed(event).is_some()));
+
+    // Asked in the middle of a file, it takes hold there, and the file plays on.
+    rig.player.set_passthrough(true);
+    let events = rig.until("the sound passed on", |event| {
+        says_passed(event) == Some(true)
+    });
+    assert!(!events.iter().any(is_end), "{events:?}");
+    rig.player.set_passthrough(false);
+    let events = rig.until("the sound decoded again", |event| {
+        says_passed(event) == Some(false)
+    });
+    assert!(!events.iter().any(is_end), "{events:?}");
+}
+
+#[test]
+fn what_was_asked_before_a_file_holds_for_it() {
+    let mut rig = rig();
+    rig.player.set_passthrough(true);
+    rig.player.load(surround()).unwrap();
+    let events = rig.until("the sound passed on", |event| {
+        says_passed(event) == Some(true)
+    });
+    assert!(!events.iter().any(is_end), "{events:?}");
+}
+
+#[test]
+fn sound_of_another_kind_is_decoded_whatever_was_asked() {
+    let mut rig = rig();
+    rig.player.set_passthrough(true);
+    rig.player.load(short()).unwrap();
+    let events = rig.until("the end", is_end);
+    assert!(!events.iter().any(|event| says_passed(event).is_some()));
 }
 
 #[test]
