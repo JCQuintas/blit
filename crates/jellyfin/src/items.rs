@@ -356,6 +356,7 @@ pub(crate) fn media_item(dto: types::BaseItemDto) -> Option<MediaItem> {
         series_name: dto.series_name,
         index_number: dto.index_number,
         parent_index_number: dto.parent_index_number,
+        season: dto.season_id.map(item_id),
         user_data: user.map(user_data).unwrap_or_default(),
         primary_image: image(
             primary_of.unwrap_or_else(|| id.clone()),

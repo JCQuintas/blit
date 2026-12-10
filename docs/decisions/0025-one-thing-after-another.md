@@ -27,6 +27,15 @@ missing above it.
   in what is picked; shift-enter plays it from the beginning. Only the item picked: the ones
   that follow it still go on from where they were left. Seen on the long clip left at 93.5 s:
   enter was at 96.83 s after about three seconds, shift-enter at 3.50 s.
+- **An episode brings its season from wherever it is picked** (added 2026-12-10). Picked in
+  its season, the season is there. Picked elsewhere (home's "Next up" and "Continue
+  watching", a search, its own page), the season is asked for first, by the id the episode
+  carries (`MediaItem::season`, the server's `SeasonId`), with the listing a season's level
+  uses; then it plays as it would have from there. If the season cannot be listed, the
+  episode plays alone. A second pick while the first still waits takes its place. Seen:
+  "Next up" from home plays as item 2 of 2; the first episode found by a search runs on into
+  the second; from an episode's page, `p` goes to the one before. Tested: which episodes come
+  along and where the run starts, and that an episode not among what was listed plays alone.
 
 ## Verified
 
@@ -47,6 +56,8 @@ missing above it.
 - No countdown and no "next up" card before the next episode starts, and no way to turn the
   following off.
 - The run ends with the season: the first episode of the next season does not follow.
+- An episode named on the command line (`--item`) or sent by another client still plays
+  alone.
 - Whether the change from one episode to the next is without a gap was not measured here (the
   mpv tests of ADR 0011 cover the player's side).
 - A play request from another client still plays one item (ADR 0022).

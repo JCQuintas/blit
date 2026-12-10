@@ -299,6 +299,9 @@ async fn what_opens_and_what_plays_is_told_apart_all_the_way_down() {
     );
     assert_eq!(episode.series_name.as_deref(), Some("Spike Show"));
     assert_eq!(episode.primary_image.as_ref().unwrap().item, episode.id);
+    // It says which season it is in, which is how the rest of it is found from elsewhere.
+    assert_eq!(episode.season.as_ref(), Some(&season.id));
+    assert_eq!(season.season, None);
 }
 
 #[tokio::test]

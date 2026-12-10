@@ -13,8 +13,7 @@ items" from plan §6.2, as far as it goes here.
 - **The page is a level like the others** (`Level::about`): its first card is the item itself,
   the cards under "More like this" are what the server finds to be like it. So everything a
   card can do, it can do there: enter plays or opens, shift-enter starts over, `w` and `f`
-  mark, `i` on a card that is like it goes to that one's page, escape goes back. An item
-  played from its page plays alone.
+  mark, `i` on a card that is like it goes to that one's page, escape goes back.
 - **Next to the item's card, in words**: its name; a line of facts (year, length, the age it
   is for, the rating out of ten, genres); the tagline; the plot; who is in it and who directed
   and wrote it, the first eight of each; and what enter will do, with where the user left off.
@@ -59,8 +58,9 @@ Linux: see `docs/linux-runs.md`.
 - **No backdrop behind the page, no seasons or episodes on a series' page, no list of the
   streams** (which audio and subtitles there are, what the file is). No choice of version or
   quality before playing.
-- **An episode played from its page plays alone**: the rest of its season does not follow, as
-  it does from the season (ADR 0025).
+- (Mended the same day: an episode brings its season from anywhere, ADR 0025.) **An episode
+  played from its page plays alone**: the rest of its season does not follow, as it does from
+  the season.
 - The other mouse button was not pressed by anybody: the scripted check has keys only.
 - A long plot runs as long as it is; nothing folds it.
 - Going from a series' page into the series shows its name twice in the line at the top.
