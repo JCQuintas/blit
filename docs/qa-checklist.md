@@ -8,7 +8,7 @@ brackets has the background.
 
 Start the test server as `CLAUDE.md` says, or use a real one.
 
-## Signing in (0019, 0028, 0038, 0039)
+## Signing in (0019, 0028, 0038, 0039, 0040)
 
 - [ ] Start `blitfin` with nothing known: the form shows. **Type** an address, a name and a
   password on the keyboard. Every character arrives, also ones that need shift or a dead key.
@@ -29,11 +29,20 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   Quick Connect switched off (Dashboard, General): does it say that there are no codes?
 - [ ] On a network with a real Jellyfin server (not one in a container without its
   published address set): start `blitfin` with nothing known. Within two seconds "Found on
-  this network:" shows the server by its name. Click it, or alt-down, or X on a controller:
-  its address is in the field and is one that works. With two servers, both show. (0039)
+  this network:" shows the server by its name, lit. Click it, or press enter, or A on a
+  controller: its address is in the field and is one that works. With two servers, both
+  show, and left and right go between them. (0039)
 - [ ] On macOS, does the system ask whether the terminal may find devices on the local
   network, and are no servers offered when that is refused?
-- [ ] With a controller and nothing else: X, Y, the code typed on a phone, and home shows.
+- [ ] With a controller and nothing else: Y on the server found, the code typed on a
+  phone, and home shows.
+- [ ] Two users: sign in as one, "Switch user" at home (click, ctrl-shift-s, or the list
+  behind the controller's start button), sign in as another. "Switch user" again: the first
+  is offered and lit; enter, A, or a click is home as them, with their own "Continue
+  watching". Quit and start: the one used last. (0040)
+- [ ] Two servers: the same, and each is offered with its own name.
+- [ ] Sign one of two users out: the other is offered on the form, and the next start goes
+  in as them. Is that what is wanted on a machine that is shared?
 - [ ] A server behind `https://`: signing in works, and so does remote control (0022), which
   opens a secure socket of its own.
 

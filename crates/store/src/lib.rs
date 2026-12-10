@@ -101,6 +101,27 @@ impl Store {
         self.save(&servers).await
     }
 
+    /// A kept sign-in was used again: its server and its user go to the front of the list,
+    /// which is where the next start goes. Nothing is written when they are there already,
+    /// or are not in the list.
+    pub async fn used(&self, server_id: &str, user_id: &str) -> Result<()> {
+        let mut servers = self.servers().await?;
+        let server = servers.iter().position(|server| server.id == server_id);
+        let found = server.and_then(|server| {
+            let users = &servers[server].users;
+            let user = users.iter().position(|user| user.id == user_id)?;
+            Some((server, user))
+        });
+        let Some((server, user)) = found.filter(|found| *found != (0, 0)) else {
+            return Ok(());
+        };
+        let mut server = servers.remove(server);
+        let user = server.users.remove(user);
+        server.users.insert(0, user);
+        servers.insert(0, server);
+        self.save(&servers).await
+    }
+
     /// The token kept for a user, if there is one.
     pub async fn token(&self, server_id: &str, user_id: &str) -> Result<Option<String>> {
         self.secrets.get(&token_key(server_id, user_id)).await
@@ -190,6 +211,37 @@ mod tests {
         assert_eq!(token("id-of-attic", "id-of-ana").as_deref(), Some("t4"));
         assert_eq!(token("id-of-attic", "id-of-bo").as_deref(), Some("t3"));
         assert_eq!(token("id-of-cellar", "id-of-ana").as_deref(), Some("t2"));
+    }
+
+    #[test]
+    fn a_sign_in_used_again_goes_to_the_front() {
+        let store = store();
+        block_on(async {
+            store
+                .remember(&sign_in("attic", "ana", "t1"))
+                .await
+                .unwrap();
+            store.remember(&sign_in("attic", "bo", "t2")).await.unwrap();
+            store
+                .remember(&sign_in("cellar", "ana", "t3"))
+                .await
+                .unwrap();
+            // Ana at the attic, who signed in first of all, is back.
+            store.used("id-of-attic", "id-of-ana").await.unwrap();
+            let wanted = [
+                ("attic".to_owned(), vec!["ana".to_owned(), "bo".to_owned()]),
+                ("cellar".to_owned(), vec!["ana".to_owned()]),
+            ];
+            assert_eq!(names(&store.servers().await.unwrap()), wanted);
+            // Again, and somebody nobody knows: nothing changes, and nothing fails.
+            store.used("id-of-attic", "id-of-ana").await.unwrap();
+            store.used("id-of-attic", "id-of-nobody").await.unwrap();
+            store.used("id-of-nowhere", "id-of-ana").await.unwrap();
+            assert_eq!(names(&store.servers().await.unwrap()), wanted);
+            // The tokens are where they were.
+            let token = store.token("id-of-attic", "id-of-bo").await.unwrap();
+            assert_eq!(token.as_deref(), Some("t2"));
+        });
     }
 
     #[test]

@@ -24,7 +24,9 @@ Jellyfin client on GPUI (desktop + web).
 - Two programs (docs/decisions/0016). Blit, the player: `cargo run -p blit -- <file or address>`.
   Blitfin, the Jellyfin client: `cargo run -p blitfin` shows a form to sign in the first
   time, by name and password or by a code that somebody signed in lets in, and goes back
-  to that server afterwards (docs/decisions/0019, 0028, 0038). The form offers the servers
+  to that server afterwards (docs/decisions/0019, 0028, 0038). "Switch user" at home
+  (`ctrl-shift-s`) goes to the form without signing out, and the form offers who signed in
+  before, to go back to without a password (docs/decisions/0040). It also offers the servers
   that answer on the local network (docs/decisions/0039); a `--check` run asks nobody unless
   `BLITFIN_DISCOVER=<address>:<port>` says whom, and `spikes/fixtures/discovery_answer.py`
   answers there as servers do. For scripts,
@@ -69,7 +71,7 @@ Jellyfin client on GPUI (desktop + web).
   included, come from
   `spikes/fixtures/make-media.sh`;
   `spikes/fixtures/jellyfin_setup.py` makes the server pick up what was added, make the
-  small pictures a seek bar shows (docs/decisions/0033), and puts together a playlist
-  ("Spike Mix") and a collection ("Spike Pair").
+  small pictures a seek bar shows (docs/decisions/0033), puts together a playlist
+  ("Spike Mix") and a collection ("Spike Pair"), and makes a second user, `guest`.
 - Logging goes through the `log` crate. Never log an address with its query or a header: both
   can carry an access token.

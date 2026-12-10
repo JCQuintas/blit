@@ -19,6 +19,8 @@ import urllib.request
 BASE = "http://127.0.0.1:8096"
 AUTH = 'MediaBrowser Client="blitfin-spike", Device="spike", DeviceId="blitfin-spike", Version="0.0.0"'
 USER, PW = "spike", "spike"
+# A second user, to try what several users of one installation see.
+GUEST, GUEST_PW = "guest", "guest-69e92ddc"
 
 
 def call(method, path, body=None, token=None, query=None):
@@ -54,6 +56,8 @@ if not info["StartupWizardCompleted"]:
 
 auth = call("POST", "/Users/AuthenticateByName", {"Username": USER, "Pw": PW})
 token, user_id = auth["AccessToken"], auth["User"]["Id"]
+if not any(user["Name"] == GUEST for user in call("GET", "/Users", token=token)):
+    call("POST", "/Users/New", {"Name": GUEST, "Password": GUEST_PW}, token=token)
 # The show of make-media.sh has a library of its own, added to servers set up before it existed.
 if not any(folder["Name"] == "Shows" for folder in call("GET", "/Library/VirtualFolders", token=token)):
     call("POST", "/Library/VirtualFolders",

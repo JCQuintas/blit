@@ -240,6 +240,10 @@ async fn sign_in(
             })
             .await?;
         if let Some(client) = accepted {
+            // Where the next start goes, if it was somebody else of late.
+            if let Err(error) = store.used(&server.id, &user_id).await {
+                log::warn!("the list of sign-ins could not be put in order: {error}");
+            }
             return Ok((client, Entry::Kept, server.id));
         }
         if let Err(error) = store.forget(&server.id, &user_id).await {
@@ -438,6 +442,32 @@ async fn last_time(store: &Store) -> Result<Option<(String, String)>, String> {
         let user = server.users.first().map(|user| user.name.clone());
         (server.address.clone(), user.unwrap_or_default())
     }))
+}
+
+/// Somebody who signed in from here and was not signed out: where, and as whom.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Kept {
+    pub(crate) address: String,
+    /// The server's name, to tell two of them apart.
+    pub(crate) server: String,
+    pub(crate) user: String,
+}
+
+/// Those, the server of last time first, and each server's latest user first. To be awaited
+/// on the UI's executor, like [`Connection::open`].
+pub(crate) async fn kept_sign_ins() -> Result<Vec<Kept>, String> {
+    let config = paths::config_dir()?;
+    let store = Store::new(Box::new(FileValues::new(&config)), secrets(&config)?);
+    let servers = store.servers().await.map_err(|error| error.to_string())?;
+    let kept = servers.into_iter().flat_map(|server| {
+        let (address, name) = (server.address, server.name);
+        server.users.into_iter().map(move |user| Kept {
+            address: address.clone(),
+            server: name.clone(),
+            user: user.name,
+        })
+    });
+    Ok(kept.collect())
 }
 
 /// Why there is no connection: who it was tried as, as far as that got, and what went wrong.
@@ -713,8 +743,14 @@ impl Connection {
         if let Err(problem) = forgotten.await {
             log::warn!("the kept sign-in could not be removed: {problem}");
         }
-        let user = session.map(|session| session.user_name);
-        (self.client.base_url().to_owned(), user.unwrap_or_default())
+        self.who()
+    }
+
+    /// The server's address and the name of who is signed in.
+    pub(crate) fn who(&self) -> (String, String) {
+        let user = self.client.session().map(|session| &session.user_name);
+        let user = user.cloned().unwrap_or_default();
+        (self.client.base_url().to_owned(), user)
     }
 
     /// Starts listening for what other clients ask of this one, and tells the server that it

@@ -5,7 +5,7 @@ use crate::{
     args::ServerArgs,
     browse::{self, Browse, Leave, Play},
     nearby,
-    server::{ByCode, Connection, Playing, Refused},
+    server::{self, ByCode, Connection, Playing, Refused},
     sign_in::{self, Filled, SignInForm},
 };
 use app::{Back, Check, Finished, PlayerOptions, PlayerView, Request};
@@ -191,6 +191,15 @@ impl Root {
             }
             form
         });
+        // Who signed in from here before is offered too, to go back to.
+        let offering = form.downgrade();
+        cx.spawn(async move |_, cx| match server::kept_sign_ins().await {
+            Ok(kept) => {
+                offering.update(cx, |form, cx| form.offer(kept, cx)).ok();
+            }
+            Err(problem) => log::warn!("who signed in before could not be read: {problem}"),
+        })
+        .detach();
         let filled = cx.subscribe_in(&form, window, |this, _, filled: &Filled, window, cx| {
             let args = ServerArgs {
                 who: Some((filled.address.clone(), filled.user.clone())),
@@ -257,14 +266,37 @@ impl Root {
             let picked = cx.subscribe_in(&browse, window, |this, _, picked: &Play, window, cx| {
                 this.play(picked.items.clone(), picked.start, window, cx);
             });
-            let leaving = cx.subscribe_in(&browse, window, |this, _, _: &Leave, window, cx| {
-                this.sign_out(window, cx);
-            });
+            let leaving =
+                cx.subscribe_in(
+                    &browse,
+                    window,
+                    |this, _, how: &Leave, window, cx| match how {
+                        Leave::SignOut => this.sign_out(window, cx),
+                        Leave::Switch => this.switch(window, cx),
+                    },
+                );
             (browse, [picked, leaving])
         });
         let keyboard = browse.read(cx).focus_handle();
         window.focus(&keyboard, cx);
         self.screen = Screen::Browsing;
+        cx.notify();
+    }
+
+    /// Leaves the grid for the form with the sign-in still kept: somebody else signs in, or
+    /// is gone back to, and this one can be gone back to as well.
+    fn switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(connection) = self.connection.take() else {
+            return;
+        };
+        (self.browse, self._remote, self._on_quit) = (None, None, None);
+        let nobody = Refused {
+            who: Some(connection.who()),
+            problem: None,
+        };
+        // Not the grid any more, so that the form is made anew.
+        self.screen = Screen::SigningOut;
+        self.ask(nobody, window, cx);
         cx.notify();
     }
 

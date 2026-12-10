@@ -12,8 +12,10 @@ Until now the address had to be typed, which is the longest thing a controller t
   answer was read off the test server (12.4.0), asked from inside its own container.
 - **Those that answer within two seconds are offered above the address**, by name, in the
   order they answered: "Found on this network:" and a small box each. A click puts that
-  server's address into the field. `alt-down` and `west` on a controller put the next one
-  there, and round; the one that is there is lit. Typing then goes on with the user's name.
+  server's address into the field, and typing then goes on with the user's name. For the
+  keys and a controller it was at first one key (`alt-down`, `west`) that put the next one
+  there; ADR 0040, the same day, made the boxes a row to move along and take from, together
+  with who signed in before.
 - **Nothing is filled in for having been found.** A name and a password go to the address in
   the field, and anybody on the network can answer the question, so which server it is stays
   for the user to say, and the address is in the field in full before anything is sent.
@@ -39,7 +41,7 @@ Until now the address had to be typed, which is the longest thing a controller t
 - Asking again every few seconds while the form shows: a server that starts later is found
   by showing the form again. Nobody asked for more.
 - The rows as part of the form's up and down: the form's fields would need a second kind of
-  place to be on. One key and one button do it.
+  place to be on. One key and one button do it. (Not so for long: see ADR 0040.)
 
 ## Verification
 
@@ -58,6 +60,8 @@ Until now the address had to be typed, which is the longest thing a controller t
 | the real question to everybody on this network, once | sent without an error; nobody answered |
 
 The settings made for these runs were removed, and the sign-in made in them was signed out.
+The rows about `west` and `alt-down` are of the keys as they were then; the runs with the
+keys of ADR 0040 are in its own table.
 
 Gate: format, lint for both targets and the tests pass.
 
@@ -75,5 +79,5 @@ Gate: format, lint for both targets and the tests pass.
 - A server that says an address nobody can reach, as one in a container does without its
   published address set, is offered all the same, and signing in then fails with what the
   form says about any address that does not answer.
-- Several servers and users to pick from once signed in: still not there.
+- Several servers and users to pick from once signed in: came with ADR 0040.
 - Not run on Linux.

@@ -43,6 +43,7 @@ actions!(
         ToggleWatched,
         ToggleFavourite,
         SignOut,
+        SwitchUser,
         Search,
         OpenFromStart,
         ChangeOrder,
@@ -91,6 +92,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("w", ToggleWatched, context),
         KeyBinding::new("f", ToggleFavourite, context),
         KeyBinding::new("ctrl-shift-o", SignOut, context),
+        KeyBinding::new("ctrl-shift-s", SwitchUser, context),
         KeyBinding::new("/", Search, context),
         KeyBinding::new("o", ChangeOrder, context),
         KeyBinding::new("u", ChangeShown, context),
@@ -569,11 +571,12 @@ enum Opt {
     Shown,
     Order,
     FromStart,
+    Switch,
     SignOut,
 }
 
 impl Opt {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Search,
         Self::Letter,
         Self::Genre,
@@ -581,6 +584,7 @@ impl Opt {
         Self::Shown,
         Self::Order,
         Self::FromStart,
+        Self::Switch,
         Self::SignOut,
     ];
 
@@ -594,6 +598,7 @@ impl Opt {
             Self::Shown => "Unwatched, favourites, all",
             Self::Order => "Order",
             Self::FromStart => "Play from the start",
+            Self::Switch => "Switch user",
             Self::SignOut => "Sign out",
         }
     }
@@ -764,8 +769,13 @@ pub(crate) struct Play {
 
 impl EventEmitter<Play> for Browse {}
 
-/// The user wants out: to sign in as someone else, or to leave nothing signed in.
-pub(crate) struct Leave;
+/// The user wants out: to leave nothing signed in, or to let somebody else in while this
+/// sign-in stays kept, to come back to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Leave {
+    SignOut,
+    Switch,
+}
 
 impl EventEmitter<Leave> for Browse {}
 
@@ -988,7 +998,7 @@ impl Browse {
         Opt::ALL
             .into_iter()
             .filter(|option| match option {
-                Opt::Search | Opt::SignOut => true,
+                Opt::Search | Opt::Switch | Opt::SignOut => true,
                 Opt::Letter => level.sortable && self.order == Order::Name,
                 Opt::Genre | Opt::Year | Opt::Shown | Opt::Order => level.sortable,
                 Opt::FromStart => self.card_item(level.selected).is_some_and(playable),
@@ -1026,7 +1036,8 @@ impl Browse {
             Opt::Shown => self.change_shown(cx),
             Opt::Order => self.change_order(cx),
             Opt::FromStart => self.open(self.level().selected, true, cx),
-            Opt::SignOut => cx.emit(Leave),
+            Opt::Switch => cx.emit(Leave::Switch),
+            Opt::SignOut => cx.emit(Leave::SignOut),
         }
     }
 
@@ -1582,9 +1593,10 @@ impl Browse {
             )
         });
         println!(
-            "check: screen=browse at={:?}{search}{order}{page} items={} sections={sections:?} pictures={pictures} selected={selected:?} problem={problem:?}",
+            "check: screen=browse at={:?}{search}{order}{page} items={} sections={sections:?} pictures={pictures} selected={selected:?} problem={problem:?} user={:?}",
             self.path(),
-            level.items.len()
+            level.items.len(),
+            self.connection.who().1
         );
         self.card_count() > 0 && problem.is_none()
     }
@@ -2284,11 +2296,11 @@ impl Browse {
                 .child(Icon::Back.element().size_5().text_color(rgb(0xf9fafb)))
                 .on_click(cx.listener(|this, _, _, cx| this.back(cx)))
         });
-        // At home, at the far end of the line: the way out.
-        let leave = self.at_home().then(|| {
+        // At home, at the far end of the line: who is signed in, and the ways out.
+        let way_out = |id: &'static str, label: &'static str, how: Leave| {
             div()
-                .id("sign-out")
-                .debug_selector(|| "sign-out".to_owned())
+                .id(id)
+                .debug_selector(move || id.to_owned())
                 .px_2()
                 .py_1()
                 .rounded_md()
@@ -2296,8 +2308,22 @@ impl Browse {
                 .text_color(rgb(0x9ca3af))
                 .cursor_pointer()
                 .hover(|style| style.bg(rgb(0x1f2937)))
-                .child("Sign out")
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(Leave)))
+                .child(label)
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(how)))
+        };
+        let leave = self.at_home().then(|| {
+            div()
+                .flex()
+                .items_center()
+                .child(
+                    div()
+                        .px_2()
+                        .text_sm()
+                        .debug_selector(|| "signed-in".to_owned())
+                        .child(self.connection.who().1),
+                )
+                .child(way_out("switch-user", "Switch user", Leave::Switch))
+                .child(way_out("sign-out", "Sign out", Leave::SignOut))
         });
         // In a library, at the far end of the line: which items and in what order. A click
         // on either changes it.
@@ -2470,7 +2496,8 @@ impl Render for Browse {
                 this.open(this.level().selected, true, cx);
             }))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
-            .on_action(cx.listener(|_, _: &SignOut, _, cx| cx.emit(Leave)))
+            .on_action(cx.listener(|_, _: &SignOut, _, cx| cx.emit(Leave::SignOut)))
+            .on_action(cx.listener(|_, _: &SwitchUser, _, cx| cx.emit(Leave::Switch)))
             .on_action(cx.listener(|this, _: &ToggleWatched, _, cx| {
                 this.toggle(Mark::Watched, cx);
             }))

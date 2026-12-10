@@ -61,10 +61,10 @@ the keyboard and the pointer, for every screen of both programs.
 
 | Button | Sign-in form | Search | The board of keys |
 |---|---|---|---|
-| D-pad, sticks | up and down the fields | move in what was found | move over the keys |
-| accept | the board of keys | open, play | type the key |
+| D-pad, sticks | up and down the fields, and along what is offered above them (ADR 0040) | move in what was found | move over the keys |
+| accept | the board of keys; on what is offered, take it | open, play | type the key |
 | back | give a code up, while one waits (ADR 0038) | back | put the board away |
-| west | the next server found on the network (ADR 0039) | the board of keys | erase |
+| west | | the board of keys | erase |
 | north | sign in with a code (ADR 0038) | the page about it | space |
 | left, right bumper | | a page up, down | shift, the signs |
 | left, right trigger | | the first, the last card | the field before, after |

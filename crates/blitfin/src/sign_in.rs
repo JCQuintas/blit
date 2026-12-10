@@ -1,4 +1,6 @@
-//! The form for signing in to a server: its address, a name, a password.
+//! The form for signing in to a server: its address, a name, a password. Above the fields it
+//! offers who signed in from here before, to go back to, and the servers that answer on the
+//! network.
 //!
 //! GPUI has no text field to take, so there is a small one here: it takes what is typed and
 //! pasted at its end and gives up its last character to backspace. No cursor to move, no
@@ -7,6 +9,7 @@
 use crate::{
     keyboard::{Keyboard, Typed},
     nearby,
+    server::Kept,
 };
 use app::pad;
 use futures::StreamExt as _;
@@ -22,17 +25,20 @@ actions!(
     [
         NextField,
         PreviousField,
+        Left,
+        Right,
         Submit,
         Paste,
         Keys,
         Code,
-        Cancel,
-        Nearby
+        Cancel
     ]
 );
 
 /// How long servers on the network have to answer.
 const PATIENCE: Duration = Duration::from_secs(2);
+/// How many of those who signed in before are offered: what fits above the fields.
+const MOST_KEPT: usize = 4;
 
 /// The platform's key for pasting.
 const PASTE_KEY: &str = if cfg!(target_os = "macos") {
@@ -57,19 +63,19 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-tab", PreviousField, context),
         KeyBinding::new("enter", Submit, context),
         KeyBinding::new(PASTE_KEY, Paste, context),
-        // No field has anything to move through, so the arrows go from field to field; they
-        // are a controller's ways to move. Its buttons (`app::pad`): one brings the board of
-        // keys to type with, one sends the form off.
+        // No field has anything to move through, so the arrows go from field to field, and
+        // along the row of what is offered above them; they are a controller's ways to
+        // move. Its buttons (`app::pad`): one brings the board of keys to type with, or
+        // takes what is offered; one sends the form off.
         KeyBinding::new("up", PreviousField, context),
         KeyBinding::new("down", NextField, context),
+        KeyBinding::new("left", Left, context),
+        KeyBinding::new("right", Right, context),
         KeyBinding::new("padaccept", Keys, context),
         KeyBinding::new("padstart", Submit, context),
         // Without a name and a password: with a code that somebody signed in lets in.
         KeyBinding::new("shift-enter", Code, context),
         KeyBinding::new("padnorth", Code, context),
-        // The next of the servers found on the network, into the address.
-        KeyBinding::new("alt-down", Nearby, context),
-        KeyBinding::new("padwest", Nearby, context),
     ]);
     let waiting = Some(WAITING);
     cx.bind_keys([
@@ -86,10 +92,14 @@ const PAD_LEGEND: [(pad::Button, &str); 4] = [
     (pad::Button::Start, "sign in"),
     (pad::Button::North, "with a code"),
 ];
+/// And while they are on what is offered above the fields.
+const PAD_OFFERED: [(pad::Button, &str); 3] = [
+    (pad::Button::Up, "↓ field"),
+    (pad::Button::Accept, "pick"),
+    (pad::Button::North, "with a code"),
+];
 /// And while a code is on screen.
 const PAD_WAITING: [(pad::Button, &str); 1] = [(pad::Button::Back, "give up")];
-/// And once a server was found on the network.
-const PAD_NEARBY: (pad::Button, &str) = (pad::Button::West, "server found");
 
 /// The fields, in the order they are shown and gone through.
 const ADDRESS: usize = 0;
@@ -132,9 +142,14 @@ pub(crate) struct SignInForm {
     code: Option<String>,
     /// The board of keys, while somebody types with a controller.
     keyboard: Option<Keyboard>,
-    /// The servers that answered on the network, in the order they did.
+    /// Who signed in from here before and was not signed out: offered, to go back to.
+    kept: Vec<Kept>,
+    /// The servers that answered on the network, in the order they did: offered after those.
     nearby: Vec<NearbyServer>,
-    /// Listens for them while they have time to answer.
+    /// Which of what is offered the keys are on, counted through both; `None` while they
+    /// are on a field.
+    picking: Option<usize>,
+    /// Listens for servers while they have time to answer.
     _looking: Option<Task<()>>,
     focus: FocusHandle,
 }
@@ -152,7 +167,9 @@ impl SignInForm {
             busy: false,
             code: None,
             keyboard: None,
+            kept: Vec::new(),
             nearby: Vec::new(),
+            picking: None,
             _looking: None,
             focus: cx.focus_handle(),
         }
@@ -190,34 +207,80 @@ impl SignInForm {
             .any(|known| known.address == server.address);
         if !known && self.nearby.len() < nearby::MOST {
             self.nearby.push(server);
-            cx.notify();
+            self.offered(cx);
         }
     }
 
-    /// Puts a server that was found into the address: the one asked for, or the one after
-    /// the one that is there, and round.
-    fn use_nearby(&mut self, which: Option<usize>, cx: &mut Context<Self>) {
-        if self.busy || self.nearby.is_empty() {
+    /// Offers who signed in from here before. Whoever is in the fields already comes last:
+    /// it is the others that are asked for.
+    pub(crate) fn offer(&mut self, mut kept: Vec<Kept>, cx: &mut Context<Self>) {
+        let (address, user) = (&self.fields[ADDRESS], &self.fields[USER]);
+        kept.sort_by_key(|kept| kept.address == *address && kept.user == *user);
+        kept.truncate(MOST_KEPT);
+        (self.kept, self.picking) = (kept, None);
+        self.offered(cx);
+    }
+
+    /// How many are offered.
+    fn offers(&self) -> usize {
+        self.kept.len() + self.nearby.len()
+    }
+
+    /// Something is offered that was not. The keys go there if nothing was typed where they
+    /// are and nothing is said to be wrong: who is back, or is at a server that was found,
+    /// has one press to make. What is typed goes to the field all the same.
+    fn offered(&mut self, cx: &mut Context<Self>) {
+        let untouched = self.fields[self.current].is_empty()
+            && self.fields[PASSWORD].is_empty()
+            && self.problem.is_none()
+            && self.keyboard.is_none()
+            && !self.busy;
+        if self.picking.is_none() && self.offers() > 0 && untouched {
+            self.picking = Some(0);
+        }
+        cx.notify();
+    }
+
+    /// The address of what is offered at `index`.
+    fn offer_address(&self, index: usize) -> Option<&str> {
+        match self.kept.get(index) {
+            Some(kept) => Some(&kept.address),
+            // Past those who were here: the servers found.
+            None => {
+                let server = self.nearby.get(index - self.kept.len());
+                server.map(|server| server.address.as_str())
+            }
+        }
+    }
+
+    /// Takes what is offered at `index`: somebody who was here is signed in as at once, a
+    /// server that was found goes into the address.
+    fn pick(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.busy {
             return;
         }
-        let which = which.unwrap_or_else(|| {
-            let address = self.fields[ADDRESS].trim();
-            let there = self
-                .nearby
-                .iter()
-                .position(|server| server.address == address);
-            there.map_or(0, |there| (there + 1) % self.nearby.len())
-        });
-        let Some(server) = self.nearby.get(which) else {
-            return;
-        };
-        self.fields[ADDRESS] = server.address.clone();
-        self.problem = None;
-        // What is missing next is who signs in.
-        if self.current == ADDRESS {
+        self.picking = None;
+        if let Some(kept) = self.kept.get(index) {
+            // No password: the sign-in that was kept is tried before one is needed.
+            self.fields = [kept.address.clone(), kept.user.clone(), String::new()];
+            return self.submit(cx);
+        }
+        if let Some(address) = self.offer_address(index).map(str::to_owned) {
+            self.fields[ADDRESS] = address;
+            self.problem = None;
+            // What is missing next is who signs in.
             self.current = USER;
         }
         cx.notify();
+    }
+
+    /// Along the row of what is offered, and round.
+    fn along(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let count = self.offers().max(1);
+        if let Some(index) = self.picking {
+            self.picking = Some((index + if forward { 1 } else { count - 1 }) % count);
+            cx.notify();
+        }
     }
 
     /// What to give the keyboard to for the form to have it.
@@ -229,14 +292,25 @@ impl SignInForm {
     pub(crate) fn refused(&mut self, problem: String, cx: &mut Context<Self>) {
         (self.busy, self.problem, self.code) = (false, Some(problem), None);
         // The password went with the attempt; it is what has to be typed again.
-        self.current = PASSWORD;
+        (self.current, self.picking) = (PASSWORD, None);
         cx.notify();
     }
 
     /// For a scripted run: what the form shows, without the password.
     pub(crate) fn summary(&self) -> String {
+        let offered = if self.offers() == 0 {
+            String::new()
+        } else {
+            let on = self.picking.map(|index| format!(" on={index}"));
+            format!(
+                " kept={} nearby={}{}",
+                self.kept.len(),
+                self.nearby.len(),
+                on.unwrap_or_default()
+            )
+        };
         format!(
-            "address={:?} user={:?} password={} busy={} problem={:?}{}{}",
+            "address={:?} user={:?} password={} busy={} problem={:?}{}{offered}",
             self.fields[ADDRESS],
             self.fields[USER],
             if self.fields[PASSWORD].is_empty() {
@@ -252,19 +326,19 @@ impl SignInForm {
                 " code=shown".to_owned()
             } else {
                 String::new()
-            },
-            if self.nearby.is_empty() {
-                String::new()
-            } else {
-                format!(" nearby={}", self.nearby.len())
             }
         )
     }
 
-    /// Asks to be let in with a code. The address is all that takes.
+    /// Asks to be let in with a code. The address is all that takes; on something that is
+    /// offered, it is that one's.
     fn by_code(&mut self, cx: &mut Context<Self>) {
         if self.busy {
             return;
+        }
+        let on = self.picking.take();
+        if let Some(address) = on.and_then(|index| self.offer_address(index)) {
+            self.fields[ADDRESS] = address.to_owned();
         }
         if self.fields[ADDRESS].trim().is_empty() {
             self.current = ADDRESS;
@@ -293,9 +367,17 @@ impl SignInForm {
         }
     }
 
+    /// From field to field and round, by way of the row of what is offered if there is one:
+    /// it is above the first field.
     fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
         let count = self.fields.len();
-        self.current = (self.current + if forward { 1 } else { count - 1 }) % count;
+        let row = self.offers() > 0 && self.keyboard.is_none();
+        let edge = if forward { count - 1 } else { ADDRESS };
+        match self.picking.take() {
+            Some(_) => self.current = if forward { ADDRESS } else { count - 1 },
+            None if row && self.current == edge => self.picking = Some(0),
+            None => self.current = (self.current + if forward { 1 } else { count - 1 }) % count,
+        }
         cx.notify();
     }
 
@@ -305,6 +387,8 @@ impl SignInForm {
         if self.busy {
             return;
         }
+        // What is typed is for a field, wherever the keys were.
+        self.picking = None;
         let field = &mut self.fields[self.current];
         field.extend(text.chars().filter(|character| !character.is_control()));
         self.problem = None;
@@ -336,9 +420,32 @@ impl SignInForm {
         cx.notify();
     }
 
+    /// Takes the last character of the current field. From the row of what is offered it
+    /// only goes back to the field: nothing there was looked at.
     fn erase(&mut self) {
-        if !self.busy {
+        if !self.busy && self.picking.take().is_none() {
             self.fields[self.current].pop();
+        }
+    }
+
+    /// Enter, and a controller's button for sending off: on something that is offered they
+    /// take it.
+    fn accept(&mut self, cx: &mut Context<Self>) {
+        match self.picking {
+            Some(index) => self.pick(index, cx),
+            None => self.submit(cx),
+        }
+    }
+
+    /// A controller's button for typing: the board of keys, or what is offered there.
+    fn keys(&mut self, cx: &mut Context<Self>) {
+        match self.picking {
+            Some(index) => self.pick(index, cx),
+            None if !self.busy => {
+                self.keyboard = Some(Keyboard::default());
+                cx.notify();
+            }
+            None => {}
         }
     }
 
@@ -346,6 +453,7 @@ impl SignInForm {
         if self.busy {
             return;
         }
+        self.picking = None;
         // The password may be empty: some users have none.
         let missing = [ADDRESS, USER]
             .into_iter()
@@ -367,7 +475,7 @@ impl SignInForm {
     }
 
     fn field(&self, index: usize, cx: &mut Context<Self>) -> Stateful<Div> {
-        let current = index == self.current && !self.busy;
+        let current = index == self.current && !self.busy && self.picking.is_none();
         let text = &self.fields[index];
         let shown = if index == PASSWORD {
             "•".repeat(text.chars().count())
@@ -381,7 +489,7 @@ impl SignInForm {
             .flex_col()
             .gap_1()
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.current = index;
+                (this.current, this.picking) = (index, None);
                 cx.notify();
             }))
             .child(
@@ -410,6 +518,26 @@ impl SignInForm {
                         field.child(div().w(px(1.)).h(px(18.)).bg(rgb(0xf9fafb)))
                     }),
             )
+    }
+
+    /// One of what is offered, to click, or to be on with the keys and lit.
+    fn offer_box(&self, index: usize, label: String, cx: &mut Context<Self>) -> Stateful<Div> {
+        div()
+            .id(("offer", index))
+            .debug_selector(move || format!("offer-{index}"))
+            .px_2()
+            .max_w(px(340.))
+            .truncate()
+            .rounded_md()
+            .border_1()
+            .border_color(if self.picking == Some(index) {
+                rgb(0x60a5fa)
+            } else {
+                rgb(0x374151)
+            })
+            .cursor_pointer()
+            .child(label)
+            .on_click(cx.listener(move |this, _, _, cx| this.pick(index, cx)))
     }
 }
 
@@ -451,7 +579,7 @@ impl Render for SignInForm {
             .text_sm()
             .text_color(rgb(0x60a5fa))
             .cursor_pointer()
-            .child("Or with a code from a device that is signed in (Quick Connect)")
+            .child("Or with a code (Quick Connect)")
             .on_click(cx.listener(|this, _, _, cx| this.by_code(cx)));
         // A code on screen takes the place of the fields: there is nothing to fill in.
         let waiting = self.code.clone().map(|code| {
@@ -471,45 +599,36 @@ impl Render for SignInForm {
             ]
         });
         let coded = waiting.is_some();
-        let mut says = if coded {
-            PAD_WAITING.to_vec()
+        let says: &[(pad::Button, &str)] = if coded {
+            &PAD_WAITING
+        } else if self.picking.is_some() {
+            &PAD_OFFERED
         } else {
-            PAD_LEGEND.to_vec()
+            &PAD_LEGEND
         };
-        if !coded && !self.nearby.is_empty() {
-            says.push(PAD_NEARBY);
-        }
-        // The servers that answered, each to be clicked into the address. The one that is
-        // there is lit.
-        let found = (!self.nearby.is_empty() && !typing && !coded).then(|| {
-            let address = self.fields[ADDRESS].trim().to_owned();
-            let servers = self.nearby.iter().enumerate().map(|(index, server)| {
+        // What is offered, each to be clicked: who was here before, then the servers that
+        // answered. One row to the keys, two lines to the eye.
+        let was_here: Vec<_> = (self.kept.iter().enumerate())
+            .map(|(index, kept)| {
+                let label = format!("{} · {}", kept.user, kept.server);
+                self.offer_box(index, label, cx)
+            })
+            .collect();
+        let found: Vec<_> = (self.nearby.iter().enumerate())
+            .map(|(index, server)| self.offer_box(self.kept.len() + index, server.name.clone(), cx))
+            .collect();
+        let offered = |title: &'static str, boxes: Vec<Stateful<Div>>| {
+            (!boxes.is_empty() && !typing && !coded).then(|| {
                 div()
-                    .id(("nearby", index))
-                    .debug_selector(move || format!("nearby-{index}"))
-                    .px_2()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(if server.address == address {
-                        rgb(0x60a5fa)
-                    } else {
-                        rgb(0x374151)
-                    })
-                    .cursor_pointer()
-                    .child(server.name.clone())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.use_nearby(Some(index), cx);
-                    }))
-            });
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .text_sm()
-                .child(div().text_color(quiet).child("Found on this network:"))
-                .children(servers)
-        });
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .text_sm()
+                    .child(div().text_color(quiet).child(title))
+                    .children(boxes)
+            })
+        };
         let form = div()
             .w(px(360.))
             .flex()
@@ -519,14 +638,15 @@ impl Render for SignInForm {
             .when(!typing && !coded, |form| {
                 form.child(div().text_xl().child("Sign in to a Jellyfin server"))
             })
-            .children(found)
+            .children(offered("Signed in before:", was_here))
+            .children(offered("Found on this network:", found))
             .when(!coded, |form| form.children(fields))
             .when(!typing && !coded, |form| {
                 form.child(submit).child(with_code)
             })
             .children(waiting.into_iter().flatten())
             // What a controller's buttons do here, once one has been used.
-            .children(pad::legend(&says, cx).filter(|_| !typing).map(|legend| {
+            .children(pad::legend(says, cx).filter(|_| !typing).map(|legend| {
                 div()
                     .text_xs()
                     .text_color(rgb(0x9ca3af))
@@ -555,17 +675,13 @@ impl Render for SignInForm {
                 CONTEXT
             })
             .on_action(cx.listener(|this, _: &Code, _, cx| this.by_code(cx)))
-            .on_action(cx.listener(|this, _: &Nearby, _, cx| this.use_nearby(None, cx)))
             .on_action(cx.listener(|this, _: &Cancel, _, cx| this.cancel(cx)))
             .on_action(cx.listener(|this, _: &NextField, _, cx| this.step(true, cx)))
             .on_action(cx.listener(|this, _: &PreviousField, _, cx| this.step(false, cx)))
-            .on_action(cx.listener(|this, _: &Submit, _, cx| this.submit(cx)))
-            .on_action(cx.listener(|this, _: &Keys, _, cx| {
-                if !this.busy {
-                    this.keyboard = Some(Keyboard::default());
-                    cx.notify();
-                }
-            }))
+            .on_action(cx.listener(|this, _: &Left, _, cx| this.along(false, cx)))
+            .on_action(cx.listener(|this, _: &Right, _, cx| this.along(true, cx)))
+            .on_action(cx.listener(|this, _: &Submit, _, cx| this.accept(cx)))
+            .on_action(cx.listener(|this, _: &Keys, _, cx| this.keys(cx)))
             .on_action(cx.listener(|this, _: &Paste, _, cx| {
                 if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
                     this.insert(&text, cx);
@@ -760,50 +876,102 @@ mod tests {
         assert_eq!(given_up.get(), 1);
     }
 
-    #[gpui::test]
-    fn servers_found_on_the_network_are_offered_and_picked(cx: &mut TestAppContext) {
-        let (view, _, cx) = form("", "", cx);
-        let server = |name: &str, address: &str| NearbyServer {
+    fn server(name: &str, address: &str) -> NearbyServer {
+        NearbyServer {
             id: name.to_owned(),
             address: address.to_owned(),
             name: name.to_owned(),
-        };
-        // Nothing found: nothing offered, and nothing to take.
-        cx.simulate_keystrokes("padwest alt-down");
-        assert!(cx.debug_bounds("nearby-0").is_none());
-        assert_eq!(fields(&view, cx)[0], "");
+        }
+    }
 
+    fn on(view: &Entity<SignInForm>, cx: &mut VisualTestContext) -> Option<usize> {
+        view.read_with(cx, |form, _| form.picking)
+    }
+
+    #[gpui::test]
+    fn who_was_here_and_servers_found_are_offered_above_the_fields(cx: &mut TestAppContext) {
+        let (view, sent, cx) = form("", "", cx);
+        // Nothing offered: nothing to be on, and nothing to take.
+        cx.simulate_keystrokes("left right up down");
+        assert!(cx.debug_bounds("offer-0").is_none());
+        assert_eq!(on(&view, cx), None);
+
+        // Servers answer: the keys go there, since nothing was typed. Heard again, a server
+        // is offered once, and nothing is filled in for having been found.
         view.update(cx, |form, cx| {
             form.found(server("Living room", "http://10.0.0.2:8096"), cx);
             form.found(server("Attic", "http://10.0.0.3:8096"), cx);
-            // Heard again: offered once.
             form.found(server("Living room", "http://10.0.0.2:8096"), cx);
         });
-        assert!(cx.debug_bounds("nearby-1").is_some() && cx.debug_bounds("nearby-2").is_none());
-        // Nothing is filled in for having been found.
+        assert!(cx.debug_bounds("offer-1").is_some() && cx.debug_bounds("offer-2").is_none());
+        assert_eq!(on(&view, cx), Some(0));
         assert_eq!(fields(&view, cx)[0], "");
 
-        // West on a controller takes the first, and what is typed next is the name.
-        cx.simulate_keystrokes("padwest a");
-        assert_eq!(fields(&view, cx), ["http://10.0.0.2:8096", "a", ""]);
-        // Again, by either: the next, and round.
-        cx.simulate_keystrokes("alt-down");
-        assert_eq!(fields(&view, cx)[0], "http://10.0.0.3:8096");
-        cx.simulate_keystrokes("padwest");
-        assert_eq!(fields(&view, cx)[0], "http://10.0.0.2:8096");
-        // A click takes the one clicked.
-        let at = cx.debug_bounds("nearby-1").unwrap().center();
-        cx.simulate_click(at, Modifiers::none());
+        // Right, and round; accept on a controller takes the server, and what is typed next
+        // is the name.
+        cx.simulate_keystrokes("right right right padaccept a");
         assert_eq!(fields(&view, cx), ["http://10.0.0.3:8096", "a", ""]);
-        assert!(view.read_with(cx, |form, _| form.summary().contains("nearby=2")));
+        assert_eq!(on(&view, cx), None);
+        // Up from the first field is the row, down from it the first field again.
+        cx.simulate_keystrokes("up up");
+        assert_eq!(on(&view, cx), Some(0));
+        cx.simulate_keystrokes("down");
+        assert_eq!(on(&view, cx), None);
+        // A click takes the one clicked.
+        let at = cx.debug_bounds("offer-0").unwrap().center();
+        cx.simulate_click(at, Modifiers::none());
+        assert_eq!(fields(&view, cx), ["http://10.0.0.2:8096", "a", ""]);
+        // What is typed on the row goes to the field the keys came from, and backspace only
+        // goes back there.
+        cx.simulate_keystrokes("up up b up backspace");
+        assert_eq!(fields(&view, cx)[0], "http://10.0.0.2:8096b");
+        assert_eq!(on(&view, cx), None);
 
-        // No more are offered than there is room for.
+        // Who signed in before comes first, whoever is in the fields last. Enter on the
+        // first signs in as that one at once, with no password.
+        let kept = |user: &str| Kept {
+            address: "http://h:1".to_owned(),
+            server: "Home".to_owned(),
+            user: user.to_owned(),
+        };
         view.update(cx, |form, cx| {
-            for more in 0..9 {
-                form.found(server(&format!("s{more}"), &format!("http://s{more}")), cx);
-            }
+            form.fields = ["http://h:1".to_owned(), "ana".to_owned(), String::new()];
+            form.offer(vec![kept("ana"), kept("bo")], cx);
         });
-        assert!(cx.debug_bounds("nearby-3").is_some() && cx.debug_bounds("nearby-4").is_none());
+        assert!(cx.debug_bounds("offer-3").is_some() && cx.debug_bounds("offer-4").is_none());
+        assert!(view.read_with(cx, |form, _| form.summary().contains("kept=2 nearby=2")));
+        cx.simulate_keystrokes("up enter");
+        let wanted = ("http://h:1".to_owned(), "bo".to_owned(), String::new());
+        assert_eq!(*sent.borrow(), [wanted]);
+    }
+
+    #[gpui::test]
+    fn the_keys_go_to_what_is_offered_only_while_nothing_was_typed(cx: &mut TestAppContext) {
+        let (view, _, cx) = form("", "", cx);
+        let asked: Rc<RefCell<Vec<String>>> = Rc::default();
+        let heard = asked.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&view, move |_, asked: &ByCode, _| {
+                heard.borrow_mut().push(asked.address.clone());
+            })
+            .detach();
+        });
+
+        cx.simulate_keystrokes("h");
+        view.update(cx, |form, cx| {
+            form.found(server("Living room", "http://10.0.0.2:8096"), cx);
+        });
+        assert_eq!(on(&view, cx), None);
+        cx.simulate_keystrokes("backspace");
+        view.update(cx, |form, cx| {
+            form.found(server("Attic", "http://10.0.0.3:8096"), cx);
+        });
+        assert_eq!(on(&view, cx), Some(0));
+
+        // North on a server asks that one for a code: nothing was typed at all.
+        cx.simulate_keystrokes("right padnorth");
+        assert_eq!(*asked.borrow(), ["http://10.0.0.3:8096"]);
+        assert_eq!(fields(&view, cx)[0], "http://10.0.0.3:8096");
     }
 
     #[gpui::test]
