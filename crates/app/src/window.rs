@@ -16,8 +16,8 @@ use gpui::{
 };
 use platform::wake::KeepAwake;
 use player::{
-    CommandSource, Instant, LocalAuthority, PlaybackCommand, PlaybackSession, PlaybackState,
-    Player as _, PlayerEvent, SessionEvent, Status, TrackId, TrackKind,
+    Advance, CommandSource, Instant, LocalAuthority, PlaybackCommand, PlaybackSession,
+    PlaybackState, Player as _, PlayerEvent, SessionEvent, Status, TrackId, TrackKind,
     reporting::{Report, ReportSchedule},
 };
 use player_mpv::MpvPlayer;
@@ -30,6 +30,8 @@ const VOLUME_STEPS: f32 = 20.;
 /// How much of the window's bottom the control bar takes with the space under it and a little
 /// above, in pixels before the display's scale.
 const CONTROLS_HEIGHT: f32 = 76.;
+/// What follows is offered this long before the end of what plays.
+const NEXT_UP: Duration = Duration::from_secs(10);
 /// How long the controls stay after the last sign of life from the user.
 const HIDE_AFTER: Duration = Duration::from_secs(3);
 
@@ -526,6 +528,96 @@ impl PlayerView {
         }
     }
 
+    /// What follows what is playing and in how many seconds, once the end is near.
+    fn next_up(&self) -> Option<(String, u64)> {
+        let session = self.session.as_ref()?;
+        let state = session.state();
+        let left = state.duration?.checked_sub(state.position)?;
+        let next = session.queue().peek_next(Advance::Auto)?;
+        // Not for something that is to play again by itself.
+        let offered = state.status == Status::Loaded
+            && left <= NEXT_UP
+            && Some(next.queue_id) != state.current;
+        // Seconds begun count, as on a clock that counts down.
+        offered.then(|| {
+            let seconds = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+            (next.title.clone(), seconds)
+        })
+    }
+
+    /// Makes what is playing the last: what follows it leaves the queue.
+    fn stay(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        let current = session.state().current;
+        let following: Vec<QueueId> = session
+            .queue()
+            .items()
+            .iter()
+            .map(|item| item.queue_id)
+            .skip_while(|id| Some(*id) != current)
+            .skip(1)
+            .collect();
+        // From the far end: what is next stays next until it goes itself, so nothing else is
+        // fetched ahead in its place.
+        for id in following.into_iter().rev() {
+            self.press(PlaybackCommand::Remove(id), cx);
+        }
+    }
+
+    /// The card that says what follows, to start it now or to let this be the last. It sits
+    /// above the control bar, or where that would be.
+    fn next_card(&self, title: String, seconds: u64, cx: &mut Context<Self>) -> Div {
+        let choice = |name: &'static str, label: &'static str| {
+            div()
+                .id(name)
+                .debug_selector(|| name.to_owned())
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .cursor_pointer()
+                .bg(rgba(0xffffff1a))
+                .hover(|style| style.bg(rgba(0xffffff33)))
+                .child(label)
+        };
+        div()
+            .debug_selector(|| "next-up".to_owned())
+            .absolute()
+            .right_3()
+            .bottom(px(68.))
+            .max_w(px(360.))
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded_lg()
+            .bg(rgba(0x111827f2))
+            .text_color(rgb(0xf9fafb))
+            .text_sm()
+            // A click here is for the card, not for the picture behind it.
+            .occlude()
+            .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
+            .child(
+                div()
+                    .text_color(rgb(0x9ca3af))
+                    .child(format!("Next in {seconds} s")),
+            )
+            .child(title)
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(choice("next-now", "Play now (n)").on_click(
+                        cx.listener(|this, _, _, cx| this.press(PlaybackCommand::Next, cx)),
+                    ))
+                    .child(
+                        choice("next-stay", "Stop after this (esc)")
+                            .on_click(cx.listener(|this, _, _, cx| this.stay(cx))),
+                    ),
+            )
+    }
+
     /// Changes the quality what plays comes in, and has what is playing located again to go
     /// on from where it is.
     fn set_quality(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -975,12 +1067,15 @@ impl PlayerView {
             tracks::selected(self.tracks(), TrackKind::Audio),
             tracks::selected(self.tracks(), TrackKind::Subtitle),
         );
+        let next = self
+            .next_up()
+            .map(|(title, seconds)| format!("{title} in {seconds} s"));
         let from_the_source = match self.source.summary() {
             summary if summary.is_empty() => summary,
             summary => format!(" {summary}"),
         };
         println!(
-            "check: status={status} item={place:?} audio={audio:?} subtitles={subtitles:?} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
+            "check: status={status} item={place:?} audio={audio:?} subtitles={subtitles:?} next={next:?} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
             position.as_secs_f64(),
             self.title,
             self.problem
@@ -1021,6 +1116,9 @@ impl Render for PlayerView {
         let heading = shown.then(|| self.heading(cx));
         let controls = shown.then(|| self.controls(window, cx));
         let menu = self.menu.map(|menu| self.open_menu(menu, cx));
+        // An open list is in the same place and was asked for.
+        let next = self.next_up().filter(|_| menu.is_none());
+        let next = next.map(|(title, seconds)| self.next_card(title, seconds, cx));
         let picture = self.picture.as_ref();
         // Where the picture is below the window, the window paints nothing over it.
         let see_through = picture.is_some_and(Picture::shows_through_the_window);
@@ -1063,6 +1161,8 @@ impl Render for PlayerView {
             .on_action(cx.listener(|this, _: &keys::Back, window, cx| {
                 if this.menu.take().is_some() {
                     cx.notify();
+                } else if this.next_up().is_some() {
+                    this.stay(cx);
                 } else if window.is_fullscreen() {
                     window.toggle_fullscreen();
                 } else if this.options.can_go_back {
@@ -1089,6 +1189,7 @@ impl Render for PlayerView {
             // Drawn after the video and above it: the controls are GPUI's.
             .children(heading)
             .children(controls)
+            .children(next)
             .children(menu)
     }
 }
@@ -1502,6 +1603,54 @@ mod tests {
             handle.calls(),
             [Call::SelectTrack(TrackKind::Audio, Some(TrackId(2)))]
         );
+    }
+
+    #[gpui::test]
+    fn what_follows_is_offered_near_the_end_to_take_or_to_leave(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing_items(3, PlayerOptions::default(), cx);
+        let finished = Rc::new(Cell::new(0));
+        let counted = finished.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&view, move |_, _: &Finished, _| {
+                counted.set(counted.get() + 1)
+            })
+            .detach();
+        });
+        let play = |time: Duration, cx: &mut VisualTestContext| {
+            handle.advance_time(time, Instant::now());
+            hear(&view, &handle, cx);
+        };
+        let offered = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.next_up());
+        let queued = |cx: &mut VisualTestContext| {
+            view.read_with(cx, |this, _| this.session.as_ref().unwrap().queue().len())
+        };
+
+        // Not while there is plenty left; then with the seconds that are.
+        play(FAKE_DURATION - Duration::from_secs(30), cx);
+        assert_eq!((offered(cx), cx.debug_bounds("next-up")), (None, None));
+        play(Duration::from_millis(24_500), cx);
+        assert_eq!(offered(cx), Some(("Item 2".to_owned(), 6)));
+        assert!(cx.debug_bounds("next-up").is_some());
+
+        // Taken: the next one plays at once, and nothing is offered at its beginning.
+        let now = cx.debug_bounds("next-now").unwrap().center();
+        cx.simulate_click(now, Modifiers::none());
+        hear(&view, &handle, cx);
+        let title = view.read_with(cx, |this, _| this.title.clone());
+        assert_eq!((title.as_str(), offered(cx)), ("Item 2", None));
+
+        // Left: what follows goes from the queue and from the player, and this one is the
+        // last. What came before stays.
+        play(FAKE_DURATION - Duration::from_secs(4), cx);
+        assert_eq!(offered(cx), Some(("Item 3".to_owned(), 4)));
+        handle.clear_calls();
+        cx.simulate_keystrokes("escape");
+        hear(&view, &handle, cx);
+        assert_eq!(handle.calls(), [Call::ClearAppended]);
+        assert_eq!((offered(cx), queued(cx), finished.get()), (None, 2, 0));
+        handle.finish_current();
+        hear(&view, &handle, cx);
+        assert_eq!(finished.get(), 1);
     }
 
     #[gpui::test]

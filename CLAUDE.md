@@ -29,7 +29,8 @@ Jellyfin client on GPUI (desktop + web).
   controls; docs/decisions/0017).
 - For either, `--check 5 --shot out.png` runs for five seconds without sound, prints what
   happened, saves a picture of the window, and exits with 0 only if the picture moved (or, for
-  Blitfin's grid, if it has items).
+  Blitfin's grid, if it has items). On macOS a window that another one covers whole is not
+  drawn, and its picture is of what it showed last.
 - `--keys "space right"` with `--check` presses those keys halfway through; `wait:<seconds>`,
   `type:<text>`, `close` and `quit` can stand among them. The player's keys are in `crates/app/src/keys.rs`
   (docs/decisions/0018, 0032), the grid's in `crates/blitfin/src/browse.rs`.

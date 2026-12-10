@@ -40,7 +40,8 @@ fn camera(_: &Window) -> Result<Command, String> {
 }
 
 /// Saves a picture of `window` as a PNG. On macOS it is of this window only, also when another
-/// one covers it. On Linux it is everything the compositor shows: a Wayland client cannot know
+/// one covers part of it. Covered whole, GPUI stops drawing, and the picture is of what it
+/// drew last. On Linux it is everything the compositor shows: a Wayland client cannot know
 /// where its window is.
 pub fn screenshot(window: &Window, to: &Path) -> Result<(), String> {
     let mut camera = camera(window)?;

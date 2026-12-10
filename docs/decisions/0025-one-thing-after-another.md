@@ -37,6 +37,16 @@ missing above it.
   the second; from an episode's page, `p` goes to the one before. Tested: which episodes come
   along and where the run starts, and that an episode not among what was listed plays alone.
 
+- **What follows is said before it starts** (added 2026-12-10). In the last ten seconds of
+  what plays, a card above the control bar names what comes next and counts the seconds
+  down. "Play now" on it is the `Next` command (`n`, as always). "Stop after this", or
+  escape while the card shows, takes everything after the current item out of the queue:
+  the card goes, nothing more is fetched ahead, and at the end the player says it is over.
+  Escape does what it did before whenever the card is not there. The card is the player's,
+  so Blit shows it between files too. It is not shown for an item that is set to repeat, nor
+  under an open list of tracks or qualities. The seconds are of the item, not of the clock:
+  paused they stand still, and at another speed they pass faster or slower than they say.
+
 ## Verified
 
 - Tests, in GPUI's test window with the fake player and two items: the second plays when the
@@ -51,10 +61,28 @@ missing above it.
 | play the first, `n` | the second plays |
 | play the second, `p` | the first plays |
 
+- The card (2026-12-10), tested with the fake player and three items: nothing is offered with
+  30 s left; with 5.5 s left the second is, "in 6 s"; a click on "Play now" plays it and
+  offers nothing at its beginning; escape with the card up takes the third from the queue
+  and from the player (`clear_appended`, nothing else), and the end of the second is then
+  the end, said once.
+- Blitfin with real mpv on macOS, the first episode found by a search:
+
+| Run | Result |
+|---|---|
+| stop 15 s in | the card is in the picture, above the bar: "Next in 5 s", "Spike Show S01E02", both buttons; `next=Some("Spike Show S01E02 in 5 s")` |
+| nothing pressed | the second plays (`item 2/2`, 3.04 s in) |
+| escape 13 s in, stop 3 s later | still the first, now `item 1/1`, `next=None`, 16.33 s in |
+| escape 13 s in, wait past the end | back at the search |
+| `n` 13 s in | the second plays (`item 2/2`, 2.83 s in) |
+| escape 5 s in, before the card | back at the search at once, as before |
+
 ## Not done, not verified
 
-- No countdown and no "next up" card before the next episode starts, and no way to turn the
-  following off.
+- "Stop after this" holds for what is playing; there is no setting that turns the following
+  off for good. The card cannot be put away without deciding, has no picture of what
+  follows, and was not clicked with a real mouse (only in the test window). Not run on
+  Linux yet.
 - The run ends with the season: the first episode of the next season does not follow.
 - An episode named on the command line (`--item`) or sent by another client still plays
   alone.

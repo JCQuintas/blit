@@ -64,6 +64,10 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   server): the one the server picks is on from the start, the list names them all, and
   picking another changes the line at once.
 - [ ] Play an episode to its end: the next one starts. Is there a gap or a flash between them?
+- [ ] Ten seconds before an episode ends a card says what follows and counts down. Click "Play
+  now" on one, "Stop after this" on another (it ends there, back at the grid), and press
+  escape before the card shows (back at once). Does the card sit well above the bar, in a
+  small window and in fullscreen?
 - [ ] Close the window while something plays, and quit from the system's menu: Jellyfin's web
   client shows where playback stopped.
 - [ ] A 4K HDR file: does it look right on an HDR display, and on an SDR one?
