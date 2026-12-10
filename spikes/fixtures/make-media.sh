@@ -149,5 +149,65 @@ subtitles() { # <file> <word for "second">
 subtitles "${long%.mp4}.en.srt" "Second"
 subtitles "${long%.mp4}.pt.srt" "Segundo"
 
+# A library of its own with many small movies, for whatever wants more than fits a window and
+# more than one page of a hundred: 120 of them, each the same two seconds of a test pattern.
+# Their names spread over the alphabet unevenly, and some letters have none; the last five
+# begin with an article, which the server leaves out when it sorts, or with a number. Each has
+# one of 66 years, a rating, a date, and one or two of fourteen genres, from its place in the
+# list. Its poster is of one colour, and the colours go round once from the first name to the
+# last, so a picture of the grid shows how far along it is.
+K=media/Stacks
+seconds=(Bars Burst Field Grid Lines Ramp Sweep Tone Wedge)
+genres=(Animation Comedy Crime Documentary Drama Fantasy History Horror Music Mystery Romance
+  "Science fiction" Thriller Western)
+clip=""
+n=0
+stacked() { # <name>: the next movie of the stacks
+  local year dir file second
+  year=$((1960 + n * 7 % 66))
+  dir="$K/$1 ($year)"
+  file="$dir/$1 ($year)"
+  mkdir -p "$dir"
+  if [ ! -f "$file.mp4" ]; then
+    if [ -z "$clip" ]; then
+      clip="$(mktemp -d)/clip.mp4"
+      ffmpeg -hide_banner -loglevel error -y \
+        -f lavfi -i "testsrc2=size=320x180:rate=12:duration=2" \
+        -c:v libx264 -preset veryfast -crf 32 -pix_fmt yuv420p "$clip"
+    fi
+    cp "$clip" "$file.mp4"
+  fi
+  [ -f "$dir/poster.jpg" ] || ffmpeg -hide_banner -loglevel error -y \
+    -f lavfi -i "color=c=0xc0392b:size=300x450,hue=h=$((n * 3))" \
+    -frames:v 1 -update 1 -q:v 5 "$dir/poster.jpg"
+  # Every third has a second genre, never the same as its first.
+  second=""
+  [ $((n % 3)) -ne 0 ] || second="  <genre>${genres[$(((n / 3 + 5) % 14))]}</genre>"
+  [ -f "$dir/movie.nfo" ] || cat > "$dir/movie.nfo" <<EOF
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<movie>
+  <plot>Number $((n + 1)) of the stacks: two seconds of a test pattern.</plot>
+  <rating>$((1 + n * 37 % 9)).$((n * 13 % 10))</rating>
+  <premiered>$(printf '%d-%02d-%02d' "$year" $((n % 12 + 1)) $((n * 5 % 28 + 1)))</premiered>
+  <genre>${genres[$((n % 14))]}</genre>
+$second
+  <studio>Blitfin Stacks</studio>
+</movie>
+EOF
+  n=$((n + 1))
+}
+for first in Amber:9 Birch:6 Cobalt:7 Dune:5 Ember:3 Fjord:6 Garnet:5 Harbor:6 Indigo:2 \
+  Juniper:3 Kelp:2 Lichen:7 Marble:9 Nectar:3 Ochre:2 Pewter:7 Russet:6 Sable:9 Tundra:8 \
+  Umber:1 Velvet:2 Willow:5 Yarrow:1 Zinc:1; do
+  for ((s = 0; s < ${first#*:}; s++)); do
+    stacked "${first%:*} ${seconds[$s]}"
+  done
+done
+for name in "The Meadow" "The Orchard" "A Lantern" "12 Angles" "7 Hills"; do
+  stacked "$name"
+done
+[ -z "$clip" ] || rm -r "$(dirname "$clip")"
+
+echo "Stacks: $(find "$K" -name '*.mp4' | wc -l | tr -d ' ') movies"
 ls -lh "$hdr" "$sdr" "$long" "$M"/*/poster.jpg "$M"/*/backdrop.jpg "$M"/*/movie.nfo \
   "$M"/*/*.srt "$S"/*/*.mkv "$S/poster.jpg" "$S/tvshow.nfo"

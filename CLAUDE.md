@@ -48,8 +48,9 @@ Jellyfin client on GPUI (desktop + web).
   `cargo tree -p blit -e normal | grep -i jellyfin` has to print nothing. CI checks it.
 - `BLITFIN_TEST_SERVER=http://127.0.0.1:8096 cargo test -p jellyfin --test live` runs the Jellyfin
   client against the disposable server from `spikes/fixtures`. Its media, posters, subtitle
-  files, a second season with two languages of audio and subtitles inside, and what is said
-  about them (`.nfo` files) included, come from
+  files, a second season with two languages of audio and subtitles inside, what is said
+  about them (`.nfo` files), and a library of 120 small movies ("Stacks") for grids to scroll
+  included, come from
   `spikes/fixtures/make-media.sh`;
   `spikes/fixtures/jellyfin_setup.py` makes the server pick up what was added, and make the
   small pictures a seek bar shows (docs/decisions/0033).

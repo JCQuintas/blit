@@ -1013,3 +1013,84 @@ async fn a_library_is_narrowed_down_by_genre_and_by_year() {
     };
     assert_eq!(names(both).await, ["Spike 4K HDR10 (2026)"]);
 }
+
+/// Needs the 120 small movies `spikes/fixtures/make-media.sh` makes for the library "Stacks":
+/// their names, years and genres follow from their places in its list.
+#[tokio::test]
+async fn many_small_movies_come_in_pages_and_are_narrowed_down() {
+    let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
+        eprintln!("skipped: BLITFIN_TEST_SERVER is not set");
+        return;
+    };
+    let identity = ClientIdentity {
+        client: "Blitfin".into(),
+        device: "live test".into(),
+        device_id: "blitfin-live-stacks".into(),
+        version: "0.1.0".into(),
+    };
+    let mut client = Jellyfin::new(&server, identity).unwrap();
+    client.sign_in("spike", "spike").await.unwrap();
+    let libraries = client.libraries().await.unwrap();
+    let stacks = &libraries
+        .iter()
+        .find(|library| library.name == "Stacks")
+        .unwrap()
+        .id;
+    let ask = async |query: ItemQuery| {
+        let query = ItemQuery {
+            parent: Some(stacks.clone()),
+            sort: Some(SortBy::Name),
+            ..query
+        };
+        let page = client.items(&query).await.unwrap();
+        let names: Vec<String> = page.items.into_iter().map(|item| item.name).collect();
+        (page.total, names)
+    };
+    let page = |start| ItemQuery {
+        start,
+        limit: Some(100),
+        ..ItemQuery::default()
+    };
+
+    // Two pages of a hundred, as the grid asks. Numbers come first and by their worth.
+    let (total, first) = ask(page(0)).await;
+    assert_eq!((total, first.len()), (120, 100));
+    assert_eq!(
+        first[..3],
+        ["7 Hills (2001)", "12 Angles (1994)", "Amber Bars (1960)"]
+    );
+    let (total, rest) = ask(page(100)).await;
+    assert_eq!((total, rest.len()), (120, 20));
+    assert_eq!(rest.last().map(String::as_str), Some("Zinc Bars (1966)"));
+    // An article at the front of a name does not count for where it comes.
+    let lantern = first.iter().position(|name| name == "A Lantern (1987)");
+    assert_eq!(lantern, Some(56));
+    assert_eq!(
+        first[55..58],
+        [
+            "Kelp Burst (2001)",
+            "A Lantern (1987)",
+            "Lichen Bars (2008)"
+        ]
+    );
+
+    let filters = client.filters(stacks).await.unwrap();
+    assert_eq!(filters.genres.len(), 14);
+    assert_eq!(filters.genres[11], "Science fiction");
+    assert_eq!(filters.years.len(), 66);
+    assert_eq!((filters.years[0], filters.years[65]), (2025, 1960));
+    let (total, names) = ask(ItemQuery {
+        year: Some(1994),
+        ..ItemQuery::default()
+    })
+    .await;
+    assert_eq!(total, 2);
+    assert_eq!(names, ["12 Angles (1994)", "Kelp Bars (1994)"]);
+    let (total, names) = ask(ItemQuery {
+        genre: Some("Western".into()),
+        limit: Some(3),
+        ..ItemQuery::default()
+    })
+    .await;
+    assert_eq!((total, names.len()), (11, 3));
+}

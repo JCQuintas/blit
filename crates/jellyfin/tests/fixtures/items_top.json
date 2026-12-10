@@ -57,6 +57,34 @@
    "MediaType": "Unknown"
   },
   {
+   "Name": "Stacks",
+   "ServerId": "bd9c0d97a0454183a10837b4de223618",
+   "Id": "4da8402bd0a30f372dce9424727913b2",
+   "ChannelId": null,
+   "IsFolder": true,
+   "Type": "CollectionFolder",
+   "UserData": {
+    "PlaybackPositionTicks": 0,
+    "PlayCount": 0,
+    "IsFavorite": false,
+    "Played": false,
+    "Key": "4da8402b-d0a3-0f37-2dce-9424727913b2",
+    "ItemId": "4da8402bd0a30f372dce9424727913b2"
+   },
+   "CollectionType": "movies",
+   "ImageTags": {
+    "Primary": "dfb1f23ee87c517bb8cbc37447546158"
+   },
+   "BackdropImageTags": [],
+   "ImageBlurHashes": {
+    "Primary": {
+     "dfb1f23ee87c517bb8cbc37447546158": "W9A]KRof8_WBt7oLs:j[WBayfQfQ00WB?cofRjayRjayt7ofj[fQ"
+    }
+   },
+   "LocationType": "FileSystem",
+   "MediaType": "Unknown"
+  },
+  {
    "Name": "Playlists",
    "ServerId": "bd9c0d97a0454183a10837b4de223618",
    "Id": "1071671e7bffa0532e930debee501d2e",
@@ -79,6 +107,6 @@
    "MediaType": "Unknown"
   }
  ],
- "TotalRecordCount": 3,
+ "TotalRecordCount": 4,
  "StartIndex": 0
 }

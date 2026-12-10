@@ -45,10 +45,20 @@ auth = call("POST", "/Users/AuthenticateByName", {"Username": "spike", "Pw": "sp
 token, user_id = auth["AccessToken"], auth["User"]["Id"]
 save("authenticate_by_name", auth)
 save("users_me", call("GET", "/Users/Me"))
-save("user_views", call("GET", "/UserViews", query={"userId": user_id}))
+user_views = call("GET", "/UserViews", query={"userId": user_id})
+save("user_views", user_views)
+# The libraries by name. "Stacks" holds 120 small movies for grids to scroll; only what says so
+# looks in there.
+libraries = {view["Name"]: view["Id"] for view in user_views["Items"]}
 # Whatever was played on this server by hand is forgotten first, so that the recordings do not
 # depend on it (DELETE /UserPlayedItems/{itemId}, MarkUnplayedItem in the spec).
-playable = call("GET", "/Items", query={"userId": user_id, "recursive": "true", "includeItemTypes": ["Movie", "Episode"]})
+playable = {"Items": [
+    item for library in ("Movies", "Shows")
+    for item in call("GET", "/Items", query={
+        "userId": user_id, "parentId": libraries[library], "recursive": "true",
+        "includeItemTypes": ["Movie", "Episode"],
+    })["Items"]
+]}
 for item in playable["Items"]:
     call("DELETE", f"/UserPlayedItems/{item['Id']}", query={"userId": user_id})
 # The same for the audio and subtitle streams it remembers of each from a client's reports.
@@ -71,15 +81,14 @@ for report, ticks in (("/Sessions/Playing", 0), ("/Sessions/Playing/Stopped", 90
     call("POST", report, {"ItemId": long_clip["Id"], "MediaSourceId": long_clip["Id"], "PositionTicks": ticks})
 
 movies = call("GET", "/Items", query={
-    "userId": user_id, "recursive": "true", "includeItemTypes": ["Movie"], "sortBy": ["SortName"],
+    "userId": user_id, "parentId": libraries["Movies"], "recursive": "true",
+    "includeItemTypes": ["Movie"], "sortBy": ["SortName"],
     "sortOrder": ["Ascending"], "fields": ["Overview"], "startIndex": 0, "limit": 50,
 })
 save("items_movies", movies)
 # What the movies can be narrowed down by: the genres and the years among them.
-movie_library = next(view for view in call("GET", "/UserViews", query={"userId": user_id})["Items"]
-                     if view["Name"] == "Movies")
 save("filters_movies", call("GET", "/Items/Filters",
-                            query={"userId": user_id, "parentId": movie_library["Id"]}))
+                            query={"userId": user_id, "parentId": libraries["Movies"]}))
 
 
 def children(parent):

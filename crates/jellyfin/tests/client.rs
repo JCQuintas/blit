@@ -144,7 +144,9 @@ async fn sign_in_keeps_the_session_and_later_calls_carry_its_token() {
         libraries,
         [
             library(0, "Movies", LibraryKind::Movies),
-            library(1, "Shows", LibraryKind::Shows)
+            library(1, "Shows", LibraryKind::Shows),
+            // The many small movies of `make-media.sh`.
+            library(2, "Stacks", LibraryKind::Movies)
         ]
     );
     assert_eq!(authorization_headers(&server).await, [ANONYMOUS, SIGNED_IN]);
@@ -256,7 +258,7 @@ async fn what_opens_and_what_plays_is_told_apart_all_the_way_down() {
     let top = listed("items_top").await;
     let names: Vec<&str> = top.iter().map(|item| item.name.as_str()).collect();
     // In the server's order, which keeps its own folder last whatever the names.
-    assert_eq!(names, ["Movies", "Shows", "Playlists"]);
+    assert_eq!(names, ["Movies", "Shows", "Stacks", "Playlists"]);
     assert!(
         top.iter()
             .all(|item| item.is_folder && item.playable.is_none())

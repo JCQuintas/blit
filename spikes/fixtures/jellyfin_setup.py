@@ -65,15 +65,30 @@ if not any(folder["Name"] == "Shows" for folder in call("GET", "/Library/Virtual
                              for kind in ("Series", "Season", "Episode")],
          }},
          token=token, query={"name": "Shows", "collectionType": "tvshows", "refreshLibrary": "true"})
+# And so do the many small movies of make-media.sh, apart from the three that tests count.
+if not any(folder["Name"] == "Stacks" for folder in call("GET", "/Library/VirtualFolders", token=token)):
+    call("POST", "/Library/VirtualFolders",
+         {"LibraryOptions": {
+             "Enabled": True,
+             "PathInfos": [{"Path": "/media/Stacks"}],
+             "EnableInternetProviders": False,
+             "TypeOptions": [{"Type": "Movie", "MetadataFetchers": [], "ImageFetchers": []}],
+         }},
+         token=token, query={"name": "Stacks", "collectionType": "movies", "refreshLibrary": "true"})
 # Picks up media added after the first run (POST /Library/Refresh in the spec).
 call("POST", "/Library/Refresh", token=token)
+libraries = {folder["Name"]: folder["ItemId"] for folder in call("GET", "/Library/VirtualFolders", token=token)}
+stacks = sum(1 for movie in pathlib.Path(__file__).with_name("media").joinpath("Stacks").iterdir() if movie.is_dir())
 
 items = []
-for _ in range(60):  # library scan is async
+for _ in range(240):  # library scan is async
     res = call("GET", "/Items", token=token,
-               query={"userId": user_id, "recursive": "true", "includeItemTypes": "Movie",
-                      "fields": "MediaSources"})
+               query={"userId": user_id, "parentId": libraries["Movies"], "recursive": "true",
+                      "includeItemTypes": "Movie", "fields": "MediaSources"})
     items = res["Items"]
+    stacked = call("GET", "/Items", token=token,
+                   query={"userId": user_id, "parentId": libraries["Stacks"], "recursive": "true",
+                          "includeItemTypes": "Movie"})["Items"]
     # The three clips of make-media.sh, each with the poster and the backdrop next to it.
     episodes = call("GET", "/Items", token=token,
                     query={"userId": user_id, "recursive": "true", "includeItemTypes": "Episode",
@@ -87,25 +102,31 @@ for _ in range(60):  # library scan is async
             and len(episodes) >= 4 and all(e["ImageTags"].get("Primary") for e in episodes)
             # And the second season's two audio tracks, which came later than its episodes.
             and all(sum(stream["Type"] == "Audio" for stream in e["MediaSources"][0]["MediaStreams"]) == 2
-                    for e in episodes if e.get("ParentIndexNumber") == 2)):
+                    for e in episodes if e.get("ParentIndexNumber") == 2)
+            # And every one of the stacks, with its poster and what its file says of it.
+            and len(stacked) >= stacks
+            and all(i["ImageTags"].get("Primary") and i.get("ProductionYear") for i in stacked)):
         break
     time.sleep(2)
 
 # Small pictures of moments of each video, for a seek bar ("trickplay"): a library has to ask
 # for them, and a task of the server's makes them (UpdateLibraryOptions and StartTask in the
-# spec). Some 30 s for everything the first time, nothing to do after that.
+# spec). Some 30 s for everything the first time, nothing to do after that. Not for the
+# stacks: two seconds have nothing to show, and nothing plays them for long.
+pictured = [name for name in libraries if name != "Stacks"]
 for folder in call("GET", "/Library/VirtualFolders", token=token):
     options = folder["LibraryOptions"]
-    if not options.get("EnableTrickplayImageExtraction"):
+    if folder["Name"] in pictured and not options.get("EnableTrickplayImageExtraction"):
         options["EnableTrickplayImageExtraction"] = True
         call("POST", "/Library/VirtualFolders/LibraryOptions",
              {"Id": folder["ItemId"], "LibraryOptions": options}, token=token)
 task = next(t for t in call("GET", "/ScheduledTasks", token=token) if t["Key"] == "RefreshTrickplayImages")
 call("POST", "/ScheduledTasks/Running/" + task["Id"], token=token)
 for _ in range(120):
-    videos = call("GET", "/Items", token=token,
-                  query={"userId": user_id, "recursive": "true", "includeItemTypes": "Movie,Episode",
-                         "fields": "Trickplay"})["Items"]
+    videos = [video for name in pictured
+              for video in call("GET", "/Items", token=token,
+                                query={"userId": user_id, "parentId": libraries[name], "recursive": "true",
+                                       "includeItemTypes": "Movie,Episode", "fields": "Trickplay"})["Items"]]
     if videos and all(video.get("Trickplay") for video in videos):
         break
     time.sleep(2)
