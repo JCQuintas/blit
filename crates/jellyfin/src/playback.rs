@@ -46,6 +46,10 @@ pub struct PlaybackSource {
     /// The same for subtitles: those inside a file played as it is, then `subtitles`, which
     /// the player gets one after the other.
     pub subtitle_streams: Vec<i32>,
+    /// The language each of `audio_streams` says it is in, where it says one, and the same
+    /// for `subtitle_streams`: for going back to a language somebody picked.
+    pub audio_languages: Vec<Option<String>>,
+    pub subtitle_languages: Vec<Option<String>>,
 }
 
 /// Subtitles the server hands out as a file of their own, apart from the video.
@@ -221,12 +225,25 @@ impl Jellyfin {
         } else {
             (None, None)
         };
+        let said: Vec<(i32, Option<String>)> = streams
+            .iter()
+            .filter_map(|stream| Some((stream.index?, stream.language.clone())))
+            .collect();
         let subtitles = subtitle_files(
             self.base_url(),
             streams,
             source.default_subtitle_stream_index,
         );
         subtitle_streams.extend(subtitles.iter().map(|file| file.stream));
+        let languages = |numbers: &[i32]| -> Vec<Option<String>> {
+            let language = |number: &i32| {
+                let stream = said.iter().find(|(index, _)| index == number);
+                stream.and_then(|(_, language)| language.clone())
+            };
+            numbers.iter().map(language).collect()
+        };
+        let audio_languages = languages(&audio_streams);
+        let subtitle_languages = languages(&subtitle_streams);
 
         // `SupportsDirectStream` says nothing more: the server computes it from the same
         // expression (Jellyfin.Api/Helpers/MediaInfoHelper.cs at v12.4, where direct stream is
@@ -276,6 +293,8 @@ impl Jellyfin {
             subtitle_track,
             audio_streams,
             subtitle_streams,
+            audio_languages,
+            subtitle_languages,
         })
     }
 }

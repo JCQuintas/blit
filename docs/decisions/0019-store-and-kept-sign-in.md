@@ -61,6 +61,7 @@ needed now, and closes the first gap of ADR 0014.
   a rebuilt development binary may be asked for permission to read an entry an earlier build
   wrote.
 - No settings, no remembered track choices, no "last used" beyond the order of the list.
+  (Since then: the quality picked, ADR 0032; the tracks picked for a series, ADR 0041.)
 - Nothing shows the list yet, and there is no signing out. (A form for the first sign-in
   came with ADR 0028; with nothing in the list, it is shown instead of a message.)
 - Two programs signing in at the same moment can lose one of the two list entries (not its

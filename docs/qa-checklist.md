@@ -90,7 +90,14 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   follows still follow? (0037)
 - [ ] At home, Collections, then "Spike Pair": its two movies. One plays alone. (0037)
 
-## Playing (0013, 0017, 0018, 0024, 0025, 0030, 0032, 0033)
+## Playing (0013, 0017, 0018, 0024, 0025, 0030, 0032, 0033, 0041)
+
+- [ ] On an episode with audio in two languages, pick the other one, and subtitles. Leave,
+  and play another episode of that series from the grid: it starts in that language with
+  those subtitles, and it sounds like it. Quit and start again: still so. A movie, and an
+  episode of another series, start as the server has them. (0041)
+- [ ] Pick "none" for the subtitles of a series whose episodes the server gives subtitles:
+  the next episode has none.
 
 - [ ] Sound comes out, in step with the picture.
 - [ ] Click the picture: pause. Double click: full screen and back.

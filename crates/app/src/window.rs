@@ -484,11 +484,36 @@ impl PlayerView {
         source: CommandSource,
         cx: &mut Context<Self>,
     ) {
+        if let PlaybackCommand::SelectTrack(kind, track) = &command {
+            self.picked(*kind, *track);
+        }
         if let Some(session) = &mut self.session {
             session.dispatch(command, source, Instant::now());
         }
         self.wake(cx);
         self.settle(cx);
+    }
+
+    /// Tells the source which track somebody asked for, whoever it was: one that keeps such
+    /// choices goes back to them.
+    fn picked(&mut self, kind: TrackKind, track: Option<TrackId>) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        let state = session.state();
+        let playing = state.current.and_then(|current| self.items.get(&current));
+        let Some(item) = playing else {
+            return;
+        };
+        let asked = track.map(|id| {
+            let same = |track: &&player::Track| track.kind == kind && track.id == id;
+            state.tracks.iter().find(same)
+        });
+        // A track the player does not have is no choice.
+        if matches!(asked, Some(None)) {
+            return;
+        }
+        self.source.picked(item, kind, asked.flatten());
     }
 
     /// Does what was asked from outside the window, in the name of `source`.
@@ -1946,6 +1971,63 @@ mod tests {
         hear(&view, &handle, cx);
         cx.simulate_keystrokes("a s");
         assert_eq!(handle.calls(), [audio(1), subtitles(None)]);
+    }
+
+    /// One video, from a source that notes which tracks somebody picked, by their titles.
+    struct Noting(Rc<RefCell<Vec<Pick>>>);
+
+    /// What was playing, the kind of track, and the title of the one picked.
+    type Pick = (ItemId, TrackKind, Option<String>);
+
+    impl Source for Noting {
+        fn open(&mut self) -> Pending<Opened> {
+            Items(1).open()
+        }
+
+        fn locate(&mut self, item: &ItemId, can: &PlayerCapabilities) -> Pending<Located> {
+            Items(1).locate(item, can)
+        }
+
+        fn picked(&mut self, item: &ItemId, kind: TrackKind, track: Option<&player::Track>) {
+            let title = track.and_then(|track| track.title.clone());
+            self.0.borrow_mut().push((item.clone(), kind, title));
+        }
+    }
+
+    #[gpui::test]
+    fn the_source_is_told_which_track_somebody_picked(cx: &mut TestAppContext) {
+        let picked = Rc::new(RefCell::new(Vec::new()));
+        let source = Box::new(Noting(picked.clone()));
+        let (view, handle, cx) = playing_from(source, PlayerOptions::default(), cx);
+        // What the player starts with is nobody's pick.
+        handle.emit(offers(1, Some(1)));
+        hear(&view, &handle, cx);
+        assert_eq!(*picked.borrow(), []);
+
+        // The next audio track, and from the subtitles that are on to none.
+        cx.simulate_keystrokes("a s");
+        let item = ItemId::from("item-1");
+        assert_eq!(
+            *picked.borrow(),
+            [
+                (item.clone(), TrackKind::Audio, Some("Tone B".to_owned())),
+                (item.clone(), TrackKind::Subtitle, None)
+            ]
+        );
+        // Asked for from elsewhere counts the same; a track that is not there does not.
+        let ask = |track, cx: &mut VisualTestContext| {
+            let command = PlaybackCommand::SelectTrack(TrackKind::Subtitle, Some(TrackId(track)));
+            view.update(cx, |this, cx| {
+                this.request(Request::Command(command), CommandSource::RemoteSession, cx);
+            });
+        };
+        ask(1, cx);
+        ask(7, cx);
+        assert_eq!(picked.borrow().len(), 3);
+        assert_eq!(
+            picked.borrow()[2],
+            (item, TrackKind::Subtitle, Some("Words".to_owned()))
+        );
     }
 
     #[gpui::test]

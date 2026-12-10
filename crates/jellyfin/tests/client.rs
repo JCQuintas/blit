@@ -1052,6 +1052,15 @@ async fn subtitles_that_are_files_of_their_own_come_with_where_to_get_them() {
         (source.audio_streams, source.subtitle_streams),
         (vec![3], vec![0, 1])
     );
+    // And the language each says it is in, in the same order.
+    let said = recorded["MediaSources"][0]["MediaStreams"][3]["Language"].as_str();
+    assert_eq!(source.audio_languages, [said.map(str::to_owned)]);
+    let languages = |said: &[&str]| -> Vec<Option<String>> {
+        said.iter()
+            .map(|language| Some((*language).to_owned()))
+            .collect()
+    };
+    assert_eq!(source.subtitle_languages, languages(&["eng", "por"]));
 }
 
 #[tokio::test]
@@ -1108,6 +1117,13 @@ async fn the_tracks_the_server_picks_inside_a_file_are_counted_as_a_player_count
         (picked.audio_streams, picked.subtitle_streams),
         (vec![1, 2], vec![3, 4])
     );
+    let languages = |said: &[&str]| -> Vec<Option<String>> {
+        said.iter()
+            .map(|language| Some((*language).to_owned()))
+            .collect()
+    };
+    assert_eq!(picked.audio_languages, languages(&["eng", "por"]));
+    assert_eq!(picked.subtitle_languages, languages(&["eng", "por"]));
 
     // Where the server names no subtitles, there are none to have on.
     let mut none = recorded.clone();
@@ -1132,6 +1148,8 @@ async fn the_tracks_the_server_picks_inside_a_file_are_counted_as_a_player_count
         (picked.audio_streams, picked.subtitle_streams),
         (vec![2], vec![])
     );
+    assert_eq!(picked.audio_languages, languages(&["por"]));
+    assert_eq!(picked.subtitle_languages, languages(&[]));
 }
 
 /// The clip the playback fixtures were recorded for.

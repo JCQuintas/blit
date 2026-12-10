@@ -1,7 +1,7 @@
 //! A Jellyfin server as seen from this program: the threads its requests run on, signing in,
 //! what is asked of it, and one of its items as something the player can play.
 
-use crate::{args::ServerArgs, paths, remote};
+use crate::{args::ServerArgs, paths, remote, tracks};
 use app::{Located, Opened, Pending, Previews, Quality, Source};
 use domain::{
     Details, ItemId, ItemKind, MediaItem, MediaKind, Page, PlayerCapabilities, QueueItem,
@@ -11,11 +11,11 @@ use futures::channel::mpsc;
 use images::ImageRequest;
 use jellyfin::{
     ClientIdentity, CodeSignIn, Filters, ItemQuery, Jellyfin, NowPlaying, PlayMethod,
-    RemoteCommand, ServerInfo, Session, SortBy,
+    PlaybackSource, RemoteCommand, ServerInfo, Session, SortBy,
 };
 use platform::storage::{FileSecrets, FileValues, KeychainSecrets, KvStore, SecretStore};
 use player::{
-    LoadRequest, SubMeta, SubtitleStart, TrackId,
+    LoadRequest, SubMeta, SubtitleStart, Track, TrackId, TrackKind,
     reporting::{Report, ReportKind},
 };
 use std::{
@@ -133,6 +133,8 @@ async fn device_id(values: &dyn KvStore) -> Result<String, String> {
 
 /// The key the quality last chosen is kept under: a limit in bits per second, 0 for none.
 const QUALITY: &str = "max-bitrate";
+/// And the key for what was picked for each series, its audio and its subtitles (`tracks`).
+const SERIES_TRACKS: &str = "series-tracks";
 
 /// The limit an earlier run kept. Nothing kept, or nothing that is a limit, is no limit.
 fn kept_limit(kept: Option<String>) -> u32 {
@@ -297,6 +299,7 @@ struct Setup {
     config: PathBuf,
     device_id: String,
     max_bitrate: u32,
+    series_tracks: String,
     store: Store,
 }
 
@@ -316,12 +319,17 @@ impl Setup {
                 None
             })),
         };
+        let series_tracks = values.get(SERIES_TRACKS).await.unwrap_or_else(|problem| {
+            log::warn!("what was picked for each series could not be read: {problem}");
+            None
+        });
         let store = Store::new(Box::new(values), secrets(&config)?);
         Ok(Self {
             network,
             config,
             device_id,
             max_bitrate,
+            series_tracks: series_tracks.unwrap_or_default(),
             store,
         })
     }
@@ -335,6 +343,7 @@ impl Setup {
             entry,
             device_id: self.device_id,
             max_bitrate: Arc::new(AtomicU32::new(self.max_bitrate)),
+            series_tracks: Arc::new(Mutex::new(self.series_tracks)),
             settings: Arc::new(FileValues::new(&self.config)),
         }
     }
@@ -489,7 +498,10 @@ pub(crate) struct Connection {
     /// The user's limit on quality in bits per second, zero for none. One for every handle:
     /// what is picked while one thing plays holds for the next.
     max_bitrate: Arc<AtomicU32>,
-    /// Where a limit that was picked is kept for the next run.
+    /// What was picked for each series, its audio and its subtitles, as it is kept
+    /// (`tracks`). One for every handle, like the limit.
+    series_tracks: Arc<Mutex<String>>,
+    /// Where what was picked is kept for the next run.
     settings: Arc<FileValues>,
 }
 
@@ -753,6 +765,21 @@ impl Connection {
         (self.client.base_url().to_owned(), user)
     }
 
+    /// Keeps something that was picked for the next run. Nobody waits for that but the end
+    /// of the program ([`Connection::finish`]).
+    fn keep(&self, key: &'static str, value: String) {
+        let settings = self.settings.clone();
+        self.network.send(async move {
+            let kept = tokio::task::spawn_blocking(move || settings.set_now(key, &value))
+                .await
+                .map_err(|problem| problem.to_string())
+                .and_then(|kept| kept.map_err(|problem| problem.to_string()));
+            if let Err(problem) = kept {
+                log::warn!("what was picked ({key}) was not kept: {problem}");
+            }
+        });
+    }
+
     /// Starts listening for what other clients ask of this one, and tells the server that it
     /// can be asked. What they ask comes out of the receiver; dropping it ends the listening.
     pub(crate) fn listen(&self) -> mpsc::UnboundedReceiver<RemoteCommand> {
@@ -780,6 +807,7 @@ async fn negotiate(
     capabilities: PlayerCapabilities,
     max_bitrate: Option<u32>,
     start: Duration,
+    wanted: tracks::Choice,
 ) -> Result<(LoadRequest, Agreed), String> {
     // What small pictures there are of it is asked alongside. Playback does without them.
     let (source, thumbnails) = futures::future::join(
@@ -787,7 +815,7 @@ async fn negotiate(
         client.thumbnails(&item),
     )
     .await;
-    let source = source.map_err(|error| error.to_string())?;
+    let mut source = source.map_err(|error| error.to_string())?;
     let thumbnails = thumbnails
         .inspect_err(|error| {
             log::warn!("an item's small pictures could not be asked about: {error}")
@@ -799,7 +827,7 @@ async fn negotiate(
         .parse()
         .map_err(|error| format!("address from the server: {error}"))?;
     let mut request = LoadRequest::new(url, MediaKind::Video);
-    request.headers = source.headers;
+    request.headers = std::mem::take(&mut source.headers);
     request.start = start;
     // A file played as it is starts with the tracks the server picks for this user, not
     // with the ones the file marks. A conversion has the server's pick in it.
@@ -808,6 +836,8 @@ async fn negotiate(
         request.subtitle_track = source.subtitle_track.map_or(SubtitleStart::Off, |track| {
             SubtitleStart::Track(TrackId(track.into()))
         });
+        // Unless somebody picked otherwise for the series this is of.
+        start_with(&wanted, &mut source, &mut request);
     }
     request.external_subtitles = source
         .subtitles
@@ -845,6 +875,47 @@ async fn negotiate(
         thumbnails,
     };
     Ok((request, agreed))
+}
+
+/// Starts a file played as it is with what somebody picked for its series: the audio in
+/// that language, the subtitles in theirs, or none. What the file does not have leaves the
+/// server's pick standing. To be called before the subtitle files are handed on: which of
+/// them is on is changed here.
+// ponytail: by language alone, and for a file played as it is. Two tracks of one language,
+// as with a commentary, are the first of them; a conversion keeps the server's pick. Tell
+// tracks by their titles, and ask the server for the streams, when somebody misses either.
+fn start_with(wanted: &tracks::Choice, source: &mut PlaybackSource, request: &mut LoadRequest) {
+    let place = |languages: &[Option<String>], wanted: &str| {
+        let same = |said: &Option<String>| {
+            said.as_deref().and_then(tracks::word).as_deref() == Some(wanted)
+        };
+        languages.iter().position(same)
+    };
+    // A player counts the tracks of a kind from 1.
+    let track = |at: usize| i64::try_from(at + 1).ok().map(TrackId);
+    let audio = wanted.audio.as_deref();
+    if let Some(at) = audio.and_then(|wanted| place(&source.audio_languages, wanted)) {
+        request.audio_track = track(at).or(request.audio_track);
+    }
+    let Some(subtitles) = &wanted.subtitles else {
+        return;
+    };
+    let at = subtitles
+        .as_deref()
+        .and_then(|wanted| place(&source.subtitle_languages, wanted));
+    if subtitles.is_some() && at.is_none() {
+        return;
+    }
+    // Those inside the file come first, then the files of their own.
+    let files = source.subtitles.len();
+    let inside = source.subtitle_languages.len().saturating_sub(files);
+    request.subtitle_track = match at.filter(|at| *at < inside).and_then(track) {
+        Some(track) => SubtitleStart::Track(track),
+        None => SubtitleStart::Off,
+    };
+    for (index, file) in source.subtitles.iter_mut().enumerate() {
+        file.on = at == Some(inside + index);
+    }
 }
 
 /// What was agreed with the server about one item: what it is told as the item plays, and
@@ -920,6 +991,14 @@ impl Playing {
             negotiated: Rc::default(),
         }
     }
+
+    /// Whose choice of tracks holds for `item`, and for what: the user's id and that of the
+    /// series it is an episode of. `None` for what is of no series.
+    fn series_of(&self, item: &ItemId) -> Option<(String, String)> {
+        let known = self.items.iter().find(|known| &known.id == item)?;
+        let user = self.connection.client.session()?.user_id.clone();
+        Some((user, known.series.as_ref()?.0.clone()))
+    }
 }
 
 impl Source for Playing {
@@ -954,6 +1033,16 @@ impl Source for Playing {
                 .find(|known| &known.id == item)
                 .map(|known| known.user_data.resume_position)
                 .unwrap_or_default(),
+            // With what was picked for its series, if it is of one.
+            self.series_of(item)
+                .map_or_else(tracks::Choice::default, |(user, series)| {
+                    let kept = self.connection.series_tracks.lock();
+                    tracks::read(
+                        &kept.unwrap_or_else(PoisonError::into_inner),
+                        &user,
+                        &series,
+                    )
+                }),
         ));
         let (negotiated, item) = (self.negotiated.clone(), item.clone());
         let (network, client) = (
@@ -1019,6 +1108,30 @@ impl Source for Playing {
             .send(tell(self.connection.client.clone(), report.kind, playing));
     }
 
+    fn picked(&mut self, item: &ItemId, kind: TrackKind, track: Option<&Track>) {
+        let Some((user, series)) = self.series_of(item) else {
+            return;
+        };
+        let language = track.map(|track| track.language.as_deref().and_then(tracks::word));
+        let kept = {
+            let kept = self.connection.series_tracks.lock();
+            let mut kept = kept.unwrap_or_else(PoisonError::into_inner);
+            let mut choice = tracks::read(&kept, &user, &series);
+            match (kind, language) {
+                (TrackKind::Audio, Some(Some(language))) => choice.audio = Some(language),
+                (TrackKind::Subtitle, None) => choice.subtitles = Some(None),
+                (TrackKind::Subtitle, Some(Some(language))) => {
+                    choice.subtitles = Some(Some(language));
+                }
+                // A track that says no language: nothing to know it by in the next episode.
+                _ => return,
+            }
+            *kept = tracks::write(&kept, &user, &series, &choice);
+            kept.clone()
+        };
+        self.connection.keep(SERIES_TRACKS, kept);
+    }
+
     // `finish` stays the default, which does nothing: leaving the player must not wait for the
     // server. What is still on its way is waited for when the program ends
     // ([`Connection::finish`]).
@@ -1041,19 +1154,7 @@ impl Source for Playing {
         };
         let bits = limit.unwrap_or(0);
         self.connection.max_bitrate.store(bits, Ordering::Relaxed);
-        // Kept for the next run. Nobody waits for that but the end of the program
-        // ([`Connection::finish`]).
-        let settings = self.connection.settings.clone();
-        self.connection.network.send(async move {
-            let kept =
-                tokio::task::spawn_blocking(move || settings.set_now(QUALITY, &bits.to_string()))
-                    .await
-                    .map_err(|problem| problem.to_string())
-                    .and_then(|kept| kept.map_err(|problem| problem.to_string()));
-            if let Err(problem) = kept {
-                log::warn!("the quality chosen was not kept: {problem}");
-            }
-        });
+        self.connection.keep(QUALITY, bits.to_string());
     }
 
     fn summary(&self) -> String {
@@ -1070,6 +1171,106 @@ impl Source for Playing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file played as it is, with audio and subtitles inside in these languages and
+    /// subtitle files in those; the server would have the first of each on.
+    fn file(audio: &[&str], inside: &[&str], files: &[&str]) -> (PlaybackSource, LoadRequest) {
+        let languages = |said: &[&str]| -> Vec<Option<String>> {
+            said.iter().map(|said| Some((*said).to_owned())).collect()
+        };
+        let subtitles = files.iter().enumerate().map(|(index, said)| {
+            let on = inside.is_empty() && index == 0;
+            jellyfin::SubtitleFile {
+                url: format!("http://h/{index}"),
+                language: Some((*said).to_owned()),
+                title: None,
+                on,
+                stream: 0,
+            }
+        });
+        let source = PlaybackSource {
+            url: "http://h/v".to_owned(),
+            headers: Vec::new(),
+            method: PlayMethod::DirectPlay,
+            hls: false,
+            media_source_id: "source".to_owned(),
+            play_session_id: None,
+            subtitles: subtitles.collect(),
+            audio_track: Some(1),
+            subtitle_track: (!inside.is_empty()).then_some(1),
+            audio_streams: Vec::new(),
+            subtitle_streams: Vec::new(),
+            audio_languages: languages(audio),
+            subtitle_languages: languages(&[inside, files].concat()),
+        };
+        let mut request = LoadRequest::new("http://h/v".parse().unwrap(), MediaKind::Video);
+        request.audio_track = Some(TrackId(1));
+        request.subtitle_track = match source.subtitle_track {
+            Some(_) => SubtitleStart::Track(TrackId(1)),
+            None => SubtitleStart::Off,
+        };
+        (source, request)
+    }
+
+    #[test]
+    fn what_was_picked_for_a_series_is_what_its_next_episode_starts_with() {
+        let wanted = |audio: Option<&str>, subtitles: Option<Option<&str>>| tracks::Choice {
+            audio: audio.map(str::to_owned),
+            subtitles: subtitles.map(|said| said.map(str::to_owned)),
+        };
+        let started = |wanted: tracks::Choice, inside: &[&str], files: &[&str]| {
+            let (mut source, mut request) = file(&["eng", "POR"], inside, files);
+            start_with(&wanted, &mut source, &mut request);
+            let on: Vec<bool> = source.subtitles.iter().map(|file| file.on).collect();
+            (request.audio_track, request.subtitle_track, on)
+        };
+        let track = |number| SubtitleStart::Track(TrackId(number));
+        let both = ["eng", "por"];
+
+        // Nothing picked: the server's pick stands.
+        let nothing = wanted(None, None);
+        assert_eq!(
+            started(nothing, &both, &[]),
+            (Some(TrackId(1)), track(1), vec![])
+        );
+        // The audio in the language picked, however the file writes it; the subtitles
+        // inside it in theirs.
+        let portuguese = wanted(Some("por"), Some(Some("por")));
+        assert_eq!(
+            started(portuguese.clone(), &both, &[]),
+            (Some(TrackId(2)), track(2), vec![])
+        );
+        // Subtitles that are a file of their own: no track inside, and that file on.
+        assert_eq!(
+            started(portuguese.clone(), &[], &both),
+            (Some(TrackId(2)), SubtitleStart::Off, vec![false, true])
+        );
+        // Inside and beside: the first that is in the language, which is inside.
+        assert_eq!(
+            started(portuguese, &["eng"], &["por"]),
+            (Some(TrackId(2)), SubtitleStart::Off, vec![true])
+        );
+        // None picked: none, whatever the server would have on.
+        let none = wanted(None, Some(None));
+        assert_eq!(
+            started(none.clone(), &both, &[]),
+            (Some(TrackId(1)), SubtitleStart::Off, vec![])
+        );
+        assert_eq!(
+            started(none, &[], &both),
+            (Some(TrackId(1)), SubtitleStart::Off, vec![false, false])
+        );
+        // A language this episode does not have: as the server picks.
+        let german = wanted(Some("deu"), Some(Some("deu")));
+        assert_eq!(
+            started(german.clone(), &both, &[]),
+            (Some(TrackId(1)), track(1), vec![])
+        );
+        assert_eq!(
+            started(german, &[], &both),
+            (Some(TrackId(1)), SubtitleStart::Off, vec![true, false])
+        );
+    }
 
     #[test]
     fn the_tracks_that_are_on_are_told_by_the_servers_numbers() {

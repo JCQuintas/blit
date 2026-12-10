@@ -1,7 +1,7 @@
 //! What a program plugs into the player window.
 
 use domain::{ItemId, PlayerCapabilities, QueueItem, Thumbnails};
-use player::{LoadRequest, reporting::Report};
+use player::{LoadRequest, Track, TrackKind, reporting::Report};
 use std::{future::Future, pin::Pin, rc::Rc};
 
 /// Something a source is still working on. It ends on the UI thread, so it may hold things that
@@ -72,6 +72,11 @@ pub trait Source {
     /// Something about the playback of `item` is due to be told to whoever keeps track of it
     /// (see `player::reporting`). Nobody waits for it.
     fn report(&mut self, _item: &ItemId, _report: Report) {}
+
+    /// Somebody asked for another track of `kind` while `item` plays, from here or from
+    /// elsewhere: `track`, or none of that kind. Not what the player starts with by itself.
+    /// For a source that keeps such choices.
+    fn picked(&mut self, _item: &ItemId, _kind: TrackKind, _track: Option<&Track>) {}
 
     /// Playback is over for good. May block for a moment so that what was reported last can
     /// still arrive.

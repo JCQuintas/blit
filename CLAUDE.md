@@ -52,7 +52,9 @@ Jellyfin client on GPUI (desktop + web).
 - `BLIT_LOG=info` or `BLITFIN_LOG=info` makes a program say more on standard error (default
   `warn`), including what mpv itself reports, such as the decoder it picked. `debug` adds a
   great deal from the graphics stack. Blitfin's settings live under the identifier `dev.jcquintas.blitfin`;
-  `BLITFIN_CONFIG_DIR` moves them, `BLITFIN_CACHE_DIR` its cached pictures.
+  `BLITFIN_CONFIG_DIR` moves them, `BLITFIN_CACHE_DIR` its cached pictures. Among them is
+  what was picked for each series, its audio and its subtitles (`k-series-tracks`,
+  docs/decisions/0041): remove it before a scripted run that looks at which tracks are on.
 - Blitfin keeps access tokens in the system's keychain. For scripted runs, and on machines
   without one, set `BLITFIN_SECRETS=file` together with a `BLITFIN_CONFIG_DIR` of the run's own:
   the tokens then go to plain files there, and nobody's real keychain is touched.

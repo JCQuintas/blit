@@ -22,6 +22,8 @@ mod root;
 mod server;
 #[cfg(not(target_arch = "wasm32"))]
 mod sign_in;
+#[cfg(not(target_arch = "wasm32"))]
+mod tracks;
 
 #[cfg(target_arch = "wasm32")]
 fn main() {}
