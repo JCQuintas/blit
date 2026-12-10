@@ -76,14 +76,18 @@ for _ in range(60):  # library scan is async
     items = res["Items"]
     # The three clips of make-media.sh, each with the poster and the backdrop next to it.
     episodes = call("GET", "/Items", token=token,
-                    query={"userId": user_id, "recursive": "true", "includeItemTypes": "Episode"})["Items"]
+                    query={"userId": user_id, "recursive": "true", "includeItemTypes": "Episode",
+                           "fields": "MediaSources"})["Items"]
     # And what the files next to them say about them (make-media.sh, "about").
     if (len(items) >= 3 and all(i["ImageTags"].get("Primary") and i["BackdropImageTags"] for i in items)
             and all(i.get("CommunityRating") and i.get("PremiereDate") for i in items)
             # And the long clip's subtitles, which are files of their own.
             and any(stream.get("IsExternal") for i in items if "Long" in i["Name"]
                     for stream in (i.get("MediaSources") or [{}])[0].get("MediaStreams") or [])
-            and len(episodes) >= 4 and all(e["ImageTags"].get("Primary") for e in episodes)):
+            and len(episodes) >= 4 and all(e["ImageTags"].get("Primary") for e in episodes)
+            # And the second season's two audio tracks, which came later than its episodes.
+            and all(sum(stream["Type"] == "Audio" for stream in e["MediaSources"][0]["MediaStreams"]) == 2
+                    for e in episodes if e.get("ParentIndexNumber") == 2)):
         break
     time.sleep(2)
 

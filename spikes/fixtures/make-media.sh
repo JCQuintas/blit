@@ -50,16 +50,41 @@ artwork "$long" smptehdbars
 
 # A show of two seasons with two short episodes each, for everything that is about series:
 # small clips, a poster for the show, and a wide picture next to each episode.
+#
+# The second season's episodes have two audio tracks and two subtitle tracks inside the file,
+# English then Portuguese. The first audio track is the file's default and no subtitles are:
+# which ones play is for the server to say from what the user prefers. The second tone is
+# higher, and a subtitle line every five seconds says its language ("Line 5", "Linha 5").
 S="media/Shows/Spike Show (2026)"
 episode() { # <season> <episode> <lavfi source>
-  local dir file
+  local dir file lines word n tracks=()
   dir="$S/Season 0$1"
   file="$dir/Spike Show S0$1E0$2"
   mkdir -p "$dir"
-  [ -f "$file.mkv" ] || ffmpeg -hide_banner -loglevel error -y \
-    -f lavfi -i "$3=size=426x240:rate=24:duration=20" \
-    -f lavfi -i "sine=frequency=$((300 + 100 * $2)):duration=20" \
-    -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p -g 48 -c:a aac -b:a 64k "$file.mkv"
+  if [ ! -f "$file.mkv" ]; then
+    if [ "$1" = 2 ]; then
+      lines="$(mktemp -d)"
+      for word in Line Linha; do
+        for n in 0 5 10 15; do
+          printf '%d\n00:00:%02d,000 --> 00:00:%02d,000\n%s %d\n\n' \
+            $((n / 5 + 1)) "$n" $((n + 4)) "$word" "$n"
+        done > "$lines/$word.srt"
+      done
+      tracks=(-f lavfi -i "sine=frequency=900:duration=20" -i "$lines/Line.srt" -i "$lines/Linha.srt"
+        -map 0:v -map 1:a -map 2:a -map 3:s -map 4:s -c:s srt -default_mode infer_no_subs
+        -metadata:s:a:0 language=eng -metadata:s:a:1 language=por
+        -metadata:s:s:0 language=eng -metadata:s:s:1 language=por
+        # Said for each: ffmpeg marks the first track of a kind as the default otherwise.
+        -disposition:a:0 default -disposition:a:1 0 -disposition:s:0 0 -disposition:s:1 0)
+    fi
+    # Written this way for the bash of macOS, which takes an empty list for an unset one.
+    ffmpeg -hide_banner -loglevel error -y \
+      -f lavfi -i "$3=size=426x240:rate=24:duration=20" \
+      -f lavfi -i "sine=frequency=$((300 + 100 * $2)):duration=20" \
+      ${tracks[@]+"${tracks[@]}"} \
+      -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p -g 48 -c:a aac -b:a 64k "$file.mkv"
+    [ -z "${lines:-}" ] || rm -r "$lines"
+  fi
   [ -f "$file-thumb.jpg" ] || ffmpeg -hide_banner -loglevel error -y \
     -f lavfi -i "$3=size=640x360" -frames:v 1 -update 1 -q:v 3 "$file-thumb.jpg"
 }
