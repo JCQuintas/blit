@@ -35,6 +35,7 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] Resize the window: the grid reflows, pictures stay sharp.
 - [ ] Press `/` and type part of a name on the keyboard: results come as the typing pauses.
   Escape leaves the search.
+- [ ] On something half-watched, enter goes on from there and shift-enter starts it over.
 
 ## Playing (0013, 0017, 0018, 0024, 0025, 0030)
 

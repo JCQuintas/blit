@@ -38,7 +38,8 @@ actions!(
         ToggleWatched,
         ToggleFavourite,
         SignOut,
-        Search
+        Search,
+        OpenFromStart
     ]
 );
 
@@ -58,6 +59,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("up", MoveUp, context),
         KeyBinding::new("down", MoveDown, context),
         KeyBinding::new("enter", Open, context),
+        KeyBinding::new("shift-enter", OpenFromStart, context),
         KeyBinding::new("escape", Back, context),
         KeyBinding::new("backspace", Back, context),
         KeyBinding::new("w", ToggleWatched, context),
@@ -72,6 +74,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("up", MoveUp, searching),
         KeyBinding::new("down", MoveDown, searching),
         KeyBinding::new("enter", Open, searching),
+        KeyBinding::new("shift-enter", OpenFromStart, searching),
         KeyBinding::new("escape", Back, searching),
     ]);
 }
@@ -610,7 +613,10 @@ impl Browse {
     }
 
     /// Goes into what opens, plays what plays.
-    fn open(&mut self, index: usize, cx: &mut Context<Self>) {
+    ///
+    /// What plays goes on from where the user left off in it, unless `from_start` says to
+    /// begin it again.
+    fn open(&mut self, index: usize, from_start: bool, cx: &mut Context<Self>) {
         let Some(item) = self.card_item(index).cloned() else {
             return;
         };
@@ -620,7 +626,11 @@ impl Browse {
             self.reload(cx);
             cx.notify();
         } else if item.playable == Some(MediaKind::Video) {
-            cx.emit(self.run_from(index, item));
+            let mut play = self.run_from(index, item);
+            if from_start && let Some(picked) = play.items.get_mut(play.start) {
+                picked.user_data.resume_position = Duration::ZERO;
+            }
+            cx.emit(play);
         } else {
             log::warn!("{:?} neither opens nor plays as video", item.name);
         }
@@ -864,7 +874,7 @@ impl Browse {
             .flex_col()
             .gap(px(6.))
             .cursor_pointer()
-            .on_click(cx.listener(move |this, _, _, cx| this.open(index, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| this.open(index, false, cx)))
             .child(
                 div()
                     .relative()
@@ -1142,7 +1152,10 @@ impl Render for Browse {
             .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.updown(false, cx)))
             .on_action(cx.listener(|this, _: &MoveDown, _, cx| this.updown(true, cx)))
             .on_action(cx.listener(|this, _: &Open, _, cx| {
-                this.open(this.level().selected, cx);
+                this.open(this.level().selected, false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &OpenFromStart, _, cx| {
+                this.open(this.level().selected, true, cx);
             }))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
             .on_action(cx.listener(|_, _: &SignOut, _, cx| cx.emit(Leave)))

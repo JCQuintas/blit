@@ -23,6 +23,11 @@ missing above it.
 - The next item is handed to the player before the current one ends, as the session already
   did (ADR 0008, 0011); nothing new there.
 
+- **Shift-enter starts over** (added 2026-12-10). Enter goes on from where the user left off
+  in what is picked; shift-enter plays it from the beginning. Only the item picked: the ones
+  that follow it still go on from where they were left. Seen on the long clip left at 93.5 s:
+  enter was at 96.83 s after about three seconds, shift-enter at 3.50 s.
+
 ## Verified
 
 - Tests, in GPUI's test window with the fake player and two items: the second plays when the
