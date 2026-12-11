@@ -1337,6 +1337,11 @@ impl PlayerView {
             } else if !watching {
                 self.awake = None;
             }
+            // On Wayland it is asked for the window's surface, which the picture has.
+            #[cfg(target_os = "linux")]
+            if let Some(picture) = &mut self.picture {
+                picture.keep_awake(watching);
+            }
             // The window is called after what plays.
             if let Some(current) = session.queue().current() {
                 self.title.clone_from(&current.title);
@@ -1415,6 +1420,10 @@ impl PlayerView {
     /// does the same; this is for when the view outlives what it played, as at quitting.
     pub fn stop(&mut self) {
         self.awake = None;
+        #[cfg(target_os = "linux")]
+        if let Some(picture) = &mut self.picture {
+            picture.keep_awake(false);
+        }
         if let Some((system, _)) = &mut self.system {
             system.tell(None);
         }

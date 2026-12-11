@@ -125,4 +125,4 @@ Gate: format, lint for both targets and the tests pass.
 - In a list of things that are of no series, a language picked by hand in one item and
   subtitles the server draws in by its own memory in the next could both be on.
 - The web player draws nothing itself yet: there, all of this is the server's.
-- Not run on Linux yet.
+- On Linux since (2026-12-11, `docs/linux-runs.md`): five of these runs, with pictures.

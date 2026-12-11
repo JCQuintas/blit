@@ -301,3 +301,46 @@ The system's controls (ADR 0048), on a session bus started in the container, ask
 
 The marks these runs left on the Mac's test server were put back.
 The container, its image and the scratch directory were removed afterwards.
+
+## 2026-12-11, after `86c5d3a` (the display kept on, picture subtitles, a small window)
+
+ADRs 0030, 0049 and 0050, the tree that became the commit after that one. The same host, a
+fresh Arch container (mpv 0.42.0, sway 1.12, the NVIDIA card, 1920x1080), the Mac's test
+server reached through a tunnel. Built without debugging information, on half the cores.
+Format, lint and the build clean; 266 tests pass.
+
+The display kept on (ADR 0030), by asking sway once a second whether a window asks for it
+(`inhibit_idle` in its tree): `y`, `n`, or `-` where there is no window.
+
+| Run | Result |
+|---|---|
+| Blit plays a clip, is paused 10 s in for 6 s, plays on, ends after 20 s | `--yyyyyyyyyyynnnnnnyyyy---`; at 13.8 s of the clip |
+| Blitfin plays a movie, goes home 14 s in, plays what is selected there 8 s later | `--nyyyyyyyyyyyyynnnnnnnnnyyyyyyy---`; the second one's picture seen, 146 frames |
+| the same, what goes over the wire | a place below the window made, the display asked for on the window's surface; both taken back on the way home; both made again for the second one |
+| Blit, its window closed by the compositor | ends with 0; the asking, the place below the window and the picture's surface taken back |
+| Blit told to quit with its window open | ends with 0 |
+
+Subtitles that are pictures (ADR 0049), the last episode of the second season under a
+limit of 100 000 bits a second, the server made to forget before each run:
+
+| Run | Result |
+|---|---|
+| the French ones from the list | "French - PGSSUB (fra)", a track of the player's; three squares at 11 s, sharp, above the controls; kept `fra` |
+| the German ones by controller | "German - DVDSUB (in the picture)"; three squares at 10 s in the converted picture, the controller's line above; kept `deu` |
+| those, then the English ones of text | "English - SUBRIP (eng)"; kept `eng` |
+| the key four times | "German - DVDSUB (in the picture)" |
+| played as it is, the German ones | the track `deu`, the player's to draw: three squares at 11 s, sharp |
+
+A small window above the others (ADR 0050), which is not for Linux:
+
+| Run | Result |
+|---|---|
+| Blit, the key | the window as it was (1920 by 1080, as sway lays it out) |
+| Blit, the quality list's button on a controller | no list |
+| Blitfin, that list down to its end | "6 of 6: 1 Mbps": no row for it |
+
+Seen on the way: every run ends with two errors from the window toolkit's own graphics
+(`eglDestroyContext` and `eglTerminate`, code 0x3008), also one that only shows the grid.
+They come as the program is already leaving and nothing follows from them.
+
+The marks these runs left on the Mac's test server were put back.

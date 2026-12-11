@@ -74,4 +74,6 @@ Gate: format, lint for both targets and the tests pass.
   more than the level.
 - Where it sits: wherever it was. A corner of the screen would be the usual place.
 - Not kept: the next start is a window as ever.
-- Linux: nothing, as said above; X11 could. Windows: nothing is built there (ADR 0005).
+- Linux: nothing, as said above; X11 could. Run there since (2026-12-11,
+  `docs/linux-runs.md`): the key does nothing and no list has the row. Windows: nothing is
+  built there (ADR 0005).

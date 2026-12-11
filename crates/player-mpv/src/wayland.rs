@@ -7,6 +7,10 @@
 //!
 //! Two halves, as on macOS: [`WaylandVideo`] is the UI's, for keeping the picture the size of
 //! the window; [`Output`] is what the player keeps to stop the drawing before mpv goes away.
+//!
+//! The UI's half also asks the compositor to keep the display on while something is watched
+//! (docs/decisions/0030): on Wayland that is asked for a surface, and here is where the
+//! window's is at hand.
 
 use crate::ffi::{Core, render::RenderContext};
 use khronos_egl as egl;
@@ -28,6 +32,9 @@ use wayland_client::{
         wl_compositor::WlCompositor, wl_region::WlRegion, wl_registry::WlRegistry,
         wl_subcompositor::WlSubcompositor, wl_subsurface::WlSubsurface, wl_surface::WlSurface,
     },
+};
+use wayland_protocols::wp::idle_inhibit::zv1::client::{
+    zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1, zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
 };
 
 const EGL_PLATFORM_WAYLAND_KHR: egl::Enum = 0x31D8;
@@ -52,6 +59,8 @@ delegate_noop!(NoState: WlCompositor);
 delegate_noop!(NoState: WlSubcompositor);
 delegate_noop!(NoState: WlSubsurface);
 delegate_noop!(NoState: WlRegion);
+delegate_noop!(NoState: ZwpIdleInhibitManagerV1);
+delegate_noop!(NoState: ZwpIdleInhibitorV1);
 delegate_noop!(NoState: ignore WlSurface);
 
 /// What the UI thread and the render thread share.
@@ -69,9 +78,15 @@ pub struct WaylandVideo {
     // Kept so our objects stay attached to a queue.
     // ponytail: never dispatched after setup, because nothing here acts on an event. Dispatch
     // it when the surface has to follow outputs (fractional or per-output scale).
-    _queue: EventQueue<NoState>,
+    queue: EventQueue<NoState>,
     surface: WlSurface,
-    _subsurface: WlSubsurface,
+    subsurface: WlSubsurface,
+    /// The window's own surface.
+    window: WlSurface,
+    /// The compositor's way to be asked to keep the display on, if it has one.
+    inhibit: Option<ZwpIdleInhibitManagerV1>,
+    /// The asking, while it is asked.
+    inhibitor: Option<ZwpIdleInhibitorV1>,
     shared: Arc<Shared>,
     wake: mpsc::SyncSender<()>,
 }
@@ -101,6 +116,35 @@ impl WaylandVideo {
     /// Frames drawn so far, for checking that the picture is alive.
     pub fn frames_drawn(&self) -> u64 {
         self.shared.frames.load(Relaxed)
+    }
+
+    /// Asks the compositor to keep the display on for as long as the window shows, or stops
+    /// asking. Says whether it is being asked: a compositor need not have a way.
+    pub fn keep_awake(&mut self, on: bool) -> bool {
+        match (on, self.inhibitor.take(), &self.inhibit) {
+            (true, None, Some(manager)) => {
+                let handle = self.queue.handle();
+                self.inhibitor = Some(manager.create_inhibitor(&self.window, &handle, ()));
+                let _ = self.connection.flush();
+            }
+            (false, Some(inhibitor), _) => {
+                inhibitor.destroy();
+                let _ = self.connection.flush();
+            }
+            (_, kept, _) => self.inhibitor = kept,
+        }
+        self.inhibitor.is_some()
+    }
+}
+
+impl Drop for WaylandVideo {
+    /// The window outlives what played in it, and its connection all of this: nothing here
+    /// goes away by itself. The player has stopped drawing by now (`Output`).
+    fn drop(&mut self) {
+        self.keep_awake(false);
+        self.subsurface.destroy();
+        self.surface.destroy();
+        let _ = self.connection.flush();
     }
 }
 
@@ -175,6 +219,7 @@ pub(crate) unsafe fn create(
     let subcompositor: WlSubcompositor = globals
         .bind(&handle, 1..=1, ())
         .map_err(|error| format!("wl_subcompositor: {error}"))?;
+    let inhibit = globals.bind(&handle, 1..=1, ()).ok();
 
     // SAFETY: the caller vouches that `parent` is a live `wl_surface` on this display.
     let parent = unsafe { ObjectId::from_ptr(WlSurface::interface(), parent.as_ptr().cast()) }
@@ -223,9 +268,12 @@ pub(crate) unsafe fn create(
 
     let video = WaylandVideo {
         connection,
-        _queue: queue,
+        queue,
         surface,
-        _subsurface: subsurface,
+        subsurface,
+        window: parent,
+        inhibit,
+        inhibitor: None,
         shared: shared.clone(),
         wake: wake.clone(),
     };

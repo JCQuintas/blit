@@ -14,9 +14,10 @@ pub struct KeepAwake {
 impl KeepAwake {
     /// `reason` is for whoever looks at what keeps the machine awake (`pmset -g assertions` on
     /// macOS shows it).
-    // ponytail: macOS only. Elsewhere this holds nothing and the display sleeps as it would.
-    // Linux needs the idle-inhibit protocol on the window's Wayland surface, or the screen
-    // saver's D-Bus interface on X11; Windows SetThreadExecutionState.
+    // ponytail: macOS only. On Wayland it is asked for the window's surface, which the
+    // picture has (`player_mpv::WaylandVideo::keep_awake`). Elsewhere nothing is held and the
+    // display sleeps as it would: X11 needs the screen saver's D-Bus interface, Windows
+    // SetThreadExecutionState.
     pub fn new(reason: &str) -> Self {
         #[cfg(not(target_os = "macos"))]
         let _ = reason;

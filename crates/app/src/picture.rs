@@ -81,7 +81,7 @@ mod platform {
 
     pub(crate) enum Picture {
         /// A surface of the player's below the window's.
-        Wayland(player_mpv::WaylandVideo),
+        Wayland(Box<player_mpv::WaylandVideo>),
         /// A child window of mpv's over the window's content. Nothing the window draws shows
         /// over it (docs/decisions/0006).
         X11,
@@ -130,7 +130,7 @@ mod platform {
                     player
                         .attach_surface(surface)
                         .map_err(|error| error.to_string())?;
-                    Ok(Self::Wayland(video))
+                    Ok(Self::Wayland(Box::new(video)))
                 }
                 (RawWindowHandle::Xcb(window), _) => {
                     let surface = VideoSurface::Xcb {
@@ -162,6 +162,17 @@ mod platform {
             if let Self::Wayland(video) = self {
                 let (width, height, scale) = buffer_size(window);
                 video.set_size(width, height, scale);
+            }
+        }
+
+        /// Has the display kept on while the window shows, or no longer. Says whether it
+        /// is: the compositor may have no way to be asked.
+        pub(crate) fn keep_awake(&mut self, on: bool) -> bool {
+            match self {
+                Self::Wayland(video) => video.keep_awake(on),
+                // ponytail: nothing on X11, where the display sleeps as it would. The screen
+                // saver's D-Bus interface is the way there.
+                Self::X11 => false,
             }
         }
 

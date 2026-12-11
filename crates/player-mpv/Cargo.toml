@@ -34,6 +34,8 @@ khronos-egl = { version = "6", features = ["dynamic"] }
 wayland-backend = { version = "0.3.15", features = ["client_system"] }
 wayland-client = "0.31.11"
 wayland-egl = "0.32"
+# For asking the compositor to keep the display on (docs/decisions/0030).
+wayland-protocols = { version = "0.32.9", features = ["client", "unstable"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
