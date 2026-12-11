@@ -261,6 +261,13 @@ pub fn legend(says: &[(Button, &str)], cx: &App) -> Option<String> {
     Some(parts.join("   "))
 }
 
+/// What to press for something, for a card to say: `button` as the controller last used
+/// has it printed, or `key` while no controller has been used.
+pub fn press_name(button: Button, key: &'static str, cx: &App) -> &'static str {
+    cx.try_global::<InUse>()
+        .map_or(key, |in_use| in_use.0.label(button))
+}
+
 /// Gives the window a press as the key it stands for.
 pub fn press(press: Press, window: &mut Window, cx: &mut App) {
     if cx.try_global::<InUse>() != Some(&InUse(press.kind)) {

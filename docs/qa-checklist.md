@@ -157,6 +157,12 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] Leave the pointer still: the controls go away after three seconds and come back when it
   moves. Does the pointer itself stay visible over the picture? (It does; hiding it is not
   built.)
+- [ ] Open a list (subtitles, quality; in Blitfin genre, year, the things to do), move with
+  the keys and rest the pointer on another row: the ring says where the keys are, the
+  shade where the pointer is. Is the ring easy enough to see, over a bright picture too?
+  (0051)
+- [ ] With a controller: the card of what is next and the card for skipping name its
+  buttons, as that controller has them printed. (0051; the card for skipping was not seen)
 - [ ] Click the audio and subtitle buttons on a file with several tracks and pick from the
   lists. Subtitles show.
 - [ ] In Blitfin, click the quality button while something plays and pick a low limit: the

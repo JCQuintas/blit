@@ -343,4 +343,15 @@ Seen on the way: every run ends with two errors from the window toolkit's own gr
 (`eglDestroyContext` and `eglTerminate`, code 0x3008), also one that only shows the grid.
 They come as the program is already leaving and nothing follows from them.
 
+What the keys are on (ADR 0051), the tree that became the commit after `39720ce`, built
+again in the same container:
+
+| Run | Result |
+|---|---|
+| a movie, the subtitles list, up, the pointer moved onto its last row | "1 of 3: None"; in a picture: a ring and the shade on that row, the shade alone under the pointer, the check on the English ones |
+| home, the list of things to do, by controller | five rows, on the first; in a picture: a ring on it |
+| "Switch user" at home | the form, on who signed in before (`on=0`); in a picture: the ring there, the caret in the password field, the button dim |
+| from home, down, enter, a controller's button, to 17 s of the episode | "Spike Show S02E01 in 4 s"; in a picture: "Play now (RB)", "Stop after this (B)" |
+
 The marks these runs left on the Mac's test server were put back.
+The container, its image and the scratch directory were removed afterwards.

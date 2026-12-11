@@ -1281,6 +1281,13 @@ impl Browse {
                 .rounded_md()
                 .text_sm()
                 .cursor_pointer()
+                // The row the keys are on has a ring; the pointer's only the shade.
+                .border_1()
+                .border_color(if Some(index) == selected {
+                    rgb(0x60a5fa).into()
+                } else {
+                    gpui::transparent_black()
+                })
                 .when(Some(index) == selected, |row| row.bg(rgb(0x1f2937)))
                 .hover(|style| style.bg(rgb(0x1f2937)))
                 .child(name)

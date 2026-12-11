@@ -475,7 +475,10 @@ impl SignInForm {
     }
 
     fn field(&self, index: usize, cx: &mut Context<Self>) -> Stateful<Div> {
-        let current = index == self.current && !self.busy && self.picking.is_none();
+        // Typing goes to this field, also while something offered is lit; enter does not
+        // then, and the ring is the offer's.
+        let current = index == self.current && !self.busy;
+        let ringed = current && self.picking.is_none();
         let text = &self.fields[index];
         let shown = if index == PASSWORD {
             "•".repeat(text.chars().count())
@@ -507,11 +510,7 @@ impl SignInForm {
                     .rounded_md()
                     .bg(rgb(0x111827))
                     .border_1()
-                    .border_color(if current {
-                        rgb(0x60a5fa)
-                    } else {
-                        rgb(0x374151)
-                    })
+                    .border_color(if ringed { rgb(0x60a5fa) } else { rgb(0x374151) })
                     .child(shown)
                     // Where the next character goes.
                     .when(current, |field| {
@@ -564,8 +563,11 @@ impl Render for SignInForm {
             .items_center()
             .justify_center()
             .rounded_md()
+            // Dimmer while enter would take what is offered and lit instead.
             .bg(if self.busy {
                 rgb(0x374151)
+            } else if self.picking.is_some() {
+                rgb(0x1e3a8a)
             } else {
                 rgb(0x2563eb)
             })

@@ -875,7 +875,11 @@ impl PlayerView {
             // A click here is for the card, not for the picture behind it.
             .occlude()
             .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
-            .child(format!("{} (enter)", skip_label(segment.kind)))
+            .child(format!(
+                "{} ({})",
+                skip_label(segment.kind),
+                pad::press_name(pad::Button::Accept, "enter", cx)
+            ))
             .on_click(cx.listener(|this, _, _, cx| this.skip(cx)))
     }
 
@@ -903,7 +907,10 @@ impl PlayerView {
     /// The card that says what follows, to start it now or to let this be the last. It sits
     /// above the control bar, or where that would be.
     fn next_card(&self, title: String, seconds: u64, cx: &mut Context<Self>) -> Div {
-        let choice = |name: &'static str, label: &'static str| {
+        // What to press, in the words of what is being pressed.
+        let now = pad::press_name(pad::Button::RightBumper, "n", cx);
+        let stay = pad::press_name(pad::Button::Back, "esc", cx);
+        let choice = |name: &'static str, label: String| {
             div()
                 .id(name)
                 .debug_selector(|| name.to_owned())
@@ -942,11 +949,11 @@ impl PlayerView {
                 div()
                     .flex()
                     .gap_2()
-                    .child(choice("next-now", "Play now (n)").on_click(
+                    .child(choice("next-now", format!("Play now ({now})")).on_click(
                         cx.listener(|this, _, _, cx| this.press(PlaybackCommand::Next, cx)),
                     ))
                     .child(
-                        choice("next-stay", "Stop after this (esc)")
+                        choice("next-stay", format!("Stop after this ({stay})"))
                             .on_click(cx.listener(|this, _, _, cx| this.stay(cx))),
                     ),
             )
@@ -1261,6 +1268,13 @@ impl PlayerView {
                 .py_1()
                 .rounded_md()
                 .cursor_pointer()
+                // The row the keys are on has a ring; the pointer's only the shade.
+                .border_1()
+                .border_color(if index == self.menu_row {
+                    rgb(0x60a5fa).into()
+                } else {
+                    gpui::transparent_black()
+                })
                 .when(index == self.menu_row, |row| row.bg(rgba(0xffffff26)))
                 .hover(|style| style.bg(rgba(0xffffff26)))
                 .child(mark)
@@ -2157,8 +2171,14 @@ mod tests {
 
         // Before the intro there is nothing to skip: enter does nothing, accept pauses.
         assert_eq!(offered(cx), None);
+        // A card names the key to press until a controller is used, and then its button.
+        let named = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| pad::press_name(pad::Button::Accept, "enter", cx))
+        };
+        assert_eq!(named(cx), "enter");
         cx.simulate_keystrokes("enter");
         accept(cx);
+        assert_eq!(named(cx), "A");
         assert_eq!(handle.calls(), [Call::SetPaused(true)]);
         accept(cx);
         hear(&view, &handle, cx);
