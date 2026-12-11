@@ -407,3 +407,4 @@ saver that writes down what it is asked:
 | no bus at all | plays, ends with 0; "not asked", the bus's address not there |
 
 The marks these runs left on the Mac's test server were put back.
+The container, its image and the scratch directory were removed afterwards.
