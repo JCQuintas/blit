@@ -1,0 +1,102 @@
+# Building
+
+Blit and Blitfin are one Rust workspace (`crates/`, the root `Cargo.toml`). What is not Rust
+is **libmpv**, which plays everything, and on Linux a few libraries the window toolkit and
+game controllers want. Nothing is bundled: all of it comes from the system.
+
+## The toolchain
+
+`rustup` reads `rust-toolchain.toml` and installs what it names (Rust 1.100.0 with `rustfmt`,
+`clippy` and the `wasm32-unknown-unknown` target) the first time `cargo` runs inside the
+repository. Run `cargo` from inside it for that reason.
+
+```sh
+cargo run -p blit -- <file or address>
+cargo run -p blitfin
+```
+
+## libmpv
+
+`crates/player-mpv` links the system's `libmpv` (`#[link(name = "mpv")]`): the library and,
+to build, the linker's way to find it. No headers are needed, the declarations are written
+out in `crates/player-mpv/src/ffi.rs`. Its `build.rs` asks `pkg-config` where `mpv`'s
+libraries are and adds that to the linker's search; without `pkg-config` the linker's own
+places have to do.
+
+Version 0.42.0 is what was built against and run on both systems below.
+
+### macOS
+
+```sh
+brew install mpv pkgconf
+```
+
+Homebrew keeps the library out of the linker's usual places, which is what `build.rs` and
+`pkg-config` are for. Tried on Apple silicon.
+
+Nothing is signed or packaged yet: `cargo run` and the programs in `target/` are all there
+is. A program handed to somebody else would have to bring libmpv and what it needs along.
+
+### Linux
+
+Arch, as the test runs use it (`docs/linux-runs.md`):
+
+```sh
+pacman -S --needed base-devel rustup git pkgconf cmake clang \
+    mpv wayland wayland-protocols libxkbcommon libxkbcommon-x11 libxcb libx11 mesa libglvnd \
+    vulkan-icd-loader vulkan-headers libva fontconfig freetype2 alsa-lib openssl
+```
+
+That set builds and runs; not every package in it was shown to be needed.
+
+Debian and Ubuntu, as `.github/workflows/ci.yml` has it (this built, linted and tested the
+workspace in an `ubuntu:24.04` container):
+
+```sh
+apt-get install libmpv-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+    libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev
+```
+
+besides a C compiler and linker (`build-essential`) and `pkg-config`.
+
+- `libudev` is for game controllers (`gilrs`).
+- The picture on Wayland is drawn through EGL, loaded when the program runs (`libEGL`, from
+  Mesa or the graphics card's own driver).
+- On an immutable system (Fedora Silverblue, Bazzite) none of this can be installed on the
+  host: build and run in a container, as the test runs do.
+
+To run: a Wayland compositor, or X11 (where the picture covers the controls,
+docs/decisions/0017). Nothing is packaged yet; a Flatpak is the plan.
+
+### Windows
+
+Not built yet (docs/decisions/0005). The CI is written to lint and test the crates without
+a window or a player there and to leave `player-mpv`, `app` and the two programs out.
+
+## The web
+
+Only the crates both targets share are built for it so far, as a check:
+
+```sh
+cargo clippy --target wasm32-unknown-unknown -- -D warnings
+```
+
+`spikes/web` holds what was tried in a browser, as its own workspace.
+
+## Before a commit
+
+From the repository root:
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo clippy --target wasm32-unknown-unknown -- -D warnings
+cargo test
+cargo tree -p blit -e normal | grep -i jellyfin   # has to print nothing
+```
+
+`cargo test` plays short clips with libmpv, without sound or picture. The tests against a
+live Jellyfin server run only where `BLITFIN_TEST_SERVER` names one (see `CLAUDE.md`).
+
+`.github/workflows/ci.yml` does the same on Linux, macOS and, in part, Windows. It has
+never run: the repository has no remote yet.
