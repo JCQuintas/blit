@@ -704,6 +704,24 @@ fn what_was_chosen_by_hand_is_chosen_again_in_what_follows_by_language() {
         [Call::SelectTrack(TrackKind::Subtitle, None)]
     );
 
+    // Portuguese by hand again, and the file opened anew: Portuguese again.
+    assert_eq!(opened(&mut f, true), []);
+    let portuguese = PlaybackCommand::SelectTrack(TrackKind::Subtitle, Some(TrackId(1)));
+    f.press(portuguese.clone());
+    assert_eq!(
+        opened(&mut f, true),
+        [Call::SelectTrack(TrackKind::Subtitle, Some(TrackId(1)))]
+    );
+    // Then something by hand that is no track of the player's, as subtitles are that a
+    // source draws into the picture: French, which this file has no track in. Portuguese
+    // is not gone back to beside it.
+    f.session.wish(TrackKind::Subtitle, Some("fra".to_owned()));
+    assert_eq!(opened(&mut f, true), []);
+    // The like without a language: nothing is wished, and nothing gone back to.
+    f.press(portuguese);
+    f.session.wish(TrackKind::Subtitle, None);
+    assert_eq!(opened(&mut f, true), []);
+
     // Other things to play: nothing is wished any more.
     let (_, items) = Fixture::new(1, Box::new(LocalAuthority));
     f.press(PlaybackCommand::SetQueue { items, start: 0 });

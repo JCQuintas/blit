@@ -72,7 +72,7 @@ Gate: format, lint for both targets and the tests pass.
 ## Not done, not verified
 
 - **Subtitles of a conversion** are as before: those the server hands over as files beside
-  it. Burned-in subtitles are not built. (What a series keeps of them holds for a
+  it. Burned-in subtitles are not built (they are since ADR 0049). (What a series keeps of them holds for a
   conversion since ADR 0043.)
 - A track picked in the player and the quality then turned down far enough to convert: not
   tried in a run, since no step of the quality list is below what the test clips take.

@@ -55,6 +55,8 @@ Jellyfin client on GPUI (desktop + web).
   `BLITFIN_CONFIG_DIR` moves them, `BLITFIN_CACHE_DIR` its cached pictures. Among them is
   what was picked for each series, its audio and its subtitles (`k-series-tracks`,
   docs/decisions/0041): remove it before a scripted run that looks at which tracks are on.
+  The server too goes back to the subtitles an item was last played with, until the item
+  is marked unwatched.
   `k-audio-passthrough` is `1` where surround sound is handed to the audio device undecoded
   (docs/decisions/0045; the switch is the last row of the player's audio list, and a
   scripted run says `passed=true` when it happens, which takes a file with such sound).
@@ -85,7 +87,10 @@ Jellyfin client on GPUI (desktop + web).
   files, a second season with two languages of audio and subtitles inside, what is said
   about them (`.nfo` files), and a library of 120 small movies ("Stacks") for grids to scroll
   included, come from
-  `spikes/fixtures/make-media.sh`;
+  `spikes/fixtures/make-media.sh`. The last episode of that season also has subtitles that
+  are pictures (`spikes/fixtures/make_pgs.py`, docs/decisions/0049): French ones as a
+  Blu-ray disc has them, which come as a file beside a conversion, and German ones as a
+  DVD has them, which the server can only draw into a conversion's picture.
   `spikes/fixtures/jellyfin_setup.py` makes the server pick up what was added, make the
   small pictures a seek bar shows (docs/decisions/0033), puts together a playlist
   ("Spike Mix") and a collection ("Spike Pair"), and makes a second user, `guest`.

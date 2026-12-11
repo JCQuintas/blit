@@ -52,15 +52,32 @@ pub struct PlaybackSource {
     pub subtitle_languages: Vec<Option<String>>,
     /// Every audio stream the item has, whatever plays: a conversion has one of them in it,
     /// and another is had by asking again ([`Jellyfin::playback_source_with`]).
-    pub audio_choices: Vec<AudioChoice>,
+    pub audio_choices: Vec<StreamChoice>,
+    /// The subtitles the server can deliver only drawn into the picture of a conversion:
+    /// they are pictures themselves, as discs have them, and cannot be handed to the player
+    /// beside it. Empty for a file played as it is, whose player draws them.
+    pub drawn_choices: Vec<StreamChoice>,
+    /// The one of them that is drawn into this conversion.
+    pub drawn: Option<i32>,
 }
 
-/// One of the audio streams an item has.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AudioChoice {
-    /// The media source it is a stream of. The server takes a stream's number only
-    /// together with this (seen on 12.4.0: alone, the number is passed over).
+/// The streams the server is asked to deliver an item with, where it would pick others.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Wanted {
+    /// The media source they are streams of ([`PlaybackSource::media_source_id`]). The
+    /// server takes a stream's number only together with this (seen on 12.4.0: alone, the
+    /// number is passed over).
     pub source: String,
+    /// The audio a conversion is to have in it: one of [`PlaybackSource::audio_choices`].
+    pub audio: Option<i32>,
+    /// The subtitles to have on from the start: the server's number for them, or -1 for
+    /// none. One of [`PlaybackSource::drawn_choices`] is drawn into a conversion's picture.
+    pub subtitles: Option<i32>,
+}
+
+/// One of the streams an item has, to ask for it by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamChoice {
     /// The server's number for it.
     pub stream: i32,
     /// What the server calls it: its words for the language, the format and the channels.
@@ -175,16 +192,17 @@ impl Jellyfin {
             .await
     }
 
-    /// The same, with the audio stream the server is to put into a conversion: one of
-    /// [`PlaybackSource::audio_choices`] of an earlier answer. `None` leaves the pick to the
-    /// server. A file played as it is has all of them anyway, and starts with that one.
+    /// The same, with the streams the server is to deliver it with, from an earlier answer:
+    /// the audio it puts into a conversion, the subtitles it has on or draws into one.
+    /// `None` leaves the pick to the server. A file played as it is has all of them anyway,
+    /// and starts with those.
     pub async fn playback_source_with(
         &self,
         item: &ItemId,
         kind: MediaKind,
         capabilities: &PlayerCapabilities,
         max_bitrate: Option<u32>,
-        audio: Option<&AudioChoice>,
+        wanted: Option<&Wanted>,
     ) -> Result<PlaybackSource> {
         let user_id = self.user_id()?;
         let item_id = parse_id(item)?;
@@ -193,8 +211,9 @@ impl Jellyfin {
             user_id: Some(user_id),
             max_streaming_bitrate: profile.max_streaming_bitrate,
             device_profile: Some(profile),
-            media_source_id: audio.map(|audio| audio.source.clone()),
-            audio_stream_index: audio.map(|audio| audio.stream),
+            media_source_id: wanted.map(|wanted| wanted.source.clone()),
+            audio_stream_index: wanted.and_then(|wanted| wanted.audio),
+            subtitle_stream_index: wanted.and_then(|wanted| wanted.subtitles),
             ..Default::default()
         };
         let answer = self
@@ -258,21 +277,35 @@ impl Jellyfin {
         } else {
             (None, None)
         };
+        let choice = |stream: &types::MediaStream, kind: &str| {
+            let number = stream.index?;
+            let called = [&stream.display_title, &stream.title, &stream.language];
+            let name = called.into_iter().flatten().next().cloned();
+            Some(StreamChoice {
+                stream: number,
+                name: name.unwrap_or_else(|| format!("{kind} {number}")),
+                language: stream.language.clone(),
+            })
+        };
         let audio_choices = streams
             .iter()
             .filter(|stream| stream.type_ == Some(types::MediaStreamType::Audio))
-            .filter_map(|stream| {
-                let number = stream.index?;
-                let called = [&stream.display_title, &stream.title, &stream.language];
-                let name = called.into_iter().flatten().next().cloned();
-                Some(AudioChoice {
-                    source: media_source_id.clone(),
-                    stream: number,
-                    name: name.unwrap_or_else(|| format!("Audio {number}")),
-                    language: stream.language.clone(),
-                })
-            })
+            .filter_map(|stream| choice(stream, "Audio"))
             .collect();
+        // What the server says it would "encode": only a conversion has a picture to draw
+        // them into.
+        let drawn_choices: Vec<StreamChoice> = streams
+            .iter()
+            .filter(|stream| {
+                !direct
+                    && stream.type_ == Some(types::MediaStreamType::Subtitle)
+                    && stream.delivery_method == Some(types::SubtitleDeliveryMethod::Encode)
+            })
+            .filter_map(|stream| choice(stream, "Subtitles"))
+            .collect();
+        let drawn = source
+            .default_subtitle_stream_index
+            .filter(|on| drawn_choices.iter().any(|choice| choice.stream == *on));
         let said: Vec<(i32, Option<String>)> = streams
             .iter()
             .filter_map(|stream| Some((stream.index?, stream.language.clone())))
@@ -344,6 +377,8 @@ impl Jellyfin {
             audio_languages,
             subtitle_languages,
             audio_choices,
+            drawn_choices,
+            drawn,
         })
     }
 }

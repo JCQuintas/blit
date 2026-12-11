@@ -90,7 +90,7 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   follows still follow? (0037)
 - [ ] At home, Collections, then "Spike Pair": its two movies. One plays alone. (0037)
 
-## Playing (0013, 0017, 0018, 0024, 0025, 0030, 0032, 0033, 0041, 0042, 0045, 0046)
+## Playing (0013, 0017, 0018, 0024, 0025, 0030, 0032, 0033, 0041, 0042, 0045, 0046, 0049)
 
 - [ ] On an episode with audio in two languages, pick the other one, and subtitles. Leave,
   and play another episode of that series from the grid: it starts in that language with
@@ -104,6 +104,15 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   quality back up: still that language. (0042)
 - [ ] Play something as it is, pick the other audio, then turn the quality down until it
   is converted: still the audio picked. (0042; not tried by script)
+- [ ] **With a real disc's rip**: something with a Blu-ray's own subtitles (PGS), as it is
+  and with the quality turned down until it is converted. They show either way, in the
+  right place and at the right time, with their colours and fades, and move above the
+  controls; forced captions alone, where the disc has such. (0049; only pictures written
+  for the test were ever played)
+- [ ] The same with a DVD's subtitles (VobSub). Converted, their row says "(in the
+  picture)", picking it takes a moment, and they are part of the picture: under the
+  controls when these show. Pick others, and none: gone after a moment. Does the wait
+  feel acceptable, and should something say that it is the server's doing? (0049)
 - [ ] **With a receiver or a sound bar** on HDMI or an optical link: play something with
   Dolby Digital or DTS sound, open the audio list (`shift-a`, north on a controller) and
   pick "Pass through to a receiver". The title says "sound passed through", the receiver

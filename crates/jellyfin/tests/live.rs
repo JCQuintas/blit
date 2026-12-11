@@ -19,6 +19,7 @@ use domain::{
 use jellyfin::{
     ClientIdentity, Error, Incoming, ItemQuery, Jellyfin, NowPlaying, Only, PlayMethod, PlayOrder,
     PlaybackSource, RemoteCommand, RemoteKey, ServerClock, SocketHandlers, SocketProtocol, SortBy,
+    Wanted,
 };
 
 #[tokio::test]
@@ -1338,8 +1339,13 @@ async fn a_conversion_comes_with_the_audio_asked_for() {
 
     for choice in offered {
         // Asked for with either, that one is in it.
+        let wanted = Wanted {
+            source: converted.media_source_id.clone(),
+            audio: Some(choice.stream),
+            subtitles: None,
+        };
         let with = client
-            .playback_source_with(&item, MediaKind::Video, &anything, limit, Some(choice))
+            .playback_source_with(&item, MediaKind::Video, &anything, limit, Some(&wanted))
             .await
             .unwrap();
         assert_eq!(with.method, PlayMethod::Transcode);
@@ -1350,7 +1356,7 @@ async fn a_conversion_comes_with_the_audio_asked_for() {
 
         // The file as it is has both, and starts with the one asked for.
         let whole = client
-            .playback_source_with(&item, MediaKind::Video, &anything, None, Some(choice))
+            .playback_source_with(&item, MediaKind::Video, &anything, None, Some(&wanted))
             .await
             .unwrap();
         assert_eq!(whole.method, PlayMethod::DirectPlay);
@@ -1360,4 +1366,127 @@ async fn a_conversion_comes_with_the_audio_asked_for() {
         let track = at.and_then(|at| u32::try_from(at + 1).ok());
         assert_eq!(whole.audio_track, track);
     }
+}
+
+#[tokio::test]
+async fn a_conversion_comes_with_subtitles_drawn_into_its_picture() {
+    let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
+        eprintln!("skipped: BLITFIN_TEST_SERVER is not set");
+        return;
+    };
+    let identity = ClientIdentity {
+        client: "Blitfin".into(),
+        device: "live test".into(),
+        device_id: "blitfin-live-drawn".into(),
+        version: "0.1.0".into(),
+    };
+    let mut client = Jellyfin::new(&server, identity).unwrap();
+    client.sign_in("spike", "spike").await.unwrap();
+    // An episode with English and Portuguese subtitles of text, and with ones that are
+    // pictures (`spikes/fixtures/make_pgs.py`): French as Blu-ray discs have them, German
+    // as DVDs do. It takes some 140 000 bits a second.
+    let found = client
+        .items(&ItemQuery {
+            recursive: true,
+            kinds: vec![ItemKind::Episode],
+            search: Some("S02E02".into()),
+            ..ItemQuery::default()
+        })
+        .await
+        .unwrap();
+    let item = found.items.into_iter().next().expect("the episode").id;
+    // A player that shows every kind itself, and reads the ones of a Blu-ray disc from a
+    // file as well, as the one for the desktop does.
+    let can = PlayerCapabilities {
+        video: VideoCapabilities {
+            direct: vec![VideoFormat::default()],
+            converted: Some(VideoFormat {
+                containers: vec![Container::Ts],
+                video_codecs: vec![VideoCodec::H264],
+                audio_codecs: vec![AudioCodec::Aac],
+            }),
+        },
+        subtitles: vec![
+            (SubtitleFormat::Srt, SubtitleDelivery::Embedded),
+            (SubtitleFormat::Pgs, SubtitleDelivery::Embedded),
+            (SubtitleFormat::VobSub, SubtitleDelivery::Embedded),
+            (SubtitleFormat::Srt, SubtitleDelivery::External),
+            (SubtitleFormat::Pgs, SubtitleDelivery::External),
+        ],
+        ..PlayerCapabilities::default()
+    };
+
+    // As it is, all four are inside the file, and the player's to draw.
+    let whole = client
+        .playback_source(&item, MediaKind::Video, &can, None)
+        .await
+        .unwrap();
+    assert_eq!(whole.method, PlayMethod::DirectPlay);
+    assert_eq!(whole.subtitle_streams, [3, 4, 5, 6]);
+    assert_eq!((whole.drawn_choices.len(), whole.drawn), (0, None));
+
+    // Converted, those of text come as files beside it, and so do the pictures of a
+    // Blu-ray disc. Those of a DVD do not: they can only be in the picture. Which are on
+    // when nothing is asked for is not looked at here: the server goes back to what this
+    // user last played the episode with.
+    let limit = Some(100_000);
+    let converted = client
+        .playback_source(&item, MediaKind::Video, &can, limit)
+        .await
+        .unwrap();
+    assert_eq!(converted.method, PlayMethod::Transcode);
+    assert_eq!(converted.subtitle_streams, [3, 4, 5]);
+    // The file of pictures is what a disc has: it starts with "PG".
+    let pictures = &converted.subtitles[2];
+    assert_eq!(pictures.language.as_deref(), Some("fra"));
+    let file = reqwest::get(&pictures.url).await.unwrap();
+    assert_eq!(file.status().as_u16(), 200);
+    assert!(file.bytes().await.unwrap().starts_with(b"PG"));
+    let offered: Vec<_> = converted
+        .drawn_choices
+        .iter()
+        .map(|choice| (choice.stream, choice.language.as_deref()))
+        .collect();
+    assert_eq!(offered, [(6, Some("deu"))]);
+    assert!(!converted.drawn_choices[0].name.is_empty());
+
+    let ask = async |subtitles: i32, limit: Option<u32>| {
+        let wanted = Wanted {
+            source: converted.media_source_id.clone(),
+            audio: None,
+            subtitles: Some(subtitles),
+        };
+        client
+            .playback_source_with(&item, MediaKind::Video, &can, limit, Some(&wanted))
+            .await
+            .unwrap()
+    };
+    let on = |source: &PlaybackSource| -> Vec<i32> {
+        let files = source.subtitles.iter().filter(|file| file.on);
+        files.map(|file| file.stream).collect()
+    };
+    // Asked for with them, the server says they are on, and the conversion it names is
+    // one with them drawn in. No file beside it is on.
+    let with = ask(6, limit).await;
+    assert_eq!((with.method, with.drawn), (PlayMethod::Transcode, Some(6)));
+    assert!(with.url.contains("SubtitleStreamIndex=6"));
+    assert!(with.url.contains("SubtitleMethod=Encode"));
+    assert_eq!(on(&with), Vec::<i32>::new());
+    assert_eq!(fetch_start(&with).await.0, 200);
+    // Asked for with ones that come as a file, of text or of pictures, that file is on and
+    // nothing is in the picture.
+    for stream in [3, 5] {
+        let beside = ask(stream, limit).await;
+        assert_eq!((beside.drawn, on(&beside)), (None, vec![stream]));
+        assert!(!beside.url.contains("SubtitleStreamIndex"));
+    }
+    // Asked for with none (-1), neither.
+    let none = ask(-1, limit).await;
+    assert_eq!((none.drawn, on(&none)), (None, vec![]));
+    assert!(!none.url.contains("SubtitleStreamIndex"));
+
+    // The file as it is starts with those of a DVD on: the fourth subtitles inside it.
+    let whole = ask(6, None).await;
+    assert_eq!(whole.method, PlayMethod::DirectPlay);
+    assert_eq!((whole.subtitle_track, whole.drawn), (Some(4), None));
 }

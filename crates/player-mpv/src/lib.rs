@@ -491,6 +491,9 @@ impl Player for MpvPlayer {
                 (Vtt, External),
                 (Ass, External),
                 (Ssa, External),
+                // Beside a video it converts, a server hands these over as the file a disc
+                // has them in, which is read as any other.
+                (Pgs, External),
             ],
         }
     }

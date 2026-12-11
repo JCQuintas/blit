@@ -181,6 +181,17 @@ impl PlaybackSession {
         }
     }
 
+    /// Notes something chosen by hand that is no track of the player's to switch to, as
+    /// subtitles are that a source draws into the picture: by its language, to choose the
+    /// like of it in what follows, and not what was chosen before it. With no language
+    /// said, nothing is wished.
+    pub fn wish(&mut self, kind: TrackKind, language: Option<String>) {
+        match language {
+            Some(language) => self.wished.insert(kind, Some(language)),
+            None => self.wished.remove(&kind),
+        };
+    }
+
     /// Switches to what was chosen by hand earlier in this queue, among the tracks of the
     /// item just opened.
     fn follow_wishes(&mut self) {

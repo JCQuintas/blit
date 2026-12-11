@@ -44,6 +44,18 @@ pub enum Numbered {
     Track(TrackId),
     /// One of [`Source::audio`], by its place there.
     Audio(usize),
+    /// One of [`Source::drawn`], by its place there.
+    Drawn(usize),
+}
+
+/// Subtitles a source can draw into the picture of what it plays.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Drawn {
+    pub name: String,
+    /// The language they say they are in: what is looked for in what plays next.
+    pub language: Option<String>,
+    /// They are in the picture now.
+    pub on: bool,
 }
 
 /// One of the ways a source can deliver what it plays, for the user to pick among.
@@ -91,6 +103,18 @@ pub trait Source {
     /// The user picked the one at `index` of [`Source::audio`] for `item`. The window has it
     /// located again right away.
     fn set_audio(&mut self, _item: &ItemId, _index: usize) {}
+
+    /// The subtitles `item` can be had with that are no track of the player's: the source
+    /// draws them into the picture, as a server does that converts a video whose subtitles
+    /// are pictures themselves. They are listed after the player's own.
+    fn drawn(&self, _item: &ItemId) -> Vec<Drawn> {
+        Vec::new()
+    }
+
+    /// The user picked the one at `index` of [`Source::drawn`] for `item`. The window has it
+    /// located again right away. While one of them is on, [`Source::picked`] with subtitles
+    /// says that it no longer is to be, and the window has the item located again as well.
+    fn set_drawn(&mut self, _item: &ItemId, _index: usize) {}
 
     /// Whether the stretches of [`Located::segments`] are skipped as they begin, without
     /// anybody asking: asked each time one begins, so a change holds at once.

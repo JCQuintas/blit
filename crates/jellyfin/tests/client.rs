@@ -11,7 +11,7 @@ use domain::{
 };
 use jellyfin::{
     ClientIdentity, Error, ItemQuery, Jellyfin, NowPlaying, Only, PlayMethod, ServerClock,
-    ServerTime, Session, SortBy, SubtitleFile,
+    ServerTime, Session, SortBy, SubtitleFile, Wanted,
 };
 use serde_json::{Value, json};
 use std::{collections::HashMap, time::Duration};
@@ -1168,7 +1168,7 @@ async fn the_tracks_the_server_picks_inside_a_file_are_counted_as_a_player_count
     // it is of, and the conversion it answers with has that one in it.
     converted["MediaSources"][0]["DefaultAudioStreamIndex"] = json!(1);
     let of = converted["MediaSources"][0]["Id"].clone();
-    assert_eq!(json!(picked.audio_choices[0].source), of);
+    assert_eq!(json!(picked.media_source_id), of);
     Mock::given(method("POST"))
         .and(path(format!("/Items/{}/PlaybackInfo", hyphenated(id))))
         .and(body_partial_json(
@@ -1184,12 +1184,82 @@ async fn the_tracks_the_server_picks_inside_a_file_are_counted_as_a_player_count
             MediaKind::Video,
             &plays_any_video(),
             None,
-            Some(&picked.audio_choices[0]),
+            Some(&Wanted {
+                source: picked.media_source_id.clone(),
+                audio: Some(1),
+                subtitles: None,
+            }),
         )
         .await
         .unwrap();
     assert_eq!(english.audio_streams, [1]);
     assert_eq!(english.audio_languages, languages(&["eng"]));
+    // Nothing in it is subtitles made of pictures.
+    assert_eq!((english.drawn_choices, english.drawn), (vec![], None));
+
+    // Subtitles that are pictures, as the server lists those of a DVD in a conversion: it
+    // can only draw them in. After what the test server says of such a stream.
+    let pictures = json!({
+        "Type": "Subtitle", "Index": 5, "Codec": "DVDSUB", "Language": "deu",
+        "DisplayTitle": "German - DVDSUB", "IsExternal": false,
+        "IsTextSubtitleStream": false, "DeliveryMethod": "Encode"
+    });
+    let streams = converted["MediaSources"][0]["MediaStreams"].as_array_mut();
+    streams.unwrap().push(pictures);
+    answer(&converted).mount(&server).await;
+    let offered = ask().await;
+    let drawable: Vec<_> = offered
+        .drawn_choices
+        .iter()
+        .map(|choice| {
+            (
+                choice.stream,
+                choice.name.as_str(),
+                choice.language.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(drawable, [(5, "German - DVDSUB", Some("deu"))]);
+    assert_eq!(offered.drawn, None);
+    // They are no track of the player's and no file.
+    assert_eq!(offered.subtitle_streams, Vec::<i32>::new());
+
+    // Asked for with them, the server is told so, and says they are on: drawn in.
+    converted["MediaSources"][0]["DefaultSubtitleStreamIndex"] = json!(5);
+    Mock::given(method("POST"))
+        .and(path(format!("/Items/{}/PlaybackInfo", hyphenated(id))))
+        .and(body_partial_json(
+            json!({ "SubtitleStreamIndex": 5, "MediaSourceId": of }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(converted.clone()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let with = client
+        .playback_source_with(
+            &ItemId(id.to_owned()),
+            MediaKind::Video,
+            &plays_any_video(),
+            None,
+            Some(&Wanted {
+                source: offered.media_source_id.clone(),
+                audio: None,
+                subtitles: Some(5),
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(with.drawn, Some(5));
+
+    // The same file played as it is: the player draws them, and nothing is the server's.
+    let mut whole = converted.clone();
+    whole["MediaSources"][0]["SupportsDirectPlay"] = json!(true);
+    answer(&whole).mount(&server).await;
+    let whole = ask().await;
+    assert_eq!(whole.method, PlayMethod::DirectPlay);
+    assert_eq!((whole.drawn_choices, whole.drawn), (vec![], None));
+    assert_eq!(whole.subtitle_streams, [3, 4, 5]);
+    assert_eq!(whole.subtitle_track, Some(3));
 }
 
 /// The clip the playback fixtures were recorded for.

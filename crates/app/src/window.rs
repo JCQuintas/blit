@@ -3,7 +3,7 @@ use crate::{
     keys, pad,
     picture::{Picture, TRANSPARENT_WINDOW},
     seek_bar::{SeekBar, SeekTo},
-    source::{Located, Numbered, Opened, Previews, Quality, Source},
+    source::{Drawn, Located, Numbered, Opened, Previews, Quality, Source},
     tracks,
 };
 use domain::{ItemId, PlayerCapabilities, QueueId, Segment, SegmentKind};
@@ -242,6 +242,8 @@ enum MenuPick {
     Quality(usize),
     /// The audio the source is to deliver with, by its place among what it offers.
     Audio(usize),
+    /// Subtitles the source is to draw into the picture, by their place among those.
+    Drawn(usize),
     /// Surround sound handed on undecoded, or no longer.
     Passthrough,
 }
@@ -583,26 +585,33 @@ impl PlayerView {
         source: CommandSource,
         cx: &mut Context<Self>,
     ) {
+        let mut anew = false;
         if let PlaybackCommand::SelectTrack(kind, track) = &command {
-            self.picked(*kind, *track);
+            let drawn = *kind == TrackKind::Subtitle && self.drawn_on().is_some();
+            // What is drawn into the picture goes away only with another picture: the
+            // source, told of the pick, delivers what plays anew, with that on.
+            anew = self.picked(*kind, *track) && drawn;
         }
         if let Some(session) = &mut self.session {
             session.dispatch(command, source, Instant::now());
+        }
+        if anew {
+            return self.again(cx);
         }
         self.wake(cx);
         self.settle(cx);
     }
 
     /// Tells the source which track somebody asked for, whoever it was: one that keeps such
-    /// choices goes back to them.
-    fn picked(&mut self, kind: TrackKind, track: Option<TrackId>) {
+    /// choices goes back to them. Says whether it was told.
+    fn picked(&mut self, kind: TrackKind, track: Option<TrackId>) -> bool {
         let Some(session) = &self.session else {
-            return;
+            return false;
         };
         let state = session.state();
         let playing = state.current.and_then(|current| self.items.get(&current));
         let Some(item) = playing else {
-            return;
+            return false;
         };
         let asked = track.map(|id| {
             let same = |track: &&player::Track| track.kind == kind && track.id == id;
@@ -610,9 +619,10 @@ impl PlayerView {
         });
         // A track the player does not have is no choice.
         if matches!(asked, Some(None)) {
-            return;
+            return false;
         }
         self.source.picked(item, kind, asked.flatten());
+        true
     }
 
     /// Does what was asked from outside the window, in the name of `source`.
@@ -649,6 +659,10 @@ impl PlayerView {
             Numbered::Track(track) => Some(PlaybackCommand::SelectTrack(kind, Some(track))),
             Numbered::Audio(index) => {
                 self.set_audio(index, cx);
+                None
+            }
+            Numbered::Drawn(index) => {
+                self.set_drawn(index, cx);
                 None
             }
         }
@@ -749,6 +763,13 @@ impl PlayerView {
         if kind == TrackKind::Audio && !offered.is_empty() {
             let on = offered.iter().position(|audio| audio.on);
             return self.set_audio(on.map_or(0, |on| (on + 1) % offered.len()), cx);
+        }
+        // With subtitles of the source's among them, the next one is the next row of
+        // their list: none, the player's, the source's.
+        if kind == TrackKind::Subtitle && !self.source_drawn().is_empty() {
+            let rows = self.menu_entries(Menu::Tracks(kind));
+            let on = rows.iter().position(|row| row.on).unwrap_or(0);
+            return self.menu_pick(rows[(on + 1) % rows.len()].pick, cx);
         }
         if let Some(next) = tracks::next(self.tracks(), kind) {
             self.press(PlaybackCommand::SelectTrack(kind, next), cx);
@@ -936,6 +957,35 @@ impl PlayerView {
         }
     }
 
+    /// The subtitles the source can draw into the picture of what plays.
+    fn source_drawn(&self) -> Vec<Drawn> {
+        let offered = self.playing_item().map(|item| self.source.drawn(item));
+        offered.unwrap_or_default()
+    }
+
+    /// What the one of them that is on is called.
+    fn drawn_on(&self) -> Option<String> {
+        let mut offered = self.source_drawn().into_iter();
+        offered.find(|drawn| drawn.on).map(|drawn| drawn.name)
+    }
+
+    /// Has the source draw those at `index` of what it offers into what plays.
+    fn set_drawn(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(item) = self.playing_item().cloned() else {
+            return;
+        };
+        let Some(picked) = self.source_drawn().into_iter().nth(index) else {
+            return;
+        };
+        self.source.set_drawn(&item, index);
+        // The session would go back, after the load, to subtitles of the player's that
+        // were picked before these, and have them on beside these.
+        if let Some(session) = &mut self.session {
+            session.wish(TrackKind::Subtitle, picked.language);
+        }
+        self.again(cx);
+    }
+
     /// Has what plays located anew, after the source was told to deliver it differently,
     /// and goes on from where it was.
     fn again(&mut self, cx: &mut Context<Self>) {
@@ -972,7 +1022,10 @@ impl PlayerView {
                     || !self.source_audio().is_empty()
                     || self.can_pass_through()
             }
-            Menu::Tracks(kind) => tracks::of_kind(self.tracks(), kind).count() > 0,
+            Menu::Tracks(kind) => {
+                tracks::of_kind(self.tracks(), kind).count() > 0
+                    || (kind == TrackKind::Subtitle && !self.source_drawn().is_empty())
+            }
             Menu::Quality => !self.source.qualities().is_empty(),
         }
     }
@@ -992,9 +1045,10 @@ impl PlayerView {
         session.is_some_and(PlaybackSession::can_pass_through)
     }
 
-    /// The rows of a list: one a track, and for subtitles one for none first; or one a
-    /// quality. The audio's ends with the switch for handing sound on undecoded, where the
-    /// player can: no button of a controller is left for a list of its own.
+    /// The rows of a list: one a track, and for subtitles one for none first and those the
+    /// source draws into the picture last; or one a quality. The audio's ends with the
+    /// switch for handing sound on undecoded, where the player can: no button of a
+    /// controller is left for a list of its own.
     fn menu_entries(&self, menu: Menu) -> Vec<MenuEntry> {
         let mut rows: Vec<MenuEntry> = match menu {
             // The source's audio, where the choice is its own.
@@ -1011,7 +1065,7 @@ impl PlayerView {
                 })
                 .collect(),
             Menu::Tracks(kind) => {
-                let offered: Vec<MenuEntry> = tracks::of_kind(self.tracks(), kind)
+                let mut offered: Vec<MenuEntry> = tracks::of_kind(self.tracks(), kind)
                     .enumerate()
                     .map(|(index, track)| {
                         let TrackId(id) = track.id;
@@ -1024,6 +1078,16 @@ impl PlayerView {
                         }
                     })
                     .collect();
+                if kind == TrackKind::Subtitle {
+                    let drawn = self.source_drawn().into_iter().enumerate();
+                    offered.extend(drawn.map(|(index, drawn)| MenuEntry {
+                        key: usize::MAX - index,
+                        selector: format!("drawn-{index}"),
+                        name: drawn.name,
+                        on: drawn.on,
+                        pick: MenuPick::Drawn(index),
+                    }));
+                }
                 let none = (kind == TrackKind::Subtitle).then(|| MenuEntry {
                     key: 0,
                     selector: "track-none".to_owned(),
@@ -1081,6 +1145,7 @@ impl PlayerView {
             MenuPick::Track(kind, to) => self.press(PlaybackCommand::SelectTrack(kind, to), cx),
             MenuPick::Quality(index) => self.set_quality(index, cx),
             MenuPick::Audio(index) => self.set_audio(index, cx),
+            MenuPick::Drawn(index) => self.set_drawn(index, cx),
             MenuPick::Passthrough => {
                 self.passthrough = !self.passthrough;
                 if let Some(session) = &mut self.session {
@@ -1438,13 +1503,11 @@ impl PlayerView {
                     this.toggle_menu(Menu::Tracks(TrackKind::Audio), cx);
                 }))
             }))
-            .children(
-                (tracks::of_kind(self.tracks(), TrackKind::Subtitle).count() > 0).then(|| {
-                    button("subtitles", Icon::Subtitles).on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_menu(Menu::Tracks(TrackKind::Subtitle), cx);
-                    }))
-                }),
-            )
+            .children(self.offers(Menu::Tracks(TrackKind::Subtitle)).then(|| {
+                button("subtitles", Icon::Subtitles).on_click(cx.listener(|this, _, _, cx| {
+                    this.toggle_menu(Menu::Tracks(TrackKind::Subtitle), cx);
+                }))
+            }))
             .children((!self.source.qualities().is_empty()).then(|| {
                 button("quality", Icon::Quality)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Quality, cx)))
@@ -1513,7 +1576,14 @@ impl PlayerView {
             delivered
                 .map(|audio| audio.name)
                 .or_else(|| tracks::selected(self.tracks(), TrackKind::Audio)),
-            tracks::selected(self.tracks(), TrackKind::Subtitle),
+            match (
+                self.drawn_on(),
+                tracks::selected(self.tracks(), TrackKind::Subtitle),
+            ) {
+                // Both at once is a fault, and is to be seen.
+                (Some(drawn), Some(track)) => Some(format!("{drawn} + {track}")),
+                (drawn, track) => drawn.or(track),
+            },
         );
         let next = self
             .next_up()
@@ -2308,6 +2378,127 @@ mod tests {
                 Call::Load(again)
             ]
         );
+    }
+
+    /// One video whose source can draw subtitles into its picture, as a server does that
+    /// converts a video whose subtitles are pictures. It notes whether they are in it.
+    struct Captioned(Rc<Cell<bool>>);
+
+    impl Source for Captioned {
+        fn open(&mut self) -> Pending<Opened> {
+            Items(1).open()
+        }
+
+        fn locate(&mut self, item: &ItemId, can: &PlayerCapabilities) -> Pending<Located> {
+            Items(1).locate(item, can)
+        }
+
+        fn drawn(&self, _: &ItemId) -> Vec<Drawn> {
+            vec![Drawn {
+                name: "Pictures".to_owned(),
+                language: Some("fra".to_owned()),
+                on: self.0.get(),
+            }]
+        }
+
+        fn set_drawn(&mut self, _: &ItemId, _: usize) {
+            self.0.set(true);
+        }
+
+        fn picked(&mut self, _: &ItemId, kind: TrackKind, _: Option<&player::Track>) {
+            if kind == TrackKind::Subtitle {
+                self.0.set(false);
+            }
+        }
+
+        /// The player's subtitles are its number 1, the ones it draws itself its number 7.
+        fn numbered(&self, _: &ItemId, kind: TrackKind, number: i32) -> Option<Numbered> {
+            match (kind, number) {
+                (TrackKind::Subtitle, 1) => Some(Numbered::Track(TrackId(1))),
+                (TrackKind::Subtitle, 7) => Some(Numbered::Drawn(0)),
+                _ => None,
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn subtitles_the_source_draws_into_the_picture_are_listed_after_the_players(
+        cx: &mut TestAppContext,
+    ) {
+        let on = Rc::new(Cell::new(false));
+        let source = Box::new(Captioned(on.clone()));
+        let (view, handle, cx) = playing_from(source, PlayerOptions::default(), cx);
+        let click = |on: &'static str, cx: &mut VisualTestContext| {
+            let at = cx.debug_bounds(on).unwrap().center();
+            cx.simulate_click(at, Modifiers::none());
+        };
+        handle.advance_time(Duration::from_secs(60), Instant::now());
+        hear(&view, &handle, cx);
+        handle.clear_calls();
+
+        // No subtitles in what plays, and a list all the same: none, and the source's.
+        click("subtitles", cx);
+        assert!(cx.debug_bounds("track-none").is_some());
+        click("drawn-0", cx);
+        hear(&view, &handle, cx);
+        assert!(on.get());
+        assert_eq!(cx.debug_bounds("drawn-0"), None, "the list closes");
+        // The item is located again and goes on from where it was.
+        let mut again = LoadRequest::new(fake_url(&ItemId::from("item-1")), MediaKind::Video);
+        again.start = Duration::from_secs(60);
+        assert_eq!(handle.calls(), [Call::Load(again.clone())]);
+
+        // The key goes to the next, which is none. Switching the player's own off is not
+        // enough: the picture has to come anew, without them.
+        let none = Call::SelectTrack(TrackKind::Subtitle, None);
+        handle.clear_calls();
+        cx.simulate_keystrokes("s");
+        hear(&view, &handle, cx);
+        assert!(!on.get());
+        assert_eq!(handle.calls(), [none.clone(), Call::Load(again.clone())]);
+
+        // With subtitles of the player's as well, the key goes through none, the player's
+        // and the source's.
+        handle.emit(offers(1, None));
+        hear(&view, &handle, cx);
+        handle.clear_calls();
+        cx.simulate_keystrokes("s");
+        hear(&view, &handle, cx);
+        let words = Call::SelectTrack(TrackKind::Subtitle, Some(TrackId(1)));
+        assert_eq!(handle.calls(), std::slice::from_ref(&words));
+        assert!(!on.get());
+        handle.emit(offers(1, Some(1)));
+        hear(&view, &handle, cx);
+        handle.clear_calls();
+        cx.simulate_keystrokes("s");
+        hear(&view, &handle, cx);
+        assert!(on.get());
+        assert_eq!(handle.calls(), [Call::Load(again.clone())]);
+        // What comes then has no track of the player's on.
+        handle.emit(offers(1, None));
+        hear(&view, &handle, cx);
+
+        // Asked for from elsewhere by the source's numbers. A track of the player's, or
+        // none, while some are in the picture: located again, the source told. The
+        // source's own: its to draw.
+        let ask = |number, cx: &mut VisualTestContext| {
+            handle.clear_calls();
+            view.update(cx, |this, cx| {
+                this.request(
+                    Request::Track(TrackKind::Subtitle, number),
+                    CommandSource::RemoteSession,
+                    cx,
+                );
+            });
+            hear(&view, &handle, cx);
+            (on.get(), handle.calls())
+        };
+        let anew = Call::Load(again);
+        assert_eq!(ask(Some(1), cx), (false, vec![words, anew.clone()]));
+        assert_eq!(ask(Some(7), cx), (true, vec![anew.clone()]));
+        assert_eq!(ask(None, cx), (false, vec![none.clone(), anew]));
+        // None in the picture: the player's own are switched as ever.
+        assert_eq!(ask(None, cx), (false, vec![none]));
     }
 
     fn playing_from(

@@ -55,9 +55,13 @@ artwork "$long" smptehdbars
 # English then Portuguese. The first audio track is the file's default and no subtitles are:
 # which ones play is for the server to say from what the user prefers. The second tone is
 # higher, and a subtitle line every five seconds says its language ("Line 5", "Linha 5").
+# The last episode also has subtitles that are pictures (make_pgs.py), once as Blu-ray discs
+# have them (French) and once as DVDs do (German). A player draws either itself. Beside a
+# video it converts, a server hands the first over as a file and can only draw the second
+# into the picture.
 S="media/Shows/Spike Show (2026)"
 episode() { # <season> <episode> <lavfi source>
-  local dir file lines word n tracks=()
+  local dir file lines word n tracks=() pictures_in=() pictures_out=()
   dir="$S/Season 0$1"
   file="$dir/Spike Show S0$1E0$2"
   mkdir -p "$dir"
@@ -70,12 +74,23 @@ episode() { # <season> <episode> <lavfi source>
             $((n / 5 + 1)) "$n" $((n + 4)) "$word" "$n"
         done > "$lines/$word.srt"
       done
+      if [ "$2" = 2 ]; then
+        python3 make_pgs.py "$lines/pictures.sup" 426 240 0 5 10 15
+        # Each caption ends where the pictures say it is cleared. Left to itself, ffmpeg
+        # writes the ones for a DVD without an end, and the last of them makes the file
+        # forty-nine days long.
+        pictures_in=(-fix_sub_duration -i "$lines/pictures.sup")
+        pictures_out=(-map 5:s -c:s:2 copy -metadata:s:s:2 language=fra -disposition:s:2 0
+          -map 5:s -c:s:3 dvdsub -metadata:s:s:3 language=deu -disposition:s:3 0)
+      fi
       tracks=(-f lavfi -i "sine=frequency=900:duration=20" -i "$lines/Line.srt" -i "$lines/Linha.srt"
+        ${pictures_in[@]+"${pictures_in[@]}"}
         -map 0:v -map 1:a -map 2:a -map 3:s -map 4:s -c:s srt -default_mode infer_no_subs
         -metadata:s:a:0 language=eng -metadata:s:a:1 language=por
         -metadata:s:s:0 language=eng -metadata:s:s:1 language=por
         # Said for each: ffmpeg marks the first track of a kind as the default otherwise.
-        -disposition:a:0 default -disposition:a:1 0 -disposition:s:0 0 -disposition:s:1 0)
+        -disposition:a:0 default -disposition:a:1 0 -disposition:s:0 0 -disposition:s:1 0
+        ${pictures_out[@]+"${pictures_out[@]}"})
     fi
     # Written this way for the bash of macOS, which takes an empty list for an unset one.
     ffmpeg -hide_banner -loglevel error -y \
