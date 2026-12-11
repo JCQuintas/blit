@@ -8,7 +8,9 @@ Run from the repository root:
         [--other <part of a program's name>] [--seconds 20] [--debug]
 
 Each measurement is a scripted run (`--check`) of the release build: a window on this
-screen, which has to be unlocked, and no sound. A run is measured over its second half,
+screen, which has to be unlocked, and no sound. Leave the machine alone meanwhile: a window
+that is not in front is drawn less often, and one that is covered not at all, with every
+frame of a film counted as left out. A run is measured over its second half,
 when it has settled: the memory it holds (resident, the middle one of the samples), the
 share of one processor it takes, and what the run itself says of its frames.
 

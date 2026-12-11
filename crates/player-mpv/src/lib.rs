@@ -153,7 +153,21 @@ impl MpvPlayer {
             ("hwdec", "auto-safe"),
         ];
         options.extend_from_slice(extra);
-        let core = Arc::new(Core::new(&options).map_err(PlayerError)?);
+        // mpv's own helpers, written in Lua: its statistics, its console, its menus and the
+        // rest. Each is a thread and an interpreter, started with every player, and reached
+        // by keys that never get to mpv: the window has its own. They came with different
+        // versions of mpv.
+        let helpers = [
+            ("load-scripts", "no"),
+            ("load-stats-overlay", "no"),
+            ("load-console", "no"),
+            ("load-auto-profiles", "no"),
+            ("load-select", "no"),
+            ("load-positioning", "no"),
+            ("load-commands", "no"),
+            ("load-context-menu", "no"),
+        ];
+        let core = Arc::new(Core::new(&options, &helpers).map_err(PlayerError)?);
 
         core.observe(TIME_POS, "time-pos", Watch::Double)
             .map_err(PlayerError)?;

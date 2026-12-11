@@ -211,8 +211,9 @@ fn check(what: &str, code: c_int) -> Result<(), String> {
 }
 
 impl Core {
-    /// Creates a core, applies `options`, and initializes it.
-    pub(crate) fn new(options: &[(&str, &str)]) -> Result<Self, String> {
+    /// Creates a core, applies `options`, and initializes it. `wished` are options that not
+    /// every mpv knows: one that is refused is done without.
+    pub(crate) fn new(options: &[(&str, &str)], wished: &[(&str, &str)]) -> Result<Self, String> {
         // SAFETY: no preconditions; null is the error return.
         let handle = NonNull::new(unsafe { mpv_create() }).ok_or(
             "mpv: could not create a player (is LC_NUMERIC set to something other than C?)",
@@ -225,6 +226,12 @@ impl Core {
             check(name, unsafe {
                 mpv_set_option_string(core.0.as_ptr(), c_name.as_ptr(), c_value.as_ptr())
             })?;
+        }
+        for (name, value) in wished {
+            let (c_name, c_value) = (c_string(name)?, c_string(value)?);
+            // SAFETY: as above. What it answers is not looked at: an mpv that does not know
+            // the option does not have what the option turns off either.
+            unsafe { mpv_set_option_string(core.0.as_ptr(), c_name.as_ptr(), c_value.as_ptr()) };
         }
         // SAFETY: valid handle, not yet initialized.
         check("initialize", unsafe { mpv_initialize(core.0.as_ptr()) })?;

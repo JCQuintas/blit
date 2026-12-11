@@ -83,6 +83,23 @@ into as far as this:
 So it is the drawing or the handing over of the picture that now and then takes longer
 than the 8.3 ms a frame has, at a sixth of a processor. Where in there is not found.
 
+Later the same day, with the system's sampler (`sample`) on Blit while it ran:
+
+| Looked at | Result |
+|---|---|
+| playing the 1080p film, 5 seconds, every thread | hardly any at work in the program's own code or mpv's: mpv's thread for the picture in 3 % of the samples, the one for sound in 1.5 %, its core in under 1 %, the window's own thread in under 0.5 % |
+| the same, which threads there are | six of mpv's own helpers in Lua (statistics, console, menus and the like), which nothing in these programs reaches |
+| those no longer loaded | 25 threads for 31 and 145 MB for 149 while playing; the same frames |
+| the list drawn anew for every frame, the window in front | 35 of 452 late in one run, 65 to 71 of some 410 in the earlier ones |
+| the same, another program's window the active one | 30 frames a second, 33 ms between two, none late: GPUI's rule for a window not in front |
+| the film, the window started behind others | 24 frames drawn and 595 "left out": a window that does not show is not drawn, and mpv counts what it could not show |
+
+So **the sixth of a processor that playing takes is not spent in these programs' code**;
+what is left is the system's work for the picture, OpenGL carried out by Metal, which the
+sampler does not show. And **a run measures the window only while it is in front and
+nothing covers it**: the numbers above were taken so (the usual 8.33 ms and the frames all
+drawn say it), and somebody working at the machine meanwhile changes them.
+
 On Linux, in the container of `docs/linux-runs.md`, the debug builds and runs of 8
 seconds, for the tool's sake and not for the numbers: every row filled in from `/proc`,
 the frames "decoded by nvdec", the file written.
@@ -103,8 +120,11 @@ Gate: format, lint for both targets and the tests pass.
 - **Where the late frames of a window drawn anew come from.** Whether a scroll by the
   wheel, which draws less than everything, misses as many was not measured either: a
   scripted run has keys, and they page.
-- A sixth of a processor to play a film that the hardware decodes is more than expected.
-  Not looked into.
+- A sixth of a processor to play a film that the hardware decodes is more than expected,
+  and is the system's side of drawing it as far as the sampler shows. Whether another way
+  of handing mpv's picture over costs less was not tried (ADR 0002 has why it is this one).
+- The tool does not notice a window that was covered or not in front. Whoever reads a row
+  with frames left out by the hundred, or 33 ms between frames, is looking at one.
 - The files are test patterns, the AV1 one with noise to spend its bits. A film decodes
   otherwise.
 - A scripted run makes no sound; what sound costs is in none of the numbers.
