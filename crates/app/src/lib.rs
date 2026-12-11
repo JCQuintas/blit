@@ -10,6 +10,7 @@
 mod icons;
 mod keys;
 pub mod logging;
+mod on_top;
 pub mod pad;
 mod picture;
 mod seek_bar;

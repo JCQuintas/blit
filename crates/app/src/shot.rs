@@ -3,9 +3,9 @@
 use gpui::Window;
 use std::{path::Path, process::Command};
 
-/// The program that takes the picture, with everything but the file to write.
+/// The system's own window that `window` is, alive as long as `window` is.
 #[cfg(target_os = "macos")]
-fn camera(window: &Window) -> Result<Command, String> {
+pub(crate) fn ns_window(window: &Window) -> Result<*mut objc2::runtime::AnyObject, String> {
     use objc2::{msg_send, runtime::AnyObject};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -14,16 +14,22 @@ fn camera(window: &Window) -> Result<Command, String> {
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
         return Err("not an AppKit window".to_owned());
     };
+    let view: *mut AnyObject = handle.ns_view.as_ptr().cast();
     // SAFETY: GPUI hands out its window's live `NSView`; `window` returns its `NSWindow` or
-    // nil, and `windowNumber` an integer.
-    let number: isize = unsafe {
-        let view: *mut AnyObject = handle.ns_view.as_ptr().cast();
-        let ns_window: *mut AnyObject = msg_send![view, window];
-        if ns_window.is_null() {
-            return Err("the view is in no window".to_owned());
-        }
-        msg_send![ns_window, windowNumber]
-    };
+    // nil.
+    let ns_window: *mut AnyObject = unsafe { msg_send![view, window] };
+    if ns_window.is_null() {
+        return Err("the view is in no window".to_owned());
+    }
+    Ok(ns_window)
+}
+
+/// The program that takes the picture, with everything but the file to write.
+#[cfg(target_os = "macos")]
+fn camera(window: &Window) -> Result<Command, String> {
+    let ns_window = ns_window(window)?;
+    // SAFETY: a live `NSWindow`; `windowNumber` returns an integer.
+    let number: isize = unsafe { objc2::msg_send![ns_window, windowNumber] };
     let mut camera = Command::new("screencapture");
     camera.args(["-x", "-o", "-l", &number.to_string()]);
     Ok(camera)

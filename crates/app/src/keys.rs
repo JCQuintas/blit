@@ -12,6 +12,7 @@ actions!(
         VolumeDown,
         ToggleMute,
         ToggleFullscreen,
+        ToggleMini,
         NextAudio,
         NextSubtitles,
         NextQuality,
@@ -75,6 +76,9 @@ pub(crate) fn bind(cx: &mut App) {
         KeyBinding::new("down", VolumeDown, context),
         KeyBinding::new("m", ToggleMute, context),
         KeyBinding::new("f", ToggleFullscreen, context),
+        // Small and above the other windows, where the platform has a way. A controller
+        // gets to it as the last row of the quality list: its buttons are all taken.
+        KeyBinding::new("t", ToggleMini, context),
         KeyBinding::new("a", NextAudio, context),
         KeyBinding::new("s", NextSubtitles, context),
         KeyBinding::new("q", NextQuality, context),

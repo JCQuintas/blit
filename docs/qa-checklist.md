@@ -90,7 +90,7 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   follows still follow? (0037)
 - [ ] At home, Collections, then "Spike Pair": its two movies. One plays alone. (0037)
 
-## Playing (0013, 0017, 0018, 0024, 0025, 0030, 0032, 0033, 0041, 0042, 0045, 0046, 0049)
+## Playing (0013, 0017, 0018, 0024, 0025, 0030, 0032, 0033, 0041, 0042, 0045, 0046, 0049, 0050)
 
 - [ ] On an episode with audio in two languages, pick the other one, and subtitles. Leave,
   and play another episode of that series from the grid: it starts in that language with
@@ -134,6 +134,16 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 
 - [ ] Sound comes out, in step with the picture.
 - [ ] Click the picture: pause. Double click: full screen and back.
+- [ ] **macOS, never seen by anybody**: `t` makes the window small and it stays above the
+  windows of other programs, also after clicking into one of those; `t` again puts it back
+  at the size it had. The same from the last row of the quality list, by the pointer and
+  by a controller (the small left button, down to the end, A). In Blit that list has this
+  row alone. (0050)
+- [ ] In the small window: can the controls be used, is anything cut off or on top of
+  something else, does the list fit? What should go from it at that size? (0050)
+- [ ] Small, then `f`: full screen, and out of it the window is as big as before it was
+  made small. In full screen `t` does nothing and the list has no such row. `f` and `t`
+  one right after the other: does the window end up in a state it can be got out of? (0050)
 - [ ] Click and drag on the seek bar; let go outside the bar.
 - [ ] Point at the seek bar without pressing: the time there is said above the pointer, also
   near both ends of the bar, and goes away when the pointer leaves.
@@ -247,11 +257,14 @@ Nothing here was tried by a script: a media key pressed by one is heard by the w
 
 ## Per platform
 
-- [ ] **macOS**: all of the above. Full screen through the green button too.
+- [ ] **macOS**: all of the above. Full screen through the green button too, also from
+  the small window (0050).
 - [ ] **Linux, Wayland, GNOME and KDE**: the picture is under the controls and moves with the
   window; nothing of the desktop shows through while browsing; a fractional display scale
   (0006, 0017).
 - [ ] **Linux, X11**: the picture covers the controls, which is known; keys still work.
+- [ ] **Linux, either**: `t` does nothing and the quality list has no row for a small
+  window (0050).
 - [ ] **Windows**: nothing was built or run there yet (0005).
 
 ## Known rough edges, to judge rather than to check
@@ -260,6 +273,8 @@ Nothing here was tried by a script: a media key pressed by one is heard by the w
   grid nothing is listed there, so a media key does nothing until something plays (0048).
 
 - Subtitles jump up when the control bar shows and back down when it goes (0024).
+- The small window stays where the big one was, not in a corner, and is not above another
+  program's full screen (0050).
 - While sound is passed through, the volume keys and mute move the window's volume and
   change nothing: it is the receiver's then (0045).
 - Nothing says that an intro was skipped unasked: the picture jumps. And one choice covers

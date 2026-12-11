@@ -37,6 +37,8 @@ const VOLUME_STEPS: f32 = 20.;
 /// How much of the window's bottom the control bar takes with the space under it and a little
 /// above, in pixels before the display's scale.
 const CONTROLS_HEIGHT: f32 = 76.;
+/// How wide the window is while it is small and above the others, in the same pixels.
+const MINI_WIDTH: f32 = 400.;
 /// A stretch is not offered for skipping this close to its end: a skip lands there give or
 /// take a frame, and is not to be offered again.
 const SKIP_MARGIN: Duration = Duration::from_millis(500);
@@ -217,6 +219,19 @@ impl Check {
                             Err(problem) => println!("check: no picture of the window: {problem}"),
                         }
                     }
+                    // How big the window ended up, and whether above the others, which the
+                    // window itself is asked.
+                    let size = window.viewport_size();
+                    println!(
+                        "check: window {:.0} by {:.0}{}",
+                        f32::from(size.width),
+                        f32::from(size.height),
+                        if crate::on_top::kept(window) {
+                            ", above the others"
+                        } else {
+                            ""
+                        }
+                    );
                     verdict(window, cx)
                 });
                 std::process::exit(if passed.unwrap_or(false) { 0 } else { 1 });
@@ -246,6 +261,8 @@ enum MenuPick {
     Drawn(usize),
     /// Surround sound handed on undecoded, or no longer.
     Passthrough,
+    /// The window small and above the others, or as it was.
+    Mini,
 }
 
 /// A row of an open list.
@@ -342,6 +359,12 @@ pub struct PlayerView {
     menu_row: usize,
     /// Surround sound is to be handed to the audio device undecoded, where that can be.
     passthrough: bool,
+    /// While the window is small and above the others: the size it had before.
+    mini: Option<gpui::Size<gpui::Pixels>>,
+    /// Whether the window can be put above the others here.
+    can_mini: bool,
+    /// The window fills the screen, as of when it was last drawn.
+    fullscreen: bool,
     /// Where an item is to go on from once it has been located again, as after a change of
     /// quality.
     go_on_from: Option<(QueueId, Duration)>,
@@ -410,6 +433,9 @@ impl PlayerView {
             hide: None,
             menu: None,
             menu_row: 0,
+            mini: None,
+            can_mini: crate::on_top::ALLOWED,
+            fullscreen: false,
             go_on_from: None,
             located: HashMap::new(),
             covered: 0.,
@@ -758,7 +784,7 @@ impl PlayerView {
     }
 
     /// Switches to the next audio track or the next subtitles, if there is a choice.
-    fn next_track(&mut self, kind: TrackKind, cx: &mut Context<Self>) {
+    fn next_track(&mut self, kind: TrackKind, window: &mut Window, cx: &mut Context<Self>) {
         let offered = self.source_audio();
         if kind == TrackKind::Audio && !offered.is_empty() {
             let on = offered.iter().position(|audio| audio.on);
@@ -769,7 +795,7 @@ impl PlayerView {
         if kind == TrackKind::Subtitle && !self.source_drawn().is_empty() {
             let rows = self.menu_entries(Menu::Tracks(kind));
             let on = rows.iter().position(|row| row.on).unwrap_or(0);
-            return self.menu_pick(rows[(on + 1) % rows.len()].pick, cx);
+            return self.menu_pick(rows[(on + 1) % rows.len()].pick, window, cx);
         }
         if let Some(next) = tracks::next(self.tracks(), kind) {
             self.press(PlaybackCommand::SelectTrack(kind, next), cx);
@@ -1014,7 +1040,7 @@ impl PlayerView {
     }
 
     /// Whether there is a choice to make in a list: a second audio track, any subtitles at
-    /// all, a quality.
+    /// all, a quality or a small window.
     fn offers(&self, menu: Menu) -> bool {
         match menu {
             Menu::Tracks(TrackKind::Audio) => {
@@ -1026,8 +1052,46 @@ impl PlayerView {
                 tracks::of_kind(self.tracks(), kind).count() > 0
                     || (kind == TrackKind::Subtitle && !self.source_drawn().is_empty())
             }
-            Menu::Quality => !self.source.qualities().is_empty(),
+            Menu::Quality => !self.source.qualities().is_empty() || self.offers_mini(),
         }
+    }
+
+    /// Whether the window can be made small and kept above the others: where the platform
+    /// has a way, and not while it fills the screen.
+    fn offers_mini(&self) -> bool {
+        self.can_mini && !self.fullscreen
+    }
+
+    /// Makes the window small and keeps it above the others, or puts it back as it was.
+    fn toggle_mini(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let small = self.mini.is_none();
+        if !self.can_mini || (small && window.is_fullscreen()) {
+            return;
+        }
+        if let Err(problem) = crate::on_top::keep(window, small) {
+            log::warn!("the window stays where it is among the others: {problem}");
+            return;
+        }
+        if let Some(size) = self.mini.take() {
+            window.resize(size);
+        } else {
+            // As wide as `MINI_WIDTH` at most, in the shape it has.
+            let size = window.viewport_size();
+            let scale = (px(MINI_WIDTH) / size.width).min(1.);
+            window.resize(gpui::size(size.width * scale, size.height * scale));
+            self.mini = Some(size);
+        }
+        self.wake(cx);
+        cx.notify();
+    }
+
+    /// Into full screen or out of it. A small window is put back as it was first.
+    fn toggle_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mini.is_some() && !window.is_fullscreen() {
+            self.toggle_mini(window, cx);
+        }
+        window.toggle_fullscreen();
+        self.wake(cx);
     }
 
     /// Opens a list, on the row of what is on, or closes it if it is the one open.
@@ -1047,7 +1111,8 @@ impl PlayerView {
 
     /// The rows of a list: one a track, and for subtitles one for none first and those the
     /// source draws into the picture last; or one a quality. The audio's ends with the
-    /// switch for handing sound on undecoded, where the player can: no button of a
+    /// switch for handing sound on undecoded, where the player can, and the quality's with
+    /// the one for a small window above the others, where the platform can: no button of a
     /// controller is left for a list of its own.
     fn menu_entries(&self, menu: Menu) -> Vec<MenuEntry> {
         let mut rows: Vec<MenuEntry> = match menu {
@@ -1120,6 +1185,15 @@ impl PlayerView {
                 pick: MenuPick::Passthrough,
             });
         }
+        if menu == Menu::Quality && self.offers_mini() {
+            rows.push(MenuEntry {
+                key: usize::MAX,
+                selector: "mini".to_owned(),
+                name: "Small, above other windows".to_owned(),
+                on: self.mini.is_some(),
+                pick: MenuPick::Mini,
+            });
+        }
         rows
     }
 
@@ -1139,9 +1213,10 @@ impl PlayerView {
     }
 
     /// Does what a row is for, and closes the list.
-    fn menu_pick(&mut self, pick: MenuPick, cx: &mut Context<Self>) {
+    fn menu_pick(&mut self, pick: MenuPick, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
         match pick {
+            MenuPick::Mini => self.toggle_mini(window, cx),
             MenuPick::Track(kind, to) => self.press(PlaybackCommand::SelectTrack(kind, to), cx),
             MenuPick::Quality(index) => self.set_quality(index, cx),
             MenuPick::Audio(index) => self.set_audio(index, cx),
@@ -1158,10 +1233,10 @@ impl PlayerView {
     }
 
     /// Picks the row the keys are on.
-    fn menu_pick_row(&mut self, cx: &mut Context<Self>) {
+    fn menu_pick_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rows = self.menu.map(|menu| self.menu_entries(menu));
         if let Some(row) = rows.as_ref().and_then(|rows| rows.get(self.menu_row)) {
-            self.menu_pick(row.pick, cx);
+            self.menu_pick(row.pick, window, cx);
         }
     }
 
@@ -1190,7 +1265,9 @@ impl PlayerView {
                 .hover(|style| style.bg(rgba(0xffffff26)))
                 .child(mark)
                 .child(row.name)
-                .on_click(cx.listener(move |this, _, _, cx| this.menu_pick(pick, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.menu_pick(pick, window, cx);
+                }))
         });
         let rows: Vec<Stateful<Div>> = rows.collect();
         div()
@@ -1508,7 +1585,7 @@ impl PlayerView {
                     this.toggle_menu(Menu::Tracks(TrackKind::Subtitle), cx);
                 }))
             }))
-            .children((!self.source.qualities().is_empty()).then(|| {
+            .children(self.offers(Menu::Quality).then(|| {
                 button("quality", Icon::Quality)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Quality, cx)))
             }))
@@ -1539,8 +1616,7 @@ impl PlayerView {
                     },
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
-                    window.toggle_fullscreen();
-                    this.wake(cx);
+                    this.toggle_fullscreen(window, cx);
                 })),
             )
     }
@@ -1650,6 +1726,7 @@ impl Render for PlayerView {
         if let Some(picture) = &self.picture {
             picture.sync(window);
         }
+        self.fullscreen = window.is_fullscreen();
         let shown = self.controls_shown(cx);
         // Subtitles keep clear of the control bar while it shows.
         let height = f32::from(window.viewport_size().height);
@@ -1697,7 +1774,9 @@ impl Render for PlayerView {
             }))
             .on_action(cx.listener(|this, _: &keys::ListUp, _, cx| this.menu_move(false, cx)))
             .on_action(cx.listener(|this, _: &keys::ListDown, _, cx| this.menu_move(true, cx)))
-            .on_action(cx.listener(|this, _: &keys::ListPick, _, cx| this.menu_pick_row(cx)))
+            .on_action(cx.listener(|this, _: &keys::ListPick, window, cx| {
+                this.menu_pick_row(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &keys::Skip, _, cx| this.skip(cx)))
             .on_action(cx.listener(|this, _: &keys::TogglePause, _, cx| {
                 this.press(PlaybackCommand::TogglePause, cx);
@@ -1712,8 +1791,10 @@ impl Render for PlayerView {
             }))
             .on_action(cx.listener(|this, _: &keys::ToggleMute, _, cx| this.toggle_mute(cx)))
             .on_action(cx.listener(|this, _: &keys::ToggleFullscreen, window, cx| {
-                window.toggle_fullscreen();
-                this.wake(cx);
+                this.toggle_fullscreen(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &keys::ToggleMini, window, cx| {
+                this.toggle_mini(window, cx);
             }))
             .on_action(cx.listener(|this, _: &keys::NextItem, _, cx| {
                 this.press(PlaybackCommand::Next, cx);
@@ -1721,11 +1802,11 @@ impl Render for PlayerView {
             .on_action(cx.listener(|this, _: &keys::PreviousItem, _, cx| {
                 this.press(PlaybackCommand::Previous, cx);
             }))
-            .on_action(cx.listener(|this, _: &keys::NextAudio, _, cx| {
-                this.next_track(TrackKind::Audio, cx);
+            .on_action(cx.listener(|this, _: &keys::NextAudio, window, cx| {
+                this.next_track(TrackKind::Audio, window, cx);
             }))
-            .on_action(cx.listener(|this, _: &keys::NextSubtitles, _, cx| {
-                this.next_track(TrackKind::Subtitle, cx);
+            .on_action(cx.listener(|this, _: &keys::NextSubtitles, window, cx| {
+                this.next_track(TrackKind::Subtitle, window, cx);
             }))
             .on_action(cx.listener(|this, _: &keys::NextQuality, _, cx| {
                 this.next_quality(cx);
@@ -1751,7 +1832,7 @@ impl Render for PlayerView {
                     }
                     // A double click is two clicks, so the pause it toggled is back where it was.
                     if event.click_count == 2 {
-                        window.toggle_fullscreen();
+                        this.toggle_fullscreen(window, cx);
                     }
                     this.press(PlaybackCommand::TogglePause, cx);
                 }),
@@ -2222,6 +2303,63 @@ mod tests {
             PlayerView::with_player(Box::new(player), source, options, window, cx)
         });
         assert_eq!(handle.calls().first(), Some(&Call::SetPassthrough(true)));
+    }
+
+    #[gpui::test]
+    fn the_window_goes_small_above_the_others_and_back(cx: &mut TestAppContext) {
+        let (view, _handle, cx) = playing(cx);
+        let size = |cx: &mut VisualTestContext| cx.update(|window, _| window.bounds().size);
+        let press = |button, cx: &mut VisualTestContext| {
+            let kind = pad::Kind::Xbox;
+            cx.update(|window, cx| pad::press(pad::Press { button, kind }, window, cx));
+            cx.run_until_parked();
+        };
+        let before = size(cx);
+        assert!(f32::from(before.width) > MINI_WIDTH);
+
+        // Where the platform has no way, the key does nothing and no list is for it.
+        cx.simulate_keystrokes("t");
+        assert_eq!(size(cx), before);
+        press(pad::Button::Select, cx);
+        assert_eq!(cx.debug_bounds("mini"), None);
+
+        // Where it has: by the key, small in the shape it had, and back.
+        view.update(cx, |this, cx| {
+            this.can_mini = true;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("t");
+        let small = size(cx);
+        assert_eq!(f32::from(small.width), MINI_WIDTH);
+        let shape = |size: gpui::Size<Pixels>| f32::from(size.width) / f32::from(size.height);
+        assert!((shape(small) - shape(before)).abs() < 0.01);
+        assert!(view.read_with(cx, |this, _| this.mini.is_some()));
+        cx.simulate_keystrokes("t");
+        assert_eq!(size(cx), before);
+
+        // By a controller: the last row of the quality list, which is there for it alone
+        // when the source has no qualities. The same row puts it back.
+        press(pad::Button::Select, cx);
+        assert!(cx.debug_bounds("mini").is_some());
+        press(pad::Button::Accept, cx);
+        assert_eq!(size(cx), small);
+        assert_eq!(cx.debug_bounds("mini"), None, "the list closes");
+        press(pad::Button::Select, cx);
+        press(pad::Button::Accept, cx);
+        assert_eq!(size(cx), before);
+
+        // Full screen takes a small window as it was before, and has no such row.
+        cx.simulate_keystrokes("t");
+        assert_eq!(size(cx), small);
+        cx.simulate_keystrokes("f");
+        assert!(cx.update(|window, _| window.is_fullscreen()));
+        assert!(view.read_with(cx, |this, _| this.mini.is_none()));
+        assert_eq!(size(cx), before);
+        cx.simulate_keystrokes("t");
+        assert_eq!(size(cx), before);
+        press(pad::Button::Select, cx);
+        assert_eq!(cx.debug_bounds("mini"), None);
     }
 
     #[gpui::test]

@@ -37,7 +37,8 @@ Jellyfin client on GPUI (desktop + web).
 - For either, `--check 5 --shot out.png` runs for five seconds without sound, prints what
   happened, saves a picture of the window, and exits with 0 only if the picture moved (or, for
   Blitfin's grid, if it has items). On macOS a window that another one covers whole is not
-  drawn, and its picture is of what it showed last.
+  drawn, and its picture is of what it showed last. It also says how big the window ended
+  up, and whether above the others (`t` in the player, macOS only; docs/decisions/0050).
 - `--keys "space right"` with `--check` presses those keys halfway through; `wait:<seconds>`,
   `type:<text>`, `point:<x>,<y>` (moves the pointer there; a negative number counts from the
   right or the bottom, and the seek bar is at `-34`), `pad:<button>` (a press on a game
