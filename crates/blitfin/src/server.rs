@@ -802,7 +802,7 @@ impl Connection {
 
     /// Keeps something that was picked for the next run. Nobody waits for that but the end
     /// of the program ([`Connection::finish`]).
-    fn keep(&self, key: &'static str, value: String) {
+    pub(crate) fn keep(&self, key: &'static str, value: String) {
         let settings = self.settings.clone();
         self.network.send(async move {
             let kept = tokio::task::spawn_blocking(move || settings.set_now(key, &value))

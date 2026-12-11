@@ -71,6 +71,9 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   genres; `y` or "any year" one of its years. Arrows and enter pick, escape closes (seen in a
   window). A click on a row picks: never tried. The first row shows everything again. Pick a genre and a year
   together, and with "unwatched".
+- [ ] Narrow a library down by genre or year, quit, start again and open it: narrowed down
+  as it was, and the top right says by what. Another library is as it was left too. (0034;
+  read from scripted runs, never seen)
 - [ ] In a real library with dozens of genres and years: the list scrolls with the arrows and
   the wheel, and the row the keys are on stays in view.
 - [ ] In a library ordered by name, `j` then a letter, or a click on "A–Z" and on a letter,

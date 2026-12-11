@@ -59,6 +59,9 @@ Jellyfin client on GPUI (desktop + web).
   docs/decisions/0041): remove it before a scripted run that looks at which tracks are on.
   The server too goes back to the subtitles an item was last played with, until the item
   is marked unwatched.
+  `k-library-order`, `k-library-shown` and `k-library-narrowed` are how libraries were last
+  shown: the order, which items, and each library's genre and year
+  (docs/decisions/0034). Remove them before a scripted run that counts what a library has.
   `k-audio-passthrough` is `1` where surround sound is handed to the audio device undecoded
   (docs/decisions/0045; the switch is the last row of the player's audio list, and a
   scripted run says `passed=true` when it happens, which takes a file with such sound).

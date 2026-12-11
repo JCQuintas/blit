@@ -16,7 +16,8 @@ Status: accepted (2026-12-10). The "filters (genre, year, …)" and the "alphabe
 - **The server does the narrowing** (`genres` and `years` on `GetItems`), so it goes together
   with unwatched and favourites and with every order.
 - **It lasts while the user is in that library**, pages about its items included. Going back
-  home drops it. One genre and one year at a time.
+  home drops it. One genre and one year at a time. (Since 2026-12-11 it is kept instead:
+  the last section.)
 - **`j` opens a list of letters to go to**, and so does "A–Z" at the top right; in it a
   letter's key picks that letter at once, so `j` `m` goes to M. The selection moves to the
   first name at or after the letter, and what is shown stays. The first row, "0–9", is the
@@ -106,5 +107,41 @@ Status: accepted (2026-12-10). The "filters (genre, year, …)" and the "alphabe
 - Letters are A to Z. A name that begins with another letter is reached by the arrows.
 - A click beside the list does not close it; escape does.
 - One genre and one year, not several. No filter by tag, rating or studio.
-- Not kept between runs, and not per library.
+- Kept between runs since 2026-12-11, each library its own (the last section).
 - Page up and down came with the controllers (docs/decisions/0035).
+
+## 2026-12-11: how a library is shown is kept
+
+Plan §6.2, "remember view state". The order was kept already (ADR 0023). Now also:
+
+- **Which items are shown** (everything, unwatched, favourites), for every library at once
+  as before, under `library-shown`.
+- **The genre and the year, for each library its own**, under `library-narrowed`: a line
+  for each library that is narrowed down, of its id, the year and the genre. A library is
+  opened as it was left, in the same run or in another. Going home no longer drops it.
+- All three are written through the connection's settings, which the end of the program
+  waits for, and read once at the start, off the UI thread.
+- They are the machine's, not a user's, as the order is: whoever signs in next finds the
+  libraries as the one before left them.
+- A genre that a library no longer has shows the library empty ("nothing here"), with the
+  genre still named at the top right. Its list then opens on its first row, which takes
+  the limit away.
+
+Not kept: the card the keys were on, and how far a library was scrolled.
+
+Verified on macOS the same day, with one scratch directory of settings across the runs and
+read from the check's line. The screen was locked, so none of it was seen in a window.
+
+| Run | Result |
+|---|---|
+| nothing kept; Movies, `g`, `down`, `enter`, `u` | `shown=unwatched genre=Some("High dynamic range")`, 1 item; both kept |
+| again, Movies | the same, 1 item |
+| again, the last library | `genre=None year=None`, `shown=unwatched`, 120 items |
+| Movies, `g`, `up`, `enter`, `y`, `down`, `enter`, `o`, `u`, `u` | `order=added shown=everything genre=None year=Some(2026)`, 3 items; kept so |
+| Movies, `escape`, Movies | `year=Some(2026)` still |
+| Movies, `y`, `up`, `enter`, `o` three times | `order=name`, no genre, no year; nothing left in `library-narrowed` |
+| again, Movies | the same, 3 items |
+| a genre Movies does not have, written into the settings by hand; Movies | 0 items, that genre named |
+| then `g`, `enter` | 3 items, nothing left in `library-narrowed` |
+
+A test asks that what is kept is read back as it was, and that anything else says nothing.

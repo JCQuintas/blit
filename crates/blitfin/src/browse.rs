@@ -708,6 +708,47 @@ enum Order {
 
 /// What the order is kept under among the settings.
 const ORDER_KEY: &str = "library-order";
+/// And which of the items are shown, by what the user reads for it.
+const SHOWN_KEY: &str = "library-shown";
+/// And what each library is narrowed down by.
+const NARROWED_KEY: &str = "library-narrowed";
+
+/// The choice of which items are shown that a label stands for.
+fn shown_from(label: &str) -> Option<Only> {
+    [Only::Everything, Only::Unplayed, Only::Favorites]
+        .into_iter()
+        .find(|only| shown_label(*only) == label)
+}
+
+/// The genre and the year a library is narrowed down by.
+type Narrowed = (Option<String>, Option<i32>);
+
+/// What is kept of how the libraries are narrowed down: a line for each that is, of its id,
+/// the year and the genre, with a tab between.
+fn narrowed_text(kept: &HashMap<ItemId, Narrowed>) -> String {
+    kept.iter()
+        .map(|(id, (genre, year))| {
+            let year = year.map_or_else(String::new, |year| year.to_string());
+            format!(
+                "{}\t{year}\t{}\n",
+                id.0,
+                genre.as_deref().unwrap_or_default()
+            )
+        })
+        .collect()
+}
+
+/// And read back. A line that is not one of those says nothing.
+fn narrowed_from(text: &str) -> HashMap<ItemId, Narrowed> {
+    text.lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, '\t');
+            let (id, year, genre) = (parts.next()?, parts.next()?, parts.next()?);
+            let genre = (!genre.is_empty()).then(|| genre.to_owned());
+            Some((ItemId::from(id), (genre, year.parse().ok())))
+        })
+        .collect()
+}
 
 impl Order {
     const ALL: [Self; 4] = [Self::Name, Self::Added, Self::Released, Self::Rating];
@@ -805,10 +846,12 @@ pub(crate) struct Browse {
     home_loading: Task<()>,
     /// The order libraries are shown in. Kept between runs.
     order: Order,
-    /// Which of a library's items are shown. Everything again at the next start.
-    // ponytail: unwatched or favourites, for every library at once. A letter to jump to is
-    // still to come.
+    /// Which of a library's items are shown. Kept between runs.
+    // ponytail: unwatched or favourites, for every library at once.
     only: Only,
+    /// The genre and the year each library is narrowed down by, by the library's id. Kept
+    /// between runs, and put back on a library as it is opened.
+    narrowed: HashMap<ItemId, Narrowed>,
     /// A list to pick a genre or a year from, while it is open.
     choice: Option<Choice>,
     /// The board of keys, while somebody types what to search for with a controller.
@@ -859,6 +902,7 @@ impl Browse {
             home_loading: Task::ready(()),
             order: Order::Name,
             only: Only::Everything,
+            narrowed: HashMap::new(),
             choice: None,
             keyboard: None,
             home_scroll: ScrollHandle::new(),
@@ -871,39 +915,43 @@ impl Browse {
             focus: cx.focus_handle(),
         };
         this.reload(cx);
-        // The order of last time, read out of the way.
+        // How libraries were shown last time, read out of the way.
         cx.spawn(async move |this, cx| {
-            let kept = match paths::config_dir() {
-                Ok(dir) => FileValues::new(dir)
-                    .get(ORDER_KEY)
-                    .await
-                    .map_err(|problem| problem.to_string()),
-                Err(problem) => Err(problem),
-            };
-            match kept {
-                Ok(kept) => {
-                    let Some(order) = kept.as_deref().and_then(Order::from_key) else {
-                        return;
-                    };
-                    this.update(cx, |this, cx| {
-                        if this.order != order {
-                            this.order = order;
-                            if this.level().sortable {
-                                this.reload(cx);
-                            }
-                        }
-                    })
-                    .ok();
+            let values = match paths::config_dir() {
+                Ok(dir) => FileValues::new(dir),
+                Err(problem) => {
+                    return log::warn!("how libraries were shown could not be read: {problem}");
                 }
-                Err(problem) => log::warn!("the order of last time could not be read: {problem}"),
+            };
+            let mut kept = [ORDER_KEY, SHOWN_KEY, NARROWED_KEY].map(|key| (key, String::new()));
+            for (key, kept) in &mut kept {
+                match values.get(key).await {
+                    Ok(value) => *kept = value.unwrap_or_default(),
+                    Err(problem) => {
+                        log::warn!("what was kept ({key}) could not be read: {problem}")
+                    }
+                }
             }
+            let [(_, order), (_, shown), (_, narrowed)] = kept;
+            this.update(cx, |this, cx| {
+                this.narrowed = narrowed_from(&narrowed);
+                let order = Order::from_key(order.trim()).unwrap_or(this.order);
+                let only = shown_from(shown.trim()).unwrap_or(this.only);
+                if (order, only) != (this.order, this.only) {
+                    (this.order, this.only) = (order, only);
+                    if this.level().sortable {
+                        this.reload(cx);
+                    }
+                }
+            })
+            .ok();
         })
         .detach();
         this
     }
 
     /// Shows the next choice of a library's items, from the top: everything, what is still to
-    /// watch, the favourites.
+    /// watch, the favourites. Keeps that for next time.
     fn change_shown(&mut self, cx: &mut Context<Self>) {
         if !self.level().sortable {
             return;
@@ -918,6 +966,8 @@ impl Browse {
         level.scroll.scroll_to_item(0, ScrollStrategy::Top);
         self.reload(cx);
         cx.notify();
+        let shown = shown_label(self.only).to_owned();
+        self.connection.keep(SHOWN_KEY, shown);
     }
 
     /// Shows libraries in the next order, from the top, and keeps that for next time.
@@ -931,20 +981,7 @@ impl Browse {
         level.scroll.scroll_to_item(0, ScrollStrategy::Top);
         self.reload(cx);
         cx.notify();
-        let order = self.order;
-        cx.spawn(async move |_, _| {
-            let kept = match paths::config_dir() {
-                Ok(dir) => FileValues::new(dir)
-                    .set(ORDER_KEY, order.key())
-                    .await
-                    .map_err(|problem| problem.to_string()),
-                Err(problem) => Err(problem),
-            };
-            if let Err(problem) = kept {
-                log::warn!("the order could not be kept for next time: {problem}");
-            }
-        })
-        .detach();
+        self.connection.keep(ORDER_KEY, self.order.key().to_owned());
     }
 
     /// Where the user is.
@@ -1211,6 +1248,17 @@ impl Browse {
         }
         (level.selected, level.moved) = (0, false);
         level.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        // Kept for the next time this library is opened, in this run or in another.
+        let (library, narrowed) = (level.parent.clone(), (level.genre.clone(), level.year));
+        if let Some(library) = library {
+            if narrowed == (None, None) {
+                self.narrowed.remove(&library);
+            } else {
+                self.narrowed.insert(library, narrowed);
+            }
+            let kept = narrowed_text(&self.narrowed);
+            self.connection.keep(NARROWED_KEY, kept);
+        }
         self.reload(cx);
         cx.notify();
     }
@@ -1692,8 +1740,13 @@ impl Browse {
             self.reload(cx);
             cx.notify();
         } else if item.is_folder {
+            let narrowed = self.narrowed.get(&item.id).cloned().unwrap_or_default();
             let mut level = Level::new(item.name, Some(item.id));
             level.sortable = item.kind == ItemKind::Folder;
+            // A library comes back narrowed down as it was left.
+            if level.sortable {
+                (level.genre, level.year) = narrowed;
+            }
             level.playlist = item.kind == ItemKind::Playlist;
             self.levels.push(level);
             self.reload(cx);
@@ -2863,6 +2916,27 @@ pub(crate) mod tests {
         assert!(part.recursive);
         assert_eq!(part.kinds, [ItemKind::Movie, ItemKind::Series]);
         assert_eq!(part.only, Only::Unplayed);
+    }
+
+    #[test]
+    fn how_libraries_are_shown_is_read_back_as_it_was_kept() {
+        let kept = HashMap::from([
+            (
+                ItemId::from("a1"),
+                (Some("Science Fiction".to_owned()), Some(1999)),
+            ),
+            (ItemId::from("b2"), (None, Some(2001))),
+            (ItemId::from("c3"), (Some("Drama".to_owned()), None)),
+        ]);
+        assert_eq!(narrowed_from(&narrowed_text(&kept)), kept);
+        // What is no such line says nothing, and neither does nothing at all.
+        assert_eq!(narrowed_from("sideways\n\n"), HashMap::new());
+        assert_eq!(narrowed_from(""), HashMap::new());
+        // Which items are shown is kept by what the user reads for it.
+        for only in [Only::Everything, Only::Unplayed, Only::Favorites] {
+            assert_eq!(shown_from(shown_label(only)), Some(only));
+        }
+        assert_eq!(shown_from("sideways"), None);
     }
 
     #[test]
