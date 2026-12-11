@@ -294,3 +294,19 @@ Nothing here was tried by a script: a media key pressed by one is heard by the w
 - A level's cards take their shape from its first item (0023).
 - Picking a movie plays it at once; its page is a key away (`i`). Other clients show the page
   first. Which should it be? (0031)
+
+## The macOS application (0052)
+
+Made with `python3 tools/package/macos.py`. None of this was ever done by a person.
+
+- [ ] Open the disk image, drag Blitfin to Applications, start it by a double click: the
+  form, or the server of last time. The settings and the sign-in are those of `cargo run`.
+- [ ] The first time the form looks for servers nearby, the system asks whether Blitfin may
+  use the local network, in the words of the application.
+- [ ] The keychain asks once whether Blitfin may read what it kept, and again after every
+  new build while the signature is ad hoc.
+- [ ] On a Mac without Homebrew: it starts, plays, and shows subtitles that are text (their
+  fonts come from the system there).
+- [ ] From a copy that was downloaded: the system refuses it until it is allowed under
+  Privacy & Security, since nothing is notarized.
+- [ ] A game controller works in it as in `cargo run`.

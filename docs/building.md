@@ -2,7 +2,8 @@
 
 Blit and Blitfin are one Rust workspace (`crates/`, the root `Cargo.toml`). What is not Rust
 is **libmpv**, which plays everything, and on Linux a few libraries the window toolkit and
-game controllers want. Nothing is bundled: all of it comes from the system.
+game controllers want. A build takes all of it from the system; only the macOS application
+(below) brings libmpv along.
 
 ## The toolchain
 
@@ -34,8 +35,16 @@ brew install mpv pkgconf
 Homebrew keeps the library out of the linker's usual places, which is what `build.rs` and
 `pkg-config` are for. Tried on Apple silicon.
 
-Nothing is signed or packaged yet: `cargo run` and the programs in `target/` are all there
-is. A program handed to somebody else would have to bring libmpv and what it needs along.
+An application to start from the Finder, with libmpv and all it loads inside, and a disk
+image of it (docs/decisions/0052):
+
+```sh
+python3 tools/package/macos.py            # --sign <identity>, or it is signed ad hoc
+```
+
+`target/package/image/Blitfin.app` and `target/package/Blitfin-<version>-<processor>.dmg`
+come out. They are for this machine's processor and its macOS or a later one, since the
+libraries are Homebrew's as installed here. Not notarized. Blit is not packaged yet.
 
 ### Linux
 
