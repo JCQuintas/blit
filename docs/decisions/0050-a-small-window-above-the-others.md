@@ -29,6 +29,14 @@ Status: accepted (2026-12-11), for macOS; not seen by anybody yet (see below). P
   the key does nothing and the row is not there.
 - **Not in full screen**: the row is not there and the key does nothing. Going full screen
   from a small window puts it back as it was first.
+- **The small window's control bar has no buttons for audio, subtitles and sound**: pause,
+  the seek bar, the quality list (which has the way back) and full screen are left. With
+  all of them the seek bar was some 35 points wide. Their keys and a controller's buttons
+  work as ever.
+- **A list is no higher than the window has room for above the control bar**, in any
+  window, and scrolls to the row the keys are on. In the small window Blitfin's seven
+  qualities ran out of the top, the row the keys were on with them; in a big one a file
+  with dozens of subtitles would have.
 - The level is set through the window's own `NSWindow`, as a scripted run's picture is
   taken through it (`shot::ns_window`).
 - A scripted run now says how big the window ended up, and "above the others" where the
@@ -62,14 +70,33 @@ could be asked was asked of the window itself.
 
 Gate: format, lint for both targets and the tests pass.
 
+Later the same day, the screen unlocked, in pictures of Blit's window and on the real
+screen:
+
+| Check | Result |
+|---|---|
+| `t`, a picture | 400 by 225: heading and control bar fit, nothing on top of anything; the seek bar a stub between the two times |
+| the same after the three buttons were left out there | the seek bar some 140 points wide; quality and full screen beside it |
+| `t`, the list's button on a controller | the list over the bar, its one row ringed and checked, the controller's line under the heading |
+| `t t`, a picture | 960 by 540 with all its buttons again |
+| Blitfin, an episode, `t` | the same bar; nothing before or after it in the queue, so no buttons for those |
+| the same, the list's button on a controller | seven rows: before, out of the window's top with the first row, the one the keys are on; after, within the window, on "Original", the rest scrolled to |
+| the same, down six times | on the last row, ringed, in view |
+| test: a list of 61 rows | within the window, the row the keys are on in view at either end |
+| `t`, then `f` | `window 3840 by 1620`: full screen, not above the others |
+| `f`, then `t` | full screen still |
+| `t`, `f`, `f` | `window 960 by 540` |
+
 ## Not done, not verified
 
-- **Not seen**: whether the window really stays above another program's, how the controls
-  and the heading look at that size (they are those of the big window, squeezed: the seek
-  bar gets what is left), and whether a list of seven rows fits in it. In
-  `docs/qa-checklist.md`.
-- **With full screen** only the test of the window was run. On the real one, the key
-  pressed while the window is still on its way into full screen is not guarded against.
+- **Not seen**: whether the window really stays above another program's (a picture is of
+  the one window; the level was read from the window itself). In `docs/qa-checklist.md`.
+- A long list scrolls by the keys, a controller and the wheel; nothing shows how much of
+  it is out of sight.
+- **With full screen**, the key pressed while the window is still on its way into full
+  screen is not guarded against.
+- With something before and after in the queue, two more buttons are in the small bar and
+  the seek bar is that much shorter. Not seen.
 - Not above another program's full screen, and on one desktop ("space") only: that takes
   more than the level.
 - Where it sits: wherever it was. A corner of the screen would be the usual place.

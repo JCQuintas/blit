@@ -10,7 +10,7 @@ use domain::{ItemId, PlayerCapabilities, QueueId, Segment, SegmentKind};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
     App, Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Keystroke, MouseButton,
-    MouseDownEvent, Stateful, Subscription, Task, TitlebarOptions, Window,
+    MouseDownEvent, ScrollHandle, Stateful, Subscription, Task, TitlebarOptions, Window,
     WindowBackgroundAppearance, WindowBounds, WindowOptions, div, point, prelude::*, px, rgb, rgba,
     size,
 };
@@ -357,6 +357,8 @@ pub struct PlayerView {
     menu: Option<Menu>,
     /// The row of it the keys are on.
     menu_row: usize,
+    /// Where a list longer than the window has room for is scrolled to.
+    menu_scroll: ScrollHandle,
     /// Surround sound is to be handed to the audio device undecoded, where that can be.
     passthrough: bool,
     /// While the window is small and above the others: the size it had before.
@@ -433,6 +435,7 @@ impl PlayerView {
             hide: None,
             menu: None,
             menu_row: 0,
+            menu_scroll: ScrollHandle::new(),
             mini: None,
             can_mini: crate::on_top::ALLOWED,
             fullscreen: false,
@@ -1106,6 +1109,7 @@ impl PlayerView {
         self.menu = (self.menu != Some(menu) && self.offers(menu)).then_some(menu);
         let rows = self.menu_entries(menu);
         self.menu_row = rows.iter().position(|row| row.on).unwrap_or(0);
+        self.menu_scroll.scroll_to_item(self.menu_row);
         self.wake(cx);
         cx.notify();
     }
@@ -1215,6 +1219,7 @@ impl PlayerView {
         } else {
             self.menu_row.saturating_sub(1)
         };
+        self.menu_scroll.scroll_to_item(self.menu_row);
         self.wake(cx);
         cx.notify();
     }
@@ -1247,8 +1252,9 @@ impl PlayerView {
         }
     }
 
-    /// The open list: a check by what is on, the row the keys are on lit.
-    fn open_menu(&self, menu: Menu, cx: &mut Context<Self>) -> Div {
+    /// The open list: a check by what is on, the row the keys are on lit. No higher than the
+    /// window has room for above the control bar: the rest is scrolled to.
+    fn open_menu(&self, menu: Menu, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let rows = self.menu_entries(menu).into_iter().enumerate();
         let rows = rows.map(|(index, row)| {
             // Not seen where it is not on, but it keeps its place, so that the names line up.
@@ -1261,6 +1267,8 @@ impl PlayerView {
             div()
                 .id(("menu-row", row.key))
                 .debug_selector(move || selector)
+                // As high as it is, however many there are: the list scrolls instead.
+                .flex_none()
                 .flex()
                 .items_center()
                 .gap_2()
@@ -1285,9 +1293,14 @@ impl PlayerView {
         });
         let rows: Vec<Stateful<Div>> = rows.collect();
         div()
+            .id("menu")
+            .debug_selector(|| "menu".to_owned())
             .absolute()
             .right_3()
             .bottom(px(68.))
+            .max_h(window.viewport_size().height - px(80.))
+            .overflow_y_scroll()
+            .track_scroll(&self.menu_scroll)
             .min_w(px(200.))
             .flex()
             .flex_col()
@@ -1554,6 +1567,7 @@ impl PlayerView {
             .session
             .as_ref()
             .is_some_and(|session| session.queue().len() > 1);
+        let wide = self.mini.is_none();
         let button = |name: &'static str, icon: Icon| {
             div()
                 .id(name)
@@ -1598,27 +1612,33 @@ impl PlayerView {
             }))
             .child(self.seek_bar.clone())
             // Offered where there is a choice: a second audio track, any subtitles at all.
-            .children(self.offers(Menu::Tracks(TrackKind::Audio)).then(|| {
-                button("audio", Icon::Audio).on_click(cx.listener(|this, _, _, cx| {
-                    this.toggle_menu(Menu::Tracks(TrackKind::Audio), cx);
-                }))
-            }))
-            .children(self.offers(Menu::Tracks(TrackKind::Subtitle)).then(|| {
-                button("subtitles", Icon::Subtitles).on_click(cx.listener(|this, _, _, cx| {
-                    this.toggle_menu(Menu::Tracks(TrackKind::Subtitle), cx);
-                }))
-            }))
+            // Not in the small window, and neither is the sound's button: the seek bar
+            // would have no room left. Their keys and a controller's buttons still work.
+            .children(
+                (wide && self.offers(Menu::Tracks(TrackKind::Audio))).then(|| {
+                    button("audio", Icon::Audio).on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_menu(Menu::Tracks(TrackKind::Audio), cx);
+                    }))
+                }),
+            )
+            .children(
+                (wide && self.offers(Menu::Tracks(TrackKind::Subtitle))).then(|| {
+                    button("subtitles", Icon::Subtitles).on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_menu(Menu::Tracks(TrackKind::Subtitle), cx);
+                    }))
+                }),
+            )
             .children(self.offers(Menu::Quality).then(|| {
                 button("quality", Icon::Quality)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Quality, cx)))
             }))
-            .children((volume < 1.).then(|| {
+            .children((wide && volume < 1.).then(|| {
                 div()
                     .flex_none()
                     .text_sm()
                     .child(format!("{:.0}%", volume * 100.))
             }))
-            .child(
+            .children(wide.then(|| {
                 button(
                     "mute",
                     if muted || volume <= 0. {
@@ -1627,8 +1647,8 @@ impl PlayerView {
                         Icon::Volume
                     },
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx))),
-            )
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx)))
+            }))
             .child(
                 button(
                     "fullscreen",
@@ -1766,7 +1786,7 @@ impl Render for PlayerView {
         }
         let heading = shown.then(|| self.heading(cx));
         let controls = shown.then(|| self.controls(window, cx));
-        let menu = self.menu.map(|menu| self.open_menu(menu, cx));
+        let menu = self.menu.map(|menu| self.open_menu(menu, window, cx));
         // An open list is in the same place and was asked for.
         let next = self.next_up().filter(|_| menu.is_none());
         let next = next.map(|(title, seconds)| self.next_card(title, seconds, cx));
@@ -2366,8 +2386,12 @@ mod tests {
         let shape = |size: gpui::Size<Pixels>| f32::from(size.width) / f32::from(size.height);
         assert!((shape(small) - shape(before)).abs() < 0.01);
         assert!(view.read_with(cx, |this, _| this.mini.is_some()));
+        // It leaves the seek bar the room of the sound's button.
+        assert_eq!(cx.debug_bounds("mute"), None);
+        assert!(cx.debug_bounds("fullscreen").is_some());
         cx.simulate_keystrokes("t");
         assert_eq!(size(cx), before);
+        assert!(cx.debug_bounds("mute").is_some());
 
         // By a controller: the last row of the quality list, which is there for it alone
         // when the source has no qualities. The same row puts it back.
@@ -2884,6 +2908,43 @@ mod tests {
             track(2, TrackKind::Audio, "Tone B", audio == 2),
             track(1, TrackKind::Subtitle, "Words", subtitles == Some(1)),
         ])
+    }
+
+    #[gpui::test]
+    fn a_list_longer_than_the_window_keeps_the_keys_row_in_view(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+        // Sixty subtitles, the last of them on: more rows than the window is high.
+        let track = |id| player::Track {
+            id: TrackId(id),
+            kind: TrackKind::Subtitle,
+            title: Some(format!("Words {id}")),
+            language: None,
+            codec: None,
+            selected: id == 60,
+        };
+        handle.emit(PlayerEvent::TracksChanged((1..=60).map(track).collect()));
+        hear(&view, &handle, cx);
+        let seen = |row: &'static str, cx: &mut VisualTestContext| {
+            let window = cx.update(|window, _| window.viewport_size());
+            let list = cx.debug_bounds("menu").unwrap();
+            assert!(list.top() >= px(0.) && list.bottom() <= window.height);
+            let row = cx.debug_bounds(row).unwrap();
+            row.top() >= list.top() && row.bottom() <= list.bottom()
+        };
+
+        // It opens on what is on, which is its last row.
+        cx.simulate_keystrokes("shift-s");
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |this, _| this.menu_row), 60);
+        assert!(seen("track-60", cx));
+        assert!(!seen("track-none", cx));
+        // And follows the keys to its first.
+        for _ in 0..60 {
+            cx.simulate_keystrokes("up");
+        }
+        cx.run_until_parked();
+        assert!(seen("track-none", cx));
+        assert!(!seen("track-60", cx));
     }
 
     #[gpui::test]
