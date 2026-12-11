@@ -21,8 +21,9 @@ use ffi::{Core, Event, Value, Watch};
 #[cfg(target_os = "macos")]
 pub use macos::VideoView;
 use player::{
-    EndReason, Instant, LoadRequest, Player, PlayerError, PlayerEvent, PlayerSnapshot, Result,
-    SeekTarget, SubMeta, SubtitleStart, Track, TrackId, TrackKind, VideoParams, VideoSurface,
+    EndReason, Instant, LateFrames, LoadRequest, Player, PlayerError, PlayerEvent, PlayerSnapshot,
+    Result, SeekTarget, SubMeta, SubtitleStart, Track, TrackId, TrackKind, VideoParams,
+    VideoSurface,
 };
 use std::{
     collections::VecDeque,
@@ -444,6 +445,17 @@ impl Player for MpvPlayer {
 
     fn snapshot(&self) -> PlayerSnapshot {
         *lock(&self.shared.snapshot)
+    }
+
+    fn late_frames(&self) -> Option<LateFrames> {
+        // As mpv's own statistics have them: left out by the decoder to catch up, left out
+        // by the output for coming after their time, and, where mpv paces by the display,
+        // shown late. Asked of mpv's core as this is called; it answers between two frames.
+        let count = |name: &str| -> Option<u64> { self.core.get_string(name)?.parse().ok() };
+        Some(LateFrames {
+            dropped: count("frame-drop-count")? + count("decoder-frame-drop-count")?,
+            delayed: count("vo-delayed-frame-count").unwrap_or(0),
+        })
     }
 
     fn capabilities(&self) -> PlayerCapabilities {

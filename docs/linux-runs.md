@@ -384,4 +384,13 @@ Blitfin, signed in to the Mac's test server through a tunnel, one settings folde
 | Movies: any year | 3 items; nothing left in what is kept of narrowing |
 | the screen made 400 by 225, an episode, the quality list by controller | in the table of ADR 0050: within the window at both ends, and the control bar's buttons, which this run changed |
 
+The benchmark's tool (ADR 0054), the tree that became the commit after `75b4061`, with the
+debug builds and runs of 8 seconds, to see that it works there and not for its numbers:
+
+| Run | Result |
+|---|---|
+| Blit's list, Blit playing the clip | memory and the processor's share read from `/proc`; 192 frames, "decoded by nvdec", none left out |
+| Blitfin signed in, at home, paging through the library, playing an episode | the same, with when the window was drawn and when home had items; 181 frames, none left out |
+| the table | written under `docs/bench/` in the container, where it stayed |
+
 The marks these runs left on the Mac's test server were put back.

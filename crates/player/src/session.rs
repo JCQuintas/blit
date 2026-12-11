@@ -11,8 +11,8 @@
 use crate::{
     authority::{AuthorityCtx, CommandSource, Disposition, PlaybackAuthority, PlaybackCommand},
     player::{
-        EndReason, LoadRequest, Player, PlayerError, PlayerEvent, SeekTarget, SubMeta, Track,
-        TrackId, TrackKind,
+        EndReason, LateFrames, LoadRequest, Player, PlayerError, PlayerEvent, SeekTarget, SubMeta,
+        Track, TrackId, TrackKind,
     },
     queue::{Advance, Queue},
 };
@@ -229,6 +229,11 @@ impl PlaybackSession {
     /// Whether the player can hand sound on undecoded at all.
     pub fn can_pass_through(&self) -> bool {
         self.player.can_pass_through()
+    }
+
+    /// What the player counts of frames that came late, for measuring.
+    pub fn late_frames(&self) -> Option<LateFrames> {
+        self.player.late_frames()
     }
 
     /// Has the player hand compressed surround sound on undecoded where it can, or decode

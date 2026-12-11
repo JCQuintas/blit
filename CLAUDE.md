@@ -6,7 +6,7 @@ Jellyfin client on GPUI (desktop + web).
 - Decisions and deviations live in `docs/decisions/NNNN-title.md` (ADRs). Read them too: they override the plan where they say so.
 - Spike reports live in `docs/spike/`. `docs/linux-runs.md` says what was run on Linux and
   when; `docs/qa-checklist.md` what a person still has to try by hand; `docs/building.md`
-  what a machine needs to build and run it.
+  what a machine needs to build and run it; `docs/bench/` what was measured, and where.
 
 ## Layout
 
@@ -19,6 +19,10 @@ Jellyfin client on GPUI (desktop + web).
 - `tools/package/macos.py`: makes `Blit.app` and `Blitfin.app` and a disk image of each
   under `target/package/`, libmpv inside (docs/decisions/0052). `--debug` takes the debug
   build, `--only blit` or `--only blitfin` makes one.
+- `tools/bench/bench.py`: measures both programs (memory, processor, start, frames) in
+  scripted runs of the release builds and writes a table under `docs/bench/`
+  (docs/decisions/0054; `--help` has its options). The screen has to be unlocked.
+  `tools/bench/make-media.sh` makes the AV1 file it plays, into `target/bench/`.
 - Run cargo from inside the repository: `rustup` picks the toolchain from the working directory.
 
 ## Run
@@ -46,6 +50,10 @@ Jellyfin client on GPUI (desktop + web).
   Blitfin's grid, if it has items). On macOS a window that another one covers whole is not
   drawn, and its picture is of what it showed last. It also says how big the window ended
   up, and whether above the others (`t` in the player, macOS only; docs/decisions/0050).
+  What played says `dropped=` and `delayed=`, mpv's count of frames left out and shown
+  late. `--frames` with it draws the window anew for every frame of the display from
+  halfway on and says how far apart those came (`late=` is how many a frame or more behind;
+  one in six on the Mac's 120 Hz display whatever is drawn, docs/decisions/0054).
 - `--keys "space right"` with `--check` presses those keys halfway through; `wait:<seconds>`,
   `type:<text>`, `point:<x>,<y>` (moves the pointer there; a negative number counts from the
   right or the bottom, and the seek bar is at `-34`), `pad:<button>` (a press on a game

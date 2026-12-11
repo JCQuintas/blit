@@ -275,8 +275,21 @@ impl Root {
         let Some(connection) = self.connection.clone() else {
             return;
         };
+        let scripted = self.scripted;
         let (browse, _) = self.browse.get_or_insert_with(|| {
             let browse = cx.new(|cx| Browse::new(connection, cx));
+            if scripted {
+                // Said when the grid first has something to pick, for whoever measures how
+                // long that took.
+                let mut said = false;
+                cx.observe(&browse, move |_, browse, cx| {
+                    if !said && browse.read(cx).card_count() > 0 {
+                        said = true;
+                        println!("check: first items");
+                    }
+                })
+                .detach();
+            }
             let picked = cx.subscribe_in(&browse, window, |this, _, picked: &Play, window, cx| {
                 this.play(picked.items.clone(), picked.start, window, cx);
             });

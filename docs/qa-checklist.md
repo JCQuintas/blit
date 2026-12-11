@@ -317,6 +317,19 @@ Made with `python3 tools/package/macos.py`. None of this was ever done by a pers
   Privacy & Security, since nothing is notarized.
 - [ ] A game controller works in it as in `cargo run`.
 
+## The benchmark (0054)
+
+- [ ] Install Jellyfin Desktop, sign in to the same server, and with it in front run
+  `python3 tools/bench/bench.py --other "Jellyfin" --server <address> --user <name>` once
+  while browsing in it and once while it plays the 1080p movie. The plan's target: Blitfin
+  holds at most half its memory while browsing, and drops no more frames (its own it has
+  to say itself; where it does was not looked up). Never done: it is not on the machine.
+- [ ] Scroll a library with the wheel or two fingers on a display at 120 frames a second:
+  does it stutter? A window drawn anew for every frame misses one in six there, and what
+  that looks like to a person nobody has said.
+- [ ] While a film plays, look at what the system's own monitor says the program takes of
+  the processor: the tool said a sixth of one for 1080p that the hardware decodes.
+
 ## Blit's list of files (0053)
 
 - [ ] `cargo run -p blit` with nothing: the list of your folder for films. Arrows, enter,

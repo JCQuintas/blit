@@ -17,8 +17,8 @@ pub use authority::{
     AuthorityCtx, CommandSource, Disposition, LocalAuthority, PlaybackAuthority, PlaybackCommand,
 };
 pub use player::{
-    EndReason, LoadRequest, Player, PlayerError, PlayerEvent, PlayerSnapshot, Result, SeekTarget,
-    SubMeta, SubtitleStart, Track, TrackId, TrackKind, VideoParams, VideoSurface,
+    EndReason, LateFrames, LoadRequest, Player, PlayerError, PlayerEvent, PlayerSnapshot, Result,
+    SeekTarget, SubMeta, SubtitleStart, Track, TrackId, TrackKind, VideoParams, VideoSurface,
 };
 pub use queue::{Advance, Queue, RepeatMode};
 pub use session::{PlaybackSession, PlaybackState, SessionEvent, SourcePurpose, Status};

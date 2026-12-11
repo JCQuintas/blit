@@ -25,8 +25,10 @@ use player::{
 };
 use player_mpv::MpvPlayer;
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
     path::PathBuf,
+    rc::Rc,
     time::Duration,
 };
 
@@ -59,6 +61,9 @@ pub struct Check {
     pub shot: Option<PathBuf>,
     /// What is done halfway through, in this order.
     pub steps: Vec<Step>,
+    /// Whether the window is drawn anew for every frame of the display from halfway on, and
+    /// how far apart those came is said at the end. For measuring (plan §6.7).
+    pub frames: bool,
 }
 
 /// One thing a scripted run does.
@@ -84,6 +89,33 @@ pub enum Step {
     Pad(pad::Button),
 }
 
+/// Notes when each frame of the display comes, and has the whole window drawn anew for it.
+fn time_frames(window: &Window, times: Rc<RefCell<Vec<Instant>>>) {
+    window.on_next_frame(move |window, _| {
+        times.borrow_mut().push(Instant::now());
+        window.refresh();
+        time_frames(window, times);
+    });
+}
+
+/// How far apart frames came: how many times that was measured, the usual time between two
+/// (the one in the middle), the longest, and how often it took half as long again as usual
+/// or more, which is a frame of the display missed.
+fn paced(times: &[Instant]) -> Option<String> {
+    let mut apart: Vec<Duration> = times.windows(2).map(|two| two[1] - two[0]).collect();
+    apart.sort_unstable();
+    let usual = *apart.get(apart.len() / 2)?;
+    let longest = *apart.last()?;
+    let late = apart.iter().filter(|time| **time * 2 >= usual * 3).count();
+    let ms = |time: Duration| time.as_secs_f64() * 1000.;
+    Some(format!(
+        "drawn={} usual={:.2}ms longest={:.2}ms late={late}",
+        apart.len(),
+        ms(usual),
+        ms(longest)
+    ))
+}
+
 /// The two numbers of a `point:` step.
 fn place(text: &str) -> Option<(f32, f32)> {
     let (x, y) = text.split_once(',')?;
@@ -92,8 +124,8 @@ fn place(text: &str) -> Option<(f32, f32)> {
 }
 
 impl Check {
-    /// Takes `--check <seconds>`, `--shot <png>` and `--keys "<keys>"` out of a program's
-    /// arguments, so each program only parses its own.
+    /// Takes `--check <seconds>`, `--shot <png>`, `--keys "<keys>"` and `--frames` out of a
+    /// program's arguments, so each program only parses its own.
     pub fn take(args: &mut Vec<String>) -> Result<Option<Self>, String> {
         let mut value_of = |option: &str, what: &str| -> Result<Option<String>, String> {
             let Some(at) = args.iter().position(|arg| arg == option) else {
@@ -108,9 +140,11 @@ impl Check {
         let seconds = value_of("--check", "a number of seconds")?;
         let shot = value_of("--shot", "a file name")?.map(PathBuf::from);
         let keys = value_of("--keys", "keys to press, such as \"space right\"")?;
+        let frames = args.iter().position(|arg| arg == "--frames");
+        let frames = frames.map(|at| args.remove(at)).is_some();
         let Some(seconds) = seconds else {
-            return if shot.is_some() || keys.is_some() {
-                Err("--shot and --keys need --check".to_owned())
+            return if shot.is_some() || keys.is_some() || frames {
+                Err("--shot, --keys and --frames need --check".to_owned())
             } else {
                 Ok(None)
             };
@@ -145,7 +179,12 @@ impl Check {
             .ok()
             .filter(|seconds| seconds.is_finite() && *seconds > 0.);
         let after = Duration::from_secs_f64(seconds.ok_or("--check needs a number of seconds")?);
-        Ok(Some(Self { after, shot, steps }))
+        Ok(Some(Self {
+            after,
+            shot,
+            steps,
+            frames,
+        }))
     }
 
     /// Runs the script in `window`: goes through the steps from halfway on and, when the time
@@ -158,10 +197,20 @@ impl Check {
         cx: &App,
         verdict: impl FnOnce(&mut Window, &mut App) -> bool + 'static,
     ) {
+        // Said when the window was first drawn, for whoever measures how long that took:
+        // the first frame of the display comes before the drawing, the second after it.
+        window.on_next_frame(|window, _| {
+            window.on_next_frame(|_, _| println!("check: first frame"));
+        });
         window
             .spawn(cx, async move |cx| {
                 let half = self.after / 2;
                 cx.background_executor().timer(half).await;
+                let times = Rc::new(RefCell::new(Vec::new()));
+                if self.frames {
+                    cx.update(|window, _| time_frames(window, Rc::clone(&times)))
+                        .ok();
+                }
                 let mut left = self.after - half;
                 for step in self.steps {
                     match step {
@@ -221,6 +270,9 @@ impl Check {
                             Ok(()) => println!("check: window saved to {}", shot.display()),
                             Err(problem) => println!("check: no picture of the window: {problem}"),
                         }
+                    }
+                    if let Some(pace) = paced(&times.borrow()) {
+                        println!("check: {pace}");
                     }
                     // How big the window ended up, and whether above the others, which the
                     // window itself is asked.
@@ -1737,8 +1789,13 @@ impl PlayerView {
             .as_ref()
             .is_some_and(|(system, _)| system.holds());
         let listed = if listed { " listed=true" } else { "" };
+        // What the player counts of frames that came late, where it does.
+        let late = self.session.as_ref().and_then(PlaybackSession::late_frames);
+        let late = late.map_or_else(String::new, |late| {
+            format!(" dropped={} delayed={}", late.dropped, late.delayed)
+        });
         println!(
-            "check: status={status} item={place:?} audio={audio:?} passed={passed} subtitles={subtitles:?}{list}{skip}{listed} next={next:?} pointed={pointed:?} position={:.2}s frames={drawn} title={:?}{from_the_source} problem={:?}",
+            "check: status={status} item={place:?} audio={audio:?} passed={passed} subtitles={subtitles:?}{list}{skip}{listed} next={next:?} pointed={pointed:?} position={:.2}s frames={drawn}{late} title={:?}{from_the_source} problem={:?}",
             position.as_secs_f64(),
             self.title,
             self.problem
@@ -3606,6 +3663,17 @@ mod tests {
     }
 
     #[test]
+    fn frames_that_came_late_are_counted_against_the_usual_time_between_two() {
+        let start = Instant::now();
+        let times = [0, 8, 16, 24, 48, 56].map(|ms| start + Duration::from_millis(ms));
+        assert_eq!(
+            paced(&times).as_deref(),
+            Some("drawn=5 usual=8.00ms longest=24.00ms late=1")
+        );
+        assert_eq!(paced(&times[..1]), None);
+    }
+
+    #[test]
     fn the_check_options_are_taken_out_and_the_rest_is_left() {
         let (check, rest) = take(&[
             "a.mkv",
@@ -3616,6 +3684,7 @@ mod tests {
             "out.png",
             "--keys",
             "space wait:1.5 f type:a/B point:300,-26.5 pad:accept pad:lb close quit",
+            "--frames",
         ]);
         assert_eq!(
             check,
@@ -3633,6 +3702,7 @@ mod tests {
                     Step::Close,
                     Step::Quit
                 ],
+                frames: true,
             }))
         );
         assert_eq!(rest, ["a.mkv", "--other"]);

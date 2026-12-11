@@ -110,6 +110,15 @@ pub enum VideoSurface {
     Dom,
 }
 
+/// Frames that did not make it to the display in time, since the item was loaded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LateFrames {
+    /// Left out, by the decoder to catch up or by the output for coming after their time.
+    pub dropped: u64,
+    /// Shown, but later than they were due.
+    pub delayed: u64,
+}
+
 /// Where playback is, and when that was sampled. The timestamp is what makes clock
 /// synchronisation possible.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -202,6 +211,11 @@ pub trait Player: Send {
     fn detach_surface(&mut self);
     fn stop(&mut self);
     fn snapshot(&self) -> PlayerSnapshot;
+    /// What the player counts of frames that came late, where it counts them. For measuring
+    /// (plan §6.7), never to decide anything by.
+    fn late_frames(&self) -> Option<LateFrames> {
+        None
+    }
     /// What this player can take. Whoever negotiates playback with a server asks here, so
     /// nothing outside a player assumes what it can play.
     fn capabilities(&self) -> PlayerCapabilities;

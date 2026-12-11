@@ -1429,7 +1429,7 @@ impl Browse {
         }
     }
 
-    fn card_count(&self) -> usize {
+    pub(crate) fn card_count(&self) -> usize {
         self.sections().iter().map(|(_, count)| count).sum()
     }
 
