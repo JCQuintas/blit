@@ -310,3 +310,16 @@ Made with `python3 tools/package/macos.py`. None of this was ever done by a pers
 - [ ] From a copy that was downloaded: the system refuses it until it is allowed under
   Privacy & Security, since nothing is notarized.
 - [ ] A game controller works in it as in `cargo run`.
+
+## Blit's list of files (0053)
+
+- [ ] `cargo run -p blit` with nothing: the list of your folder for films. Arrows, enter,
+  backspace; a click on a row opens it; escape from what plays leads back to the list, on
+  that file (seen in pictures and scripted runs; the click never tried).
+- [ ] Drop a file on the window, on the list and while something plays: it plays. Drop a
+  folder: it is listed. Never tried.
+- [ ] A folder with thousands of entries, a folder on a slow or absent disk, a folder that
+  may not be read: the list stays usable and says what is wrong.
+- [ ] With a controller, all of it.
+- [ ] Once Blit is packaged: "Open With" in the Finder, for a file while Blit is not running
+  and while it plays another (tried only with a throwaway application and `open -a`).

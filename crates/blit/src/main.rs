@@ -1,27 +1,34 @@
 //! Blit: plays a file or an address. It knows nothing about any server.
 //!
-//!   blit <file or address> [--check <seconds> [--shot <png>]]
+//!   blit [<file, folder or address>] [--check <seconds> [--shot <png>]]
 //!
-//! `BLIT_LOG` sets how much it says on standard error (`warn` by default).
+//! Given a folder, or nothing, it lists what there is to play. `BLIT_LOG` sets how much it
+//! says on standard error (`warn` by default).
 
 #[cfg(not(target_arch = "wasm32"))]
 mod direct;
+#[cfg(not(target_arch = "wasm32"))]
+mod files;
+#[cfg(not(target_arch = "wasm32"))]
+mod root;
 
 #[cfg(target_arch = "wasm32")]
 fn main() {}
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> std::process::ExitCode {
-    const USAGE: &str = "usage: blit <file or address>
+    const USAGE: &str = "usage: blit [<file, folder or address>]
 for a scripted run: --check <seconds> [--shot <png>] [--keys \"<keys>\"]";
 
     app::logging::start(std::env::var("BLIT_LOG").ok().as_deref());
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let parsed = app::Check::take(&mut args)
-        .and_then(|check| Ok((direct::Direct::from_args(&args)?, check)));
+    let parsed =
+        app::Check::take(&mut args).and_then(|check| Ok((direct::Start::from_args(&args)?, check)));
     match parsed {
-        Ok((source, check)) => {
-            app::play("Blit", Box::new(source), check);
+        Ok((start, check)) => {
+            app::run("Blit", move |window, cx| {
+                root::Root::new(start, check, window, cx)
+            });
             std::process::ExitCode::SUCCESS
         }
         Err(problem) => {

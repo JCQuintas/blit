@@ -25,6 +25,9 @@ Jellyfin client on GPUI (desktop + web).
 - libmpv has to be installed (`brew install mpv`; `libmpv-dev` on Debian and Ubuntu), and on
   Linux libudev to build (`libudev-dev`), for game controllers.
 - Two programs (docs/decisions/0016). Blit, the player: `cargo run -p blit -- <file or address>`.
+  Given a folder, or nothing, it lists what there is to play there, to pick from
+  (docs/decisions/0053; its keys are in `crates/blit/src/files.rs`, and a scripted run then
+  says `screen=files`).
   Blitfin, the Jellyfin client: `cargo run -p blitfin` shows a form to sign in the first
   time, by name and password or by a code that somebody signed in lets in, and goes back
   to that server afterwards (docs/decisions/0019, 0028, 0038). "Switch user" at home

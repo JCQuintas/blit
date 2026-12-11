@@ -1871,23 +1871,17 @@ impl Render for PlayerView {
     }
 }
 
-/// Opens a window that plays what `source` gives, and nothing else. With a `check` it is a
-/// scripted run, which ends the program when its time is up.
-pub fn play(name: &'static str, source: Box<dyn Source>, check: Option<Check>) {
-    run(name, move |window, cx| {
-        let options = PlayerOptions {
-            scripted: check.is_some(),
-            can_go_back: false,
-        };
-        if let Some(check) = check {
-            let this = cx.weak_entity();
-            check.start(window, cx, move |_, cx| {
-                this.update(cx, |this: &mut PlayerView, cx| this.check(cx))
-                    .unwrap_or(false)
-            });
-        }
-        PlayerView::new(source, options, window, cx)
-    });
+/// What the system asked the program to open and nobody has taken yet ([`opened`]).
+struct ToOpen(Option<mpsc::UnboundedReceiver<String>>);
+
+impl gpui::Global for ToOpen {}
+
+/// What the system asks the program to open, as it starts and while it runs: the addresses
+/// of files somebody opened with it, on macOS from the Finder. For the one who takes it
+/// first; `None` after that.
+pub fn opened(cx: &mut App) -> Option<mpsc::UnboundedReceiver<String>> {
+    cx.try_global::<ToOpen>()?;
+    cx.global_mut::<ToOpen>().0.take()
 }
 
 /// Opens the program's window with the view `root` makes in it. `name` is the window's title.
@@ -1897,7 +1891,15 @@ pub fn run<V: Render>(
     root: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
 ) {
     let application = gpui_platform::application().with_assets(Icons);
+    // Asked before there is a window, when the program is started by opening a file.
+    let (asked, to_open) = mpsc::unbounded();
+    application.on_open_urls(move |addresses| {
+        for address in addresses {
+            let _ = asked.unbounded_send(address);
+        }
+    });
     application.run(move |cx: &mut App| {
+        cx.set_global(ToOpen(Some(to_open)));
         keys::bind(cx);
         let bounds = Bounds {
             origin: point(px(80.), px(80.)),

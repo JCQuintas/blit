@@ -34,9 +34,9 @@ far as it goes without a signing identity. Blitfin only.
   check the result and say what is inside.
 - **Leaving libmpv to the system**: an application that needs Homebrew and `brew install
   mpv` first is `cargo run` with an icon.
-- **Blit as well**: started with nothing to play it says how it is used and ends, and a
-  program started from the Finder is started with nothing. It has to take a file from the
-  system first.
+- **Blit as well**: started with nothing to play it said how it is used and ended, and a
+  program started from the Finder is started with nothing. It had to take a file from the
+  system first, which it does since ADR 0053; packaging it is still to do.
 
 ## Verification
 

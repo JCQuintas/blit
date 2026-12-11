@@ -671,6 +671,9 @@ version = "0.1.0"
 dependencies = [
  "app",
  "domain",
+ "futures",
+ "gpui",
+ "log",
  "player",
  "url",
 ]
