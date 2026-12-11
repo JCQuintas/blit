@@ -41,8 +41,77 @@ fn the_system_lists_it_for_as_long_as_it_lives() {
     assert!(!assertions().contains(&reason));
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 #[test]
 fn elsewhere_it_holds_nothing_and_says_so() {
     assert!(!KeepAwake::new("watching").holds());
+}
+
+/// What stands in for a desktop's screen saver on a bus of the test's own.
+#[cfg(target_os = "linux")]
+struct Saver(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+#[cfg(target_os = "linux")]
+#[zbus::interface(name = "org.freedesktop.ScreenSaver")]
+impl Saver {
+    fn inhibit(&self, _program: &str, reason: &str) -> u32 {
+        self.0.lock().unwrap().push(format!("Inhibit {reason}"));
+        7
+    }
+
+    fn un_inhibit(&self, cookie: u32) {
+        self.0.lock().unwrap().push(format!("UnInhibit {cookie}"));
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn on_linux_the_desktop_is_asked_over_the_bus_and_told_when_it_is_over() {
+    use std::{
+        sync::{Arc, Mutex},
+        time::{Duration, Instant},
+    };
+    let until = |what: &dyn Fn() -> bool| {
+        let start = Instant::now();
+        while !what() && start.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        what()
+    };
+
+    // A bus of this test's own, which is the only one in this program to ask for one.
+    let socket = std::env::temp_dir().join(format!("blitfin-wake-test-{}", std::process::id()));
+    let address = format!("unix:path={}", socket.display());
+    let daemon = std::process::Command::new("dbus-daemon")
+        .args(["--session", "--nofork", "--address", &address])
+        .spawn();
+    let Ok(mut daemon) = daemon else {
+        eprintln!("no dbus-daemon on this machine: not checked");
+        return;
+    };
+    assert!(until(&|| socket.exists()), "the bus did not come up");
+    // SAFETY: no other thread of this program reads or writes the environment yet; the one
+    // that asks the bus is started below.
+    unsafe { std::env::set_var("DBUS_SESSION_BUS_ADDRESS", &address) };
+
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _saver = zbus::blocking::connection::Builder::address(address.as_str())
+        .unwrap()
+        .name("org.freedesktop.ScreenSaver")
+        .unwrap()
+        .serve_at("/org/freedesktop/ScreenSaver", Saver(Arc::clone(&calls)))
+        .unwrap()
+        .build()
+        .unwrap();
+
+    let awake = KeepAwake::new("watching");
+    assert!(until(&|| awake.holds()), "nothing was held");
+    assert_eq!(*calls.lock().unwrap(), ["Inhibit watching"]);
+    drop(awake);
+    assert!(until(&|| calls.lock().unwrap().len() == 2));
+    assert_eq!(calls.lock().unwrap()[1], "UnInhibit 7");
+
+    daemon.kill().unwrap();
+    daemon.wait().unwrap();
+    std::fs::remove_file(&socket).ok();
 }

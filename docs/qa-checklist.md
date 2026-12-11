@@ -195,9 +195,11 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   client shows where playback stopped.
 - [ ] A 4K HDR file: does it look right on an HDR display, and on an SDR one?
 - [ ] Play something longer than the display's sleep time without touching anything: on macOS
-  the display stays on; paused, it sleeps as usual. The same under Wayland, **on GNOME and on
-  KDE, where it was never tried**: the compositor is asked there, and only sway was seen to
-  heed it. (On X11 it sleeps either way: not built.) (0030)
+  the display stays on; paused, it sleeps as usual. The same on Linux, **on GNOME and on
+  KDE, under Wayland and under X11, where it was never tried**: the compositor is asked
+  there and the desktop over its message bus, and only sway and a stand-in for a desktop
+  were seen to be. Under X11 with a bare window manager too, where neither is there to
+  ask. (0030)
 
 ## Game controllers (0035)
 

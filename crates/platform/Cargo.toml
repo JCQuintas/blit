@@ -21,5 +21,10 @@ souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 
+# The same, of a desktop over the session's message bus: the zbus that souvlaki has above.
+[target.'cfg(target_os = "linux")'.dependencies]
+log.workspace = true
+zbus = "5"
+
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }

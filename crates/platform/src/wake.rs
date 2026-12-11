@@ -9,30 +9,37 @@
 pub struct KeepAwake {
     #[cfg(target_os = "macos")]
     activity: macos::Activity,
+    #[cfg(target_os = "linux")]
+    asked: linux::Asked,
 }
 
 impl KeepAwake {
     /// `reason` is for whoever looks at what keeps the machine awake (`pmset -g assertions` on
     /// macOS shows it).
-    // ponytail: macOS only. On Wayland it is asked for the window's surface, which the
-    // picture has (`player_mpv::WaylandVideo::keep_awake`). Elsewhere nothing is held and the
-    // display sleeps as it would: X11 needs the screen saver's D-Bus interface, Windows
-    // SetThreadExecutionState.
+    // On Linux the desktop is asked over the session's message bus, whatever the window
+    // system; under Wayland the compositor is asked as well, for the window's surface, which
+    // the picture has (`player_mpv::WaylandVideo::keep_awake`).
+    // ponytail: nothing is held on Windows, which wants SetThreadExecutionState.
     pub fn new(reason: &str) -> Self {
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         let _ = reason;
         Self {
             #[cfg(target_os = "macos")]
             activity: macos::Activity::begin(reason),
+            #[cfg(target_os = "linux")]
+            asked: linux::Asked::begin(reason),
         }
     }
 
     /// Whether anything is actually held. `false` on a platform this is not built for, and
-    /// when the system would not have it.
+    /// when the system would not have it. On Linux also until the desktop has answered,
+    /// which it does in its own time.
     pub fn holds(&self) -> bool {
         #[cfg(target_os = "macos")]
         return self.activity.holds();
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        return self.asked.holds();
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         false
     }
 }
@@ -94,6 +101,81 @@ mod macos {
                     }
                 }
             }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    //! The screen saver's interface on the session's message bus (`org.freedesktop.ScreenSaver`),
+    //! which desktops answer on: KDE, GNOME, Xfce and others, under X11 and under Wayland.
+    //! Where nobody answers, nothing is held and nothing fails.
+
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering::Relaxed},
+        mpsc,
+    };
+    use zbus::blocking::Connection;
+
+    const NAME: &str = "org.freedesktop.ScreenSaver";
+    const PATH: &str = "/org/freedesktop/ScreenSaver";
+
+    /// What the desktop was asked, taken back when dropped.
+    pub(super) struct Asked {
+        held: Arc<AtomicBool>,
+        /// Dropped with this, which is what the thread waits for.
+        _over: mpsc::Sender<()>,
+    }
+
+    impl Asked {
+        pub(super) fn begin(reason: &str) -> Self {
+            let (over, wait) = mpsc::channel::<()>();
+            let held = Arc::new(AtomicBool::new(false));
+            let (reason, answered) = (reason.to_owned(), Arc::clone(&held));
+            // Off the caller's thread: a bus may be slow to answer, or not there. And for as
+            // long as this lives: a desktop forgets what was asked by whoever leaves the bus.
+            let thread = std::thread::Builder::new().name("keep-awake".to_owned());
+            let started = thread.spawn(move || {
+                // Who asks, for whoever looks at what keeps the display on.
+                let program = std::env::current_exe().ok();
+                let program = program.as_ref().and_then(|path| path.file_stem());
+                let program =
+                    program.map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+                let asked = Connection::session().and_then(|bus| {
+                    let answer = bus.call_method(
+                        Some(NAME),
+                        PATH,
+                        Some(NAME),
+                        "Inhibit",
+                        &(program.as_str(), reason.as_str()),
+                    )?;
+                    Ok((answer.body().deserialize::<u32>()?, bus))
+                });
+                let (cookie, bus) = match asked {
+                    Ok(asked) => asked,
+                    Err(problem) => {
+                        log::info!("the desktop was not asked to keep the display on: {problem}");
+                        return;
+                    }
+                };
+                answered.store(true, Relaxed);
+                // Until the other end is dropped.
+                let _ = wait.recv();
+                answered.store(false, Relaxed);
+                let told = bus.call_method(Some(NAME), PATH, Some(NAME), "UnInhibit", &cookie);
+                if let Err(problem) = told {
+                    log::warn!("the desktop was not told the display may sleep again: {problem}");
+                }
+            });
+            if let Err(problem) = started {
+                log::warn!("no thread to ask the desktop to keep the display on: {problem}");
+            }
+            Self { held, _over: over }
+        }
+
+        pub(super) fn holds(&self) -> bool {
+            self.held.load(Relaxed)
         }
     }
 }

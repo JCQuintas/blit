@@ -4535,9 +4535,11 @@ version = "0.1.0"
 dependencies = [
  "blocking",
  "keyring",
+ "log",
  "objc2 0.6.5",
  "souvlaki",
  "tokio",
+ "zbus 5.19.0",
 ]
 
 [[package]]

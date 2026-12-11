@@ -393,4 +393,17 @@ debug builds and runs of 8 seconds, to see that it works there and not for its n
 | Blitfin signed in, at home, paging through the library, playing an episode | the same, with when the window was drawn and when home had items; 181 frames, none left out |
 | the table | written under `docs/bench/` in the container, where it stayed |
 
+Keeping the display on by asking the desktop (ADR 0030), the tree that became the commit
+after `dd18cb4`: built, formatted, lint clean, 271 tests passed with 26 left out, the new
+one among them, with a bus of its own (`dbus-daemon` 1.16.6). Then Blit with the scratch clip, 16 seconds,
+paused 8 seconds in for 4, on a bus of the run's own with a stand-in for a desktop's screen
+saver that writes down what it is asked:
+
+| Run | Result |
+|---|---|
+| under Wayland, nobody on the bus to answer | plays, ends with 0; "the desktop was not asked" at `BLIT_LOG=info`, once for each time it would have been |
+| under Wayland, the stand-in on the bus | asked by "blit", "playing video", as playing starts; told 8 s later, at the pause; asked again 4 s later; told 4 s later, at the end |
+| the same under X11 (sway's Xwayland) | the same four, 7, 4 and 4 s apart |
+| no bus at all | plays, ends with 0; "not asked", the bus's address not there |
+
 The marks these runs left on the Mac's test server were put back.
