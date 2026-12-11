@@ -142,10 +142,11 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   puts it back at the size it had. The same from the last row of the quality list, by the pointer and
   by a controller (the small left button, down to the end, A). In Blit that list has this
   row alone. (0050)
-- [ ] In the small window the bar has pause, the seek bar, the quality list and full screen
-  only, and a list stays within the window and scrolls (seen in pictures). With a whole
-  season queued: do the two buttons for the one before and after leave the seek bar enough
-  room? Does a long list scroll with the wheel? (0050)
+- [ ] In the small window, and in any dragged narrower than 560 points, the bar has pause,
+  the seek bar, the quality list and full screen only, and a list stays within the window
+  and scrolls (seen in pictures). With a whole season queued: do the two buttons for the
+  one before and after leave the seek bar enough room? Does a long list scroll with the
+  wheel? Do the buttons come and go without a jump as the window is dragged? (0050)
 - [ ] Small, then `f`: full screen, and out of it the window is as big as before it was
   made small. In full screen `t` does nothing and the list has no such row. `f` and `t`
   one right after the other: does the window end up in a state it can be got out of? (0050)

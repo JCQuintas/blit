@@ -29,10 +29,12 @@ Status: accepted (2026-12-11), for macOS; not seen by anybody yet (see below). P
   the key does nothing and the row is not there.
 - **Not in full screen**: the row is not there and the key does nothing. Going full screen
   from a small window puts it back as it was first.
-- **The small window's control bar has no buttons for audio, subtitles and sound**: pause,
+- **A narrow window's control bar has no buttons for audio, subtitles and sound**: pause,
   the seek bar, the quality list (which has the way back) and full screen are left. With
-  all of them the seek bar was some 35 points wide. Their keys and a controller's buttons
-  work as ever.
+  all of them the small window's seek bar was some 35 points wide. Their keys and a
+  controller's buttons work as ever. Narrow is under 560 points, whatever made the window
+  so: first it went by the small window alone, and on Linux, where a compositor lays
+  windows out as it likes, one as narrow had the stub again.
 - **A list is no higher than the window has room for above the control bar**, in any
   window, and scrolls to the row the keys are on. In the small window Blitfin's seven
   qualities ran out of the top, the row the keys were on with them; in a big one a file
@@ -86,6 +88,9 @@ screen:
 | `t`, then `f` | `window 3840 by 1620`: full screen, not above the others |
 | `f`, then `t` | full screen still |
 | `t`, `f`, `f` | `window 960 by 540` |
+| Linux, the screen made 400 by 225, Blitfin, an episode, the list's button on a controller | six rows within the window, on "Original"; the seek bar a stub, all five buttons beside it |
+| the same, down to the list's end | on "1 Mbps", ringed, in view |
+| the same after the bar went by the window's width | the seek bar some 140 points wide, quality and full screen beside it; on macOS the small window as before |
 
 ## Not done, not verified
 
@@ -95,7 +100,7 @@ screen:
   it is out of sight.
 - **With full screen**, the key pressed while the window is still on its way into full
   screen is not guarded against.
-- With something before and after in the queue, two more buttons are in the small bar and
+- With something before and after in the queue, two more buttons are in a narrow bar and
   the seek bar is that much shorter. Not seen.
 - Not above another program's full screen, and on one desktop ("space") only: that takes
   more than the level.

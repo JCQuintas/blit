@@ -78,4 +78,6 @@ the arrow back.
 - An address cannot be typed in; it comes from the command line.
 - Where the list was is not kept between runs.
 - A long path in the heading is not shortened.
-- Not run on Linux. Not built for Windows.
+- Run on Linux since, by the keys and a controller, in pictures too
+  (`docs/linux-runs.md`); not the file handed over by the system, which is macOS's way.
+  Not built for Windows.

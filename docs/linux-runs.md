@@ -355,3 +355,33 @@ again in the same container:
 
 The marks these runs left on the Mac's test server were put back.
 The container, its image and the scratch directory were removed afterwards.
+
+Blit's list, how a library is shown, and lists in a narrow window (ADRs 0053, 0034, 0050),
+the tree at `85acb13`, in a container made anew: built, formatted, 270 tests passed with
+26 left out, lint clean. Blit with a folder of the scratch clip under several names:
+
+| Run | Result |
+|---|---|
+| the folder, the keys one down, the pointer on the first row | 4 entries, three folders first, then the clip; a text file and a file whose name starts with a dot not among them; in a picture: the ring on the second row, the shade under the pointer, the keys named at the bottom |
+| a folder of 80, to its end by controller | on "Film 080.mkv"; in a picture: the list at its end, "A open   B up a folder" |
+| an empty folder | "nothing to play in this folder" |
+| into a folder by the keys, its last file played, escape | the list of that folder, on that file |
+| the same by controller, and back once more | the folder above, on the one left |
+| the clip from the list | plays, 79 frames |
+| the clip on the command line, escape | plays on, 121 frames |
+| nothing given | the home folder, where there is no `Videos`: 0 entries |
+| a folder that is not there | "No such file or directory", how it is used |
+
+Blitfin, signed in to the Mac's test server through a tunnel, one settings folder:
+
+| Run | Result |
+|---|---|
+| Movies narrowed to a genre, only what is unwatched | 1 item |
+| run again, Movies | the same, 1 item |
+| run again, the library of 120 | no genre there, unwatched ones only: 120 |
+| Movies: any genre, a year, another order, everything | `order=added`, 2026, 3 items |
+| run again, Movies | the same |
+| Movies: any year | 3 items; nothing left in what is kept of narrowing |
+| the screen made 400 by 225, an episode, the quality list by controller | in the table of ADR 0050: within the window at both ends, and the control bar's buttons, which this run changed |
+
+The marks these runs left on the Mac's test server were put back.

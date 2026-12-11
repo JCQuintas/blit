@@ -39,6 +39,9 @@ const VOLUME_STEPS: f32 = 20.;
 const CONTROLS_HEIGHT: f32 = 76.;
 /// How wide the window is while it is small and above the others, in the same pixels.
 const MINI_WIDTH: f32 = 400.;
+/// A window narrower than this, in the same pixels, has no room for every button of the
+/// control bar and a seek bar worth aiming at.
+const NARROW: f32 = 560.;
 /// A stretch is not offered for skipping this close to its end: a skip lands there give or
 /// take a frame, and is not to be offered again.
 const SKIP_MARGIN: Duration = Duration::from_millis(500);
@@ -1567,7 +1570,7 @@ impl PlayerView {
             .session
             .as_ref()
             .is_some_and(|session| session.queue().len() > 1);
-        let wide = self.mini.is_none();
+        let wide = window.viewport_size().width >= px(NARROW);
         let button = |name: &'static str, icon: Icon| {
             div()
                 .id(name)
@@ -1612,8 +1615,9 @@ impl PlayerView {
             }))
             .child(self.seek_bar.clone())
             // Offered where there is a choice: a second audio track, any subtitles at all.
-            // Not in the small window, and neither is the sound's button: the seek bar
-            // would have no room left. Their keys and a controller's buttons still work.
+            // Not in a narrow window, the small one above the others included, and neither
+            // is the sound's button: the seek bar would have no room left. Their keys and a
+            // controller's buttons still work.
             .children(
                 (wide && self.offers(Menu::Tracks(TrackKind::Audio))).then(|| {
                     button("audio", Icon::Audio).on_click(cx.listener(|this, _, _, cx| {
@@ -2365,6 +2369,12 @@ mod tests {
             cx.update(|window, cx| pad::press(pad::Press { button, kind }, window, cx));
             cx.run_until_parked();
         };
+        // A window of a test is not told that it was resized, as a real one is.
+        let told = |cx: &mut VisualTestContext| {
+            let now = size(cx);
+            cx.simulate_resize(now);
+            cx.run_until_parked();
+        };
         let before = size(cx);
         assert!(f32::from(before.width) > MINI_WIDTH);
 
@@ -2387,10 +2397,20 @@ mod tests {
         assert!((shape(small) - shape(before)).abs() < 0.01);
         assert!(view.read_with(cx, |this, _| this.mini.is_some()));
         // It leaves the seek bar the room of the sound's button.
+        told(cx);
         assert_eq!(cx.debug_bounds("mute"), None);
         assert!(cx.debug_bounds("fullscreen").is_some());
         cx.simulate_keystrokes("t");
         assert_eq!(size(cx), before);
+        told(cx);
+        assert!(cx.debug_bounds("mute").is_some());
+        // So does any window as narrow, whatever made it so.
+        cx.simulate_resize(gpui::size(px(NARROW - 1.), px(300.)));
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("mute"), None);
+        assert!(cx.debug_bounds("fullscreen").is_some());
+        cx.simulate_resize(before);
+        cx.run_until_parked();
         assert!(cx.debug_bounds("mute").is_some());
 
         // By a controller: the last row of the quality list, which is there for it alone
