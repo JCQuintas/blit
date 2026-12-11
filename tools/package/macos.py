@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Makes Blitfin.app and a disk image of it on macOS, with libmpv and all it loads inside.
+"""Makes Blit.app and Blitfin.app on macOS and a disk image of each, with libmpv and all it
+loads inside.
 
 Run from the repository root:
 
-    python3 tools/package/macos.py [--sign <identity>] [--debug]
+    python3 tools/package/macos.py [--sign <identity>] [--debug] [--only blit|blitfin]
 
 What comes out is under target/package/. Without --sign the code is signed ad hoc: that runs
 on the machine it was made on, and elsewhere only once the user has allowed it. Nothing is
@@ -23,10 +24,6 @@ import shutil
 import subprocess
 import sys
 
-NAME = "Blitfin"
-PACKAGE = "blitfin"
-# As in crates/blitfin/src/paths.rs: the settings are kept under it.
-IDENTIFIER = "dev.jcquintas.blitfin"
 INSIDE = "@executable_path/../Frameworks/"
 SYSTEM = ("/usr/lib/", "/System/")
 
@@ -109,7 +106,53 @@ def oldest_system(paths):
     return ".".join(str(part) for part in max(versions))
 
 
-def said_of(files):
+def playable():
+    """How the names of files end that Blit takes for something to play: its own list."""
+    source = pathlib.Path("crates/blit/src/files.rs").read_text()
+    listed = re.search(r"const PLAYABLE: &\[&str\] = &\[(.*?)\];", source, re.S)
+    if not listed:
+        sys.exit("crates/blit/src/files.rs no longer says which files can be played")
+    return re.findall(r'"([a-z0-9]+)"', listed.group(1))
+
+
+def blit_says():
+    """What only Blit's Info.plist says: the kinds of file it opens, for the Finder to offer
+    it for them. Never by itself the program a kind is opened with."""
+    kind = {"CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate"}
+    return {
+        "CFBundleDocumentTypes": [
+            # What the system knows as film or sound.
+            {
+                **kind,
+                "CFBundleTypeName": "Film or sound",
+                "LSItemContentTypes": ["public.movie", "public.audio"],
+            },
+            # And what it has no kind for, such as Matroska, by how the name ends.
+            {
+                **kind,
+                "CFBundleTypeName": "Film or sound, by its name",
+                "CFBundleTypeExtensions": playable(),
+            },
+        ]
+    }
+
+
+def blitfin_says():
+    """What only Blitfin's says. The system asks with it when the form looks for servers."""
+    return {
+        "NSLocalNetworkUsageDescription": "Blitfin looks for Jellyfin servers on your network."
+    }
+
+
+# The programs by their cargo package: the name, the identifier (Blitfin keeps its settings
+# under its own, crates/blitfin/src/paths.rs), and what else Info.plist is to say.
+APPS = {
+    "blit": ("Blit", "dev.jcquintas.blit", blit_says),
+    "blitfin": ("Blitfin", "dev.jcquintas.blitfin", blitfin_says),
+}
+
+
+def said_of(program, files):
     """A line for each library: what it is of, in which version, under which licence."""
     formulae = {}
     for real, name in files.items():
@@ -126,7 +169,7 @@ def said_of(files):
         for formula in json.loads(known.stdout)["formulae"]:
             licences[formula["name"]] = formula.get("license") or "not said"
     lines = [
-        "%s is under the GNU General Public License, version 3 or later." % NAME,
+        "%s is under the GNU General Public License, version 3 or later." % program,
         "It comes with these libraries, as Homebrew builds them (https://brew.sh),",
         "each under a licence of its own:",
         "",
@@ -137,27 +180,16 @@ def said_of(files):
     return "\n".join(lines) + "\n"
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--sign", default="-", help="a signing identity; ad hoc without one")
-    parser.add_argument("--debug", action="store_true", help="take the debug build")
-    args = parser.parse_args()
-    if sys.platform != "darwin":
-        sys.exit("this makes a macOS application, on macOS")
-
-    profile = "debug" if args.debug else "release"
-    run("cargo", "build", "-p", PACKAGE, *([] if args.debug else ["--release"]), quiet=True)
-    packages = json.loads(run("cargo", "metadata", "--no-deps", "--format-version", "1"))
-    version = next(p["version"] for p in packages["packages"] if p["name"] == PACKAGE)
-    built = pathlib.Path("target", profile, PACKAGE)
-
+def package(crate, built, version, sign):
+    """Makes the application of one program, from what cargo built, and its disk image."""
+    title, identifier, says = APPS[crate]
     out = pathlib.Path("target", "package")
-    stage = out / "image"
-    app = stage / (NAME + ".app")
+    stage = out / title
+    app = stage / (title + ".app")
     shutil.rmtree(stage, ignore_errors=True)
     for part in ("MacOS", "Frameworks", "Resources"):
         (app / "Contents" / part).mkdir(parents=True)
-    program = app / "Contents" / "MacOS" / PACKAGE
+    program = app / "Contents" / "MacOS" / crate
     shutil.copy2(built, program)
 
     # The libraries, each beside the others under the name of its file, and every name that
@@ -183,10 +215,10 @@ def main():
 
     code = [*copies.values(), program]
     info = {
-        "CFBundleName": NAME,
-        "CFBundleDisplayName": NAME,
-        "CFBundleExecutable": PACKAGE,
-        "CFBundleIdentifier": IDENTIFIER,
+        "CFBundleName": title,
+        "CFBundleDisplayName": title,
+        "CFBundleExecutable": crate,
+        "CFBundleIdentifier": identifier,
         "CFBundlePackageType": "APPL",
         "CFBundleInfoDictionaryVersion": "6.0",
         "CFBundleShortVersionString": version,
@@ -194,18 +226,17 @@ def main():
         "LSMinimumSystemVersion": oldest_system(code),
         "LSApplicationCategoryType": "public.app-category.video",
         "NSHighResolutionCapable": True,
-        # Asked by the system when the form looks for servers nearby.
-        "NSLocalNetworkUsageDescription": "Blitfin looks for Jellyfin servers on your network.",
         "NSHumanReadableCopyright": "GPL-3.0-or-later",
+        **says(),
     }
     with open(app / "Contents" / "Info.plist", "wb") as file:
         plistlib.dump(info, file)
-    (app / "Contents" / "Resources" / "LIBRARIES.txt").write_text(said_of(files))
+    (app / "Contents" / "Resources" / "LIBRARIES.txt").write_text(said_of(title, files))
     shutil.copyfile("LICENSE", app / "Contents" / "Resources" / "LICENSE")
 
     # From the inside out: what a signature covers has to be signed already.
-    how = ["--force", "--sign", args.sign]
-    if args.sign != "-":
+    how = ["--force", "--sign", sign]
+    if sign != "-":
         how += ["--options", "runtime", "--timestamp"]
     for path in [*copies.values(), app]:
         run("codesign", *how, str(path), quiet=True)
@@ -219,9 +250,9 @@ def main():
     run("codesign", "--verify", "--deep", "--strict", str(app), quiet=True)
 
     os.symlink("/Applications", stage / "Applications")
-    image = out / ("%s-%s-%s.dmg" % (NAME, version, os.uname().machine))
+    image = out / ("%s-%s-%s.dmg" % (title, version, os.uname().machine))
     # macOS 27 says this is deprecated for `diskutil image create`, which older ones lack.
-    made = ["-volname", NAME, "-srcfolder", str(stage), "-ov", "-format", "UDZO"]
+    made = ["-volname", title, "-srcfolder", str(stage), "-ov", "-format", "UDZO"]
     run("hdiutil", "create", *made, str(image), quiet=True)
     run("hdiutil", "verify", str(image), quiet=True)
 
@@ -229,6 +260,27 @@ def main():
     oldest = info["LSMinimumSystemVersion"]
     print("%s: %d libraries, %.0f MB, for macOS %s or later" % (app, len(files), size / 1e6, oldest))
     print("%s: %.0f MB" % (image, image.stat().st_size / 1e6))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--sign", default="-", help="a signing identity; ad hoc without one")
+    parser.add_argument("--debug", action="store_true", help="take the debug build")
+    parser.add_argument("--only", choices=sorted(APPS), help="one of the two programs")
+    args = parser.parse_args()
+    if sys.platform != "darwin":
+        sys.exit("this makes macOS applications, on macOS")
+
+    wanted = [args.only] if args.only else sorted(APPS)
+    build = ["cargo", "build", *([] if args.debug else ["--release"])]
+    for name in wanted:
+        build += ["-p", name]
+    run(*build, quiet=True)
+    packages = json.loads(run("cargo", "metadata", "--no-deps", "--format-version", "1"))
+    for name in wanted:
+        version = next(p["version"] for p in packages["packages"] if p["name"] == name)
+        built = pathlib.Path("target", "debug" if args.debug else "release", name)
+        package(name, built, version, args.sign)
     print("signed %s" % ("ad hoc" if args.sign == "-" else "as " + args.sign))
 
 

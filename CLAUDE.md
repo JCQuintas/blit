@@ -16,8 +16,9 @@ Jellyfin client on GPUI (desktop + web).
 - `spikes/` and `spikes/web/`: Step 0 throwaway code, each its own workspace with its own lockfile.
 - `tools/codegen`: regenerates `crates/jellyfin-api` from the checked-in OpenAPI spec
   (`cargo run --manifest-path tools/codegen/Cargo.toml`). Its own workspace too.
-- `tools/package/macos.py`: makes `Blitfin.app` and a disk image under `target/package/`,
-  libmpv inside (docs/decisions/0052). `--debug` takes the debug build.
+- `tools/package/macos.py`: makes `Blit.app` and `Blitfin.app` and a disk image of each
+  under `target/package/`, libmpv inside (docs/decisions/0052). `--debug` takes the debug
+  build, `--only blit` or `--only blitfin` makes one.
 - Run cargo from inside the repository: `rustup` picks the toolchain from the working directory.
 
 ## Run

@@ -35,16 +35,17 @@ brew install mpv pkgconf
 Homebrew keeps the library out of the linker's usual places, which is what `build.rs` and
 `pkg-config` are for. Tried on Apple silicon.
 
-An application to start from the Finder, with libmpv and all it loads inside, and a disk
-image of it (docs/decisions/0052):
+Applications to start from the Finder, with libmpv and all it loads inside, and a disk
+image of each (docs/decisions/0052):
 
 ```sh
 python3 tools/package/macos.py            # --sign <identity>, or it is signed ad hoc
 ```
 
-`target/package/image/Blitfin.app` and `target/package/Blitfin-<version>-<processor>.dmg`
-come out. They are for this machine's processor and its macOS or a later one, since the
-libraries are Homebrew's as installed here. Not notarized. Blit is not packaged yet.
+`target/package/Blit/Blit.app`, `target/package/Blitfin/Blitfin.app` and an image of each,
+`target/package/<name>-<version>-<processor>.dmg`, come out. They are for this machine's
+processor and its macOS or a later one, since the libraries are Homebrew's as installed
+here. Not notarized.
 
 ### Linux
 

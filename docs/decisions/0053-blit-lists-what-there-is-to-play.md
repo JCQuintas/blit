@@ -68,8 +68,8 @@ the arrow back.
 ## Not done, not verified
 
 - **Dropping a file on the window was never tried**: no script can drop.
-- **Blit is not packaged yet.** The script of ADR 0052 has to make a second application,
-  one that tells the system which kinds of file it opens, so that the Finder offers it.
+- Blit is packaged since (ADR 0052), as an application that tells the system which kinds
+  of file it opens. Nobody has picked it in the Finder's "Open With" yet.
 - Started by opening a file, Blit begins with the list of the usual folder, which it reads,
   and plays the file a moment later.
 - One file plays, and then the list is back: the next file of the folder does not follow.
