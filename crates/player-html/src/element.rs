@@ -1,0 +1,538 @@
+//! The player itself: a `<video>` element, which the page shows under the window's canvas.
+
+use crate::formats;
+use domain::PlayerCapabilities;
+use js_sys::{Function, Reflect};
+use player::{
+    EndReason, LateFrames, LoadRequest, Player, PlayerError, PlayerEvent, PlayerSnapshot, Result,
+    SeekTarget, SubMeta, Track, TrackId, TrackKind, VideoParams, VideoSurface,
+};
+use std::{
+    cell::{Cell, RefCell},
+    rc::{Rc, Weak},
+    time::Duration,
+};
+use url::Url;
+use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
+use web_sys::{Document, EventTarget, HtmlTrackElement, HtmlVideoElement, TextTrackMode};
+use web_time::Instant;
+
+// The player is handed about as `Send`, which a page's element is not. With one thread there
+// is nowhere to send it; with more, this would have to be thought through again.
+#[cfg(target_feature = "atomics")]
+compile_error!("player-html is written for a build without threads");
+
+#[wasm_bindgen]
+extern "C" {
+    /// hls.js, where the page has loaded it before this module: it reads HLS playlists in
+    /// browsers that do not.
+    type Hls;
+    #[wasm_bindgen(constructor, catch)]
+    fn new(config: &JsValue) -> std::result::Result<Hls, JsValue>;
+    #[wasm_bindgen(static_method_of = Hls, js_name = isSupported, catch)]
+    fn is_supported() -> std::result::Result<bool, JsValue>;
+    #[wasm_bindgen(method, js_name = loadSource)]
+    fn load_source(this: &Hls, url: &str);
+    #[wasm_bindgen(method, js_name = attachMedia)]
+    fn attach_media(this: &Hls, media: &HtmlVideoElement);
+    #[wasm_bindgen(method)]
+    fn on(this: &Hls, event: &str, heard: &Function);
+    #[wasm_bindgen(method)]
+    fn destroy(this: &Hls);
+}
+
+/// What the element is listened to for.
+const HEARD: [&str; 11] = [
+    "loadedmetadata",
+    "resize",
+    "timeupdate",
+    "play",
+    "pause",
+    "waiting",
+    "playing",
+    "canplay",
+    "seeked",
+    "ended",
+    "error",
+];
+
+fn document() -> Result<Document> {
+    web_sys::window()
+        .and_then(|window| window.document())
+        .ok_or_else(|| PlayerError("there is no page to play in".to_owned()))
+}
+
+/// A time the element gave, where it is one: it says "not a number" for a length it does not
+/// know, and "infinite" for a stream without an end.
+fn time(seconds: f64) -> Option<Duration> {
+    Duration::try_from_secs_f64(seconds).ok()
+}
+
+fn said(text: String) -> Option<String> {
+    (!text.is_empty()).then_some(text)
+}
+
+struct Element {
+    video: HtmlVideoElement,
+    says: RefCell<Box<dyn FnMut(PlayerEvent)>>,
+    /// The browser reads HLS playlists itself.
+    native_hls: bool,
+    /// What reads the playlist of what plays, where the browser does not.
+    hls: RefCell<Option<Hls>>,
+    /// What is to play when what plays ends.
+    next: RefCell<Option<LoadRequest>>,
+    /// The subtitles added to what plays, in the order they came.
+    subtitles: RefCell<Vec<HtmlTrackElement>>,
+    /// Which of them is on, counted from 1.
+    shown: Cell<Option<usize>>,
+    /// Whether it was asked to be paused. A new item starts as the last one was left.
+    paused: Cell<bool>,
+    buffering: Cell<bool>,
+    /// Hears that the browser would not start playing.
+    refused: Function,
+    /// Hears what goes wrong in hls.js.
+    stream_failed: Function,
+}
+
+impl Element {
+    fn say(&self, event: PlayerEvent) {
+        (self.says.borrow_mut())(event);
+    }
+
+    fn position(&self) -> Duration {
+        time(self.video.current_time()).unwrap_or_default()
+    }
+
+    fn tracks(&self) -> Vec<Track> {
+        let track = |id: usize, kind, title, language, selected| Track {
+            id: TrackId(id as i64),
+            kind,
+            title,
+            language,
+            codec: None,
+            selected,
+        };
+        let mut tracks = Vec::new();
+        if self.video.video_width() > 0 {
+            tracks.push(track(1, TrackKind::Video, None, None, true));
+        }
+        // A browser plays the audio a file puts first and offers no other.
+        tracks.push(track(1, TrackKind::Audio, None, None, true));
+        for (at, subtitles) in self.subtitles.borrow().iter().enumerate() {
+            tracks.push(track(
+                at + 1,
+                TrackKind::Subtitle,
+                said(subtitles.label()),
+                said(subtitles.srclang()),
+                self.shown.get() == Some(at + 1),
+            ));
+        }
+        tracks
+    }
+
+    /// Has the browser show the subtitles that are on and no others. Called again whenever
+    /// the browser changes what it shows: it turns subtitles on by itself after they are
+    /// added, by what the system is set to about captions and languages.
+    fn show(&self) {
+        for (at, subtitles) in self.subtitles.borrow().iter().enumerate() {
+            let Some(text) = subtitles.track() else {
+                continue;
+            };
+            let wanted = if self.shown.get() == Some(at + 1) {
+                TextTrackMode::Showing
+            } else {
+                TextTrackMode::Disabled
+            };
+            // Only what differs: setting it is itself a change the browser tells of.
+            if text.mode() != wanted {
+                text.set_mode(wanted);
+            }
+        }
+    }
+
+    /// Starts an item in place of whatever played.
+    fn start(&self, request: LoadRequest) -> Result<()> {
+        self.leave();
+        let mut url = request.url;
+        let from = request.start.as_secs_f64();
+        // Headers cannot be sent for what an element fetches; a server's addresses for a
+        // browser need none.
+        if url.path().ends_with(".m3u8") && !self.native_hls {
+            let config = js_sys::Object::new();
+            if from > 0. {
+                let _ = Reflect::set(&config, &"startPosition".into(), &from.into());
+            }
+            let hls = Hls::new(&config).map_err(|_| {
+                PlayerError(
+                    "this browser needs hls.js to play converted video, and the page has not \
+                     loaded it"
+                        .to_owned(),
+                )
+            })?;
+            hls.on("hlsError", &self.stream_failed);
+            hls.load_source(url.as_str());
+            hls.attach_media(&self.video);
+            *self.hls.borrow_mut() = Some(hls);
+        } else {
+            if from > 0. {
+                // A media fragment: the browser starts there.
+                url.set_fragment(Some(&format!("t={from}")));
+            }
+            self.video.set_src(url.as_str());
+        }
+        if !self.paused.get() {
+            self.play();
+        }
+        Ok(())
+    }
+
+    fn play(&self) {
+        // A browser may refuse to play what nobody pressed or clicked anything for. Its answer
+        // comes later.
+        if let Ok(playing) = self.video.play() {
+            let catch = Reflect::get(&playing, &"catch".into());
+            if let Some(catch) = catch
+                .ok()
+                .and_then(|catch| catch.dyn_into::<Function>().ok())
+            {
+                let _ = catch.call1(&playing, &self.refused);
+            }
+        }
+    }
+
+    /// Lets go of what played: what read its playlist, and its subtitles.
+    fn leave(&self) {
+        if let Some(hls) = self.hls.borrow_mut().take() {
+            hls.destroy();
+        }
+        for subtitles in self.subtitles.borrow_mut().drain(..) {
+            subtitles.remove();
+        }
+        self.shown.set(None);
+        self.buffering.set(false);
+    }
+
+    /// Empties the element. The browser does not say that as a pause.
+    fn empty(&self) {
+        self.leave();
+        let _ = self.video.remove_attribute("src");
+        self.video.load();
+    }
+
+    fn moved(&self) {
+        self.say(PlayerEvent::PositionChanged {
+            pos: self.position(),
+            at: Instant::now(),
+        });
+    }
+
+    fn sized(&self) {
+        let (width, height) = (self.video.video_width(), self.video.video_height());
+        if width > 0 && height > 0 {
+            self.say(PlayerEvent::VideoParams(VideoParams { width, height }));
+        }
+    }
+
+    fn stalled(&self, stalled: bool) {
+        if self.buffering.replace(stalled) != stalled {
+            self.say(PlayerEvent::Buffering(stalled));
+        }
+    }
+
+    fn failed(&self, why: String) {
+        self.say(PlayerEvent::Error(PlayerError(why)));
+        self.say(PlayerEvent::EndOfFile {
+            reason: EndReason::Error,
+        });
+    }
+
+    /// Something happened to the element.
+    fn heard(&self, name: &str) {
+        match name {
+            "loadedmetadata" => {
+                self.say(PlayerEvent::Loaded {
+                    duration: time(self.video.duration()),
+                    tracks: self.tracks(),
+                });
+                self.sized();
+            }
+            "resize" => self.sized(),
+            "timeupdate" => self.moved(),
+            // At its end a browser pauses what plays. That is said as the end, below.
+            "pause" if self.video.ended() => {}
+            "play" | "pause" => self.say(PlayerEvent::Paused(self.video.paused())),
+            "waiting" => self.stalled(true),
+            "playing" | "canplay" => self.stalled(false),
+            "seeked" => {
+                self.say(PlayerEvent::Seeked);
+                self.moved();
+            }
+            "ended" => {
+                self.say(PlayerEvent::EndOfFile {
+                    reason: EndReason::Eof,
+                });
+                let next = self.next.borrow_mut().take();
+                if let Some(Err(PlayerError(why))) = next.map(|next| self.start(next)) {
+                    self.failed(why);
+                }
+            }
+            "error" => {
+                let error = self.video.error();
+                let (code, why) =
+                    error.map_or((0, String::new()), |error| (error.code(), error.message()));
+                self.failed(format!("the browser could not play this ({code}) {why}"));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A player over the browser's `<video>` element. It makes the element at once and puts it
+/// into the page when a surface is attached; sound needs no page.
+pub struct HtmlPlayer {
+    element: Rc<Element>,
+    /// What the element and its list of subtitles are listened to with, to stop listening.
+    listeners: Vec<(EventTarget, &'static str, Function)>,
+}
+
+// SAFETY: there is one thread (the `compile_error` above sees to it), so nothing is ever sent
+// anywhere.
+unsafe impl Send for HtmlPlayer {}
+
+impl HtmlPlayer {
+    /// A player that tells `says` what happens.
+    pub fn new(says: impl FnMut(PlayerEvent) + 'static) -> Result<Self> {
+        let video: HtmlVideoElement = document()?
+            .create_element("video")
+            .ok()
+            .and_then(|element| element.dyn_into().ok())
+            .ok_or_else(|| PlayerError("the page gave no video element".to_owned()))?;
+        // Asked for as a page's own requests are: subtitles from another address than the
+        // page's are only shown when fetched so, and then the film has to be too.
+        video.set_cross_origin(Some("anonymous"));
+        let _ = video.set_attribute("playsinline", "");
+        video.style().set_css_text(
+            "position:fixed;top:0;left:0;width:100%;height:100%;object-fit:contain;\
+             background:#000;z-index:0",
+        );
+        let native_hls = !video
+            .can_play_type("application/vnd.apple.mpegurl")
+            .is_empty();
+
+        // What the browser calls keeps no player alive, and outlives one without harm.
+        let element = Rc::new_cyclic(|this: &Weak<Element>| {
+            let refused = {
+                let this = this.clone();
+                Closure::<dyn FnMut(JsValue)>::new(move |_| {
+                    let Some(this) = this.upgrade() else { return };
+                    // Refused, and not merely overtaken by the next item.
+                    if this.video.paused() {
+                        this.paused.set(true);
+                        this.say(PlayerEvent::Paused(true));
+                    }
+                })
+            };
+            let stream_failed = {
+                let this = this.clone();
+                Closure::<dyn FnMut(JsValue, JsValue)>::new(move |_, data: JsValue| {
+                    let Some(this) = this.upgrade() else { return };
+                    let field = |name: &str| Reflect::get(&data, &name.into()).ok();
+                    // What is not fatal, hls.js gets over by itself.
+                    if field("fatal").and_then(|fatal| fatal.as_bool()) == Some(true) {
+                        let details = field("details").and_then(|details| details.as_string());
+                        this.failed(format!(
+                            "the stream stopped ({})",
+                            details.unwrap_or_default()
+                        ));
+                    }
+                })
+            };
+            Element {
+                video,
+                says: RefCell::new(Box::new(says)),
+                native_hls,
+                hls: RefCell::new(None),
+                next: RefCell::new(None),
+                subtitles: RefCell::new(Vec::new()),
+                shown: Cell::new(None),
+                paused: Cell::new(false),
+                buffering: Cell::new(false),
+                refused: refused.into_js_value().unchecked_into(),
+                stream_failed: stream_failed.into_js_value().unchecked_into(),
+            }
+        });
+        let hear = |on: EventTarget, name: &'static str, heard: fn(&Element, &str)| {
+            let this = Rc::downgrade(&element);
+            let ear: Function = Closure::<dyn FnMut()>::new(move || {
+                if let Some(this) = this.upgrade() {
+                    heard(&this, name);
+                }
+            })
+            .into_js_value()
+            .unchecked_into();
+            let _ = on.add_event_listener_with_callback(name, &ear);
+            (on, name, ear)
+        };
+        let video: &EventTarget = &element.video;
+        let mut listeners: Vec<_> = HEARD
+            .into_iter()
+            .map(|name| hear(video.clone(), name, Element::heard))
+            .collect();
+        if let Some(texts) = element.video.text_tracks() {
+            listeners.push(hear(texts.into(), "change", |this, _| this.show()));
+        }
+        Ok(Self { element, listeners })
+    }
+}
+
+impl Player for HtmlPlayer {
+    fn load(&mut self, request: LoadRequest) -> Result<()> {
+        *self.element.next.borrow_mut() = None;
+        self.element.start(request)
+    }
+
+    fn append(&mut self, request: LoadRequest) -> Result<()> {
+        // ponytail: the next item is opened when this one ends, with the gap that makes. Open
+        // it ahead of time in a second element when the gap matters.
+        *self.element.next.borrow_mut() = Some(request);
+        Ok(())
+    }
+
+    fn clear_appended(&mut self) {
+        *self.element.next.borrow_mut() = None;
+    }
+
+    fn set_paused(&mut self, paused: bool) {
+        self.element.paused.set(paused);
+        if paused {
+            let _ = self.element.video.pause();
+        } else {
+            self.element.play();
+        }
+    }
+
+    fn seek(&mut self, SeekTarget(to): SeekTarget) {
+        self.element.video.set_current_time(to.as_secs_f64());
+    }
+
+    fn set_rate(&mut self, rate: f64) {
+        // Both: a browser goes back to the default one with every new item.
+        self.element.video.set_default_playback_rate(rate);
+        self.element.video.set_playback_rate(rate);
+    }
+
+    fn set_volume(&mut self, volume: f32) {
+        self.element
+            .video
+            .set_volume(f64::from(volume.clamp(0., 1.)));
+    }
+
+    fn set_muted(&mut self, muted: bool) {
+        self.element.video.set_muted(muted);
+    }
+
+    fn select_track(&mut self, kind: TrackKind, id: Option<TrackId>) {
+        // Only subtitles: a browser plays the one picture and the one audio it picked.
+        if kind != TrackKind::Subtitle {
+            return;
+        }
+        let id = id.and_then(|TrackId(id)| usize::try_from(id).ok());
+        self.element.shown.set(id);
+        self.element.show();
+        self.element
+            .say(PlayerEvent::TracksChanged(self.element.tracks()));
+    }
+
+    fn add_external_subtitle(&mut self, url: Url, meta: SubMeta) {
+        let made = document().ok().and_then(|document| {
+            let track = document.create_element("track").ok()?;
+            track.dyn_into::<HtmlTrackElement>().ok()
+        });
+        let Some(subtitles) = made else {
+            return;
+        };
+        subtitles.set_kind("subtitles");
+        subtitles.set_label(meta.title.as_deref().unwrap_or_default());
+        subtitles.set_srclang(meta.language.as_deref().unwrap_or_default());
+        subtitles.set_src(url.as_str());
+        if self.element.video.append_child(&subtitles).is_err() {
+            return;
+        }
+        let at = {
+            let mut all = self.element.subtitles.borrow_mut();
+            all.push(subtitles);
+            all.len()
+        };
+        if meta.selected {
+            self.element.shown.set(Some(at));
+        }
+        self.element.show();
+        self.element
+            .say(PlayerEvent::TracksChanged(self.element.tracks()));
+    }
+
+    fn attach_surface(&mut self, surface: VideoSurface) -> Result<()> {
+        if surface != VideoSurface::Dom {
+            return Err(PlayerError(
+                "a browser shows video in its page and nowhere else".to_owned(),
+            ));
+        }
+        let body = document()?
+            .body()
+            .ok_or_else(|| PlayerError("the page has no body".to_owned()))?;
+        // First in the page: under the window's canvas, which the page keeps above it.
+        body.insert_before(&self.element.video, body.first_child().as_ref())
+            .map_err(|_| PlayerError("the video could not be put into the page".to_owned()))?;
+        Ok(())
+    }
+
+    fn detach_surface(&mut self) {
+        self.element.video.remove();
+    }
+
+    fn stop(&mut self) {
+        *self.element.next.borrow_mut() = None;
+        self.element.empty();
+    }
+
+    fn snapshot(&self) -> PlayerSnapshot {
+        PlayerSnapshot {
+            position: self.element.position(),
+            at: Instant::now(),
+            paused: self.element.video.paused(),
+            rate: self.element.video.playback_rate(),
+        }
+    }
+
+    fn late_frames(&self) -> Option<LateFrames> {
+        let quality = self.element.video.get_video_playback_quality();
+        Some(LateFrames {
+            dropped: u64::from(quality.dropped_video_frames()),
+            // A browser does not count those.
+            delayed: 0,
+        })
+    }
+
+    fn capabilities(&self) -> PlayerCapabilities {
+        let plays = |kind: &str| !self.element.video.can_play_type(kind).is_empty();
+        if self.element.native_hls {
+            formats::capabilities(&plays, Some(&plays))
+        } else if Hls::is_supported().unwrap_or(false) {
+            let feeds = |kind: &str| web_sys::MediaSource::is_type_supported(kind);
+            formats::capabilities(&plays, Some(&feeds))
+        } else {
+            formats::capabilities(&plays, None)
+        }
+    }
+}
+
+impl Drop for HtmlPlayer {
+    fn drop(&mut self) {
+        let video = &self.element.video;
+        for (on, name, heard) in &self.listeners {
+            let _ = on.remove_event_listener_with_callback(name, heard);
+        }
+        self.element.empty();
+        video.remove();
+    }
+}

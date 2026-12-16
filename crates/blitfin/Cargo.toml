@@ -8,9 +8,9 @@ publish.workspace = true
 [lints]
 workspace = true
 
-# Blitfin is the Jellyfin client: Blit's window with a Jellyfin server as its source.
-# A desktop program: on wasm it is an empty `main`, so workspace-wide commands still work there.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Blitfin is the Jellyfin client: Blit's window with a Jellyfin server as its source. A desktop
+# program, and built for wasm the program of a page (docs/decisions/0055, `web/`).
+[dependencies]
 app = { path = "../app" }
 domain.workspace = true
 futures = "0.3"
@@ -21,13 +21,33 @@ log.workspace = true
 platform = { path = "../platform" }
 player = { path = "../player" }
 store = { path = "../store" }
-# The runtime the HTTP client needs; nothing but `server.rs` touches it.
+uuid.workspace = true
+web-time.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The runtime the HTTP client needs; nothing but `network.rs` and `remote.rs` touches it.
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }
 # The server's socket. TLS for it is separate from the HTTP client's; it trusts what the
 # system trusts.
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
 # v4: random ids, for the id each installation gives itself.
 uuid = { workspace = true, features = ["v4"] }
+
+# A page's requests are its browser's, and so are its socket, its clock and its dice.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+url.workspace = true
+# The same version as the wasm-bindgen program that makes the page's files of what is built
+# (docs/building.md): the two have to match to the last digit.
+wasm-bindgen = "=0.2.129"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = [
+    "Crypto",
+    "Location",
+    "MessageEvent",
+    "WebSocket",
+    "Window",
+] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # The sign-in form is driven in tests through GPUI's own test window.

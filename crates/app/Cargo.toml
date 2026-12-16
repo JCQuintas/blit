@@ -10,23 +10,25 @@ workspace = true
 
 # What Blit and Blitfin are both made of. It must not depend on the `jellyfin` crate: Blit is
 # built from it and knows no server (CI checks Blit's dependencies).
-# Desktop only: on wasm the crate is empty, so workspace-wide commands still work there.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+[dependencies]
 domain.workspace = true
 futures = "0.3"
-# Game controllers of every make, on every system the programs run on. On Linux it needs
-# libudev to build (`libudev-dev` on Debian and Ubuntu).
+# Game controllers of every make, on every system the programs run on, a browser's included.
+# On Linux it needs libudev to build (`libudev-dev` on Debian and Ubuntu).
 gilrs = "0.11"
 gpui = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b7dd64dba7b898dcce325ec5ef79b0d11" }
+log.workspace = true
+platform = { path = "../platform" }
+player = { path = "../player" }
+web-time.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # font-kit: system fonts on macOS. runtime_shaders: Metal shaders are compiled at startup, so
 # building needs no Xcode Metal Toolchain component; release builds should precompile instead.
 # wayland/x11: gpui_platform pulls gpui_linux without its defaults, so both are named here.
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b7dd64dba7b898dcce325ec5ef79b0d11", features = [
     "font-kit", "runtime_shaders", "wayland", "x11",
 ] }
-log.workspace = true
-platform = { path = "../platform" }
-player = { path = "../player" }
 player-mpv = { path = "../player-mpv" }
 # For the window's native handles: the picture is attached to them, and a scripted run's
 # picture of the window is taken through them.
@@ -34,6 +36,13 @@ raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+
+# In a browser (docs/decisions/0055). Without GPUI's threads there: those take a nightly
+# compiler, and a page that is isolated from other origins, which a server's would not be.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b7dd64dba7b898dcce325ec5ef79b0d11", default-features = false }
+player-html = { path = "../player-html" }
+web-sys = { version = "0.3", features = ["Document", "Element", "Window"] }
 
 # The window is driven in tests through GPUI's own test window, with a fake player.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]

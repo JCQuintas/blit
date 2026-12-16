@@ -1,3 +1,5 @@
+// A page has nowhere to say this.
+#[cfg_attr(target_arch = "wasm32", expect(dead_code))]
 pub const USAGE: &str = "usage: blitfin [--server <address> --user <name>] [--item <part of its name>] [--max-bitrate <bits per second>]
     without --server and --user, the server and the user of last time, or a form to sign in
     without --item, what the server has is shown to pick from; with it, that is played at once
@@ -7,7 +9,7 @@ for a scripted run: --check <seconds> [--shot <png>] [--keys \"<keys>\"]
 to play a file or an address without a server, use blit";
 
 /// Which server, as whom, and what to play from it.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct ServerArgs {
     /// The server's address and the user's name. Without them, those of last time.
     pub who: Option<(String, String)>,

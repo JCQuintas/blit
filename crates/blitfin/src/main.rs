@@ -4,29 +4,39 @@
 //!
 //! `BLITFIN_LOG` sets how much it says on standard error (`warn` by default).
 
-#[cfg(not(target_arch = "wasm32"))]
 mod args;
-#[cfg(not(target_arch = "wasm32"))]
 mod browse;
-#[cfg(not(target_arch = "wasm32"))]
+mod kept;
 mod keyboard;
-#[cfg(not(target_arch = "wasm32"))]
 mod nearby;
+mod network;
 #[cfg(not(target_arch = "wasm32"))]
 mod paths;
-#[cfg(not(target_arch = "wasm32"))]
 mod remote;
-#[cfg(not(target_arch = "wasm32"))]
 mod root;
-#[cfg(not(target_arch = "wasm32"))]
 mod server;
-#[cfg(not(target_arch = "wasm32"))]
 mod sign_in;
-#[cfg(not(target_arch = "wasm32"))]
 mod tracks;
 
+/// In a page: what a command line says comes with the page's address instead, as
+/// `?server=<address>&user=<name>` and the rest of `args::USAGE` without its dashes. Never a
+/// password: an address is kept and shown in too many places.
 #[cfg(target_arch = "wasm32")]
-fn main() {}
+fn main() {
+    app::logging::start(None);
+    let asked = web_sys::window().and_then(|window| window.location().search().ok());
+    let asked = asked.unwrap_or_default();
+    let args: Vec<String> = url::form_urlencoded::parse(asked.trim_start_matches('?').as_bytes())
+        .flat_map(|(name, value)| [format!("--{name}"), value.into_owned()])
+        .collect();
+    let server = args::ServerArgs::parse(&args, None).unwrap_or_else(|problem| {
+        log::warn!("the page's address asks for something unknown: {problem}");
+        args::ServerArgs::parse(&[], None).unwrap_or_default()
+    });
+    app::run("Blitfin", move |window, cx| {
+        root::Root::new(server, None, window, cx)
+    });
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> std::process::ExitCode {

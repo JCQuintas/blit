@@ -13,9 +13,11 @@ pub(crate) const MOST: usize = 4;
 
 /// Whom to ask for servers: everybody on the network, or what `BLITFIN_DISCOVER` names, an
 /// address with a port, for trying it out. Anything else there asks nobody. A scripted run
-/// asks only where it is told to, so that it shows the same on every network.
+/// asks only where it is told to, so that it shows the same on every network. A page asks
+/// nobody either: a browser lets it send no such question.
 pub(crate) fn whom(scripted: bool) -> Option<SocketAddr> {
-    whom_from(std::env::var("BLITFIN_DISCOVER").ok().as_deref(), scripted)
+    let quiet = scripted || cfg!(target_arch = "wasm32");
+    whom_from(std::env::var("BLITFIN_DISCOVER").ok().as_deref(), quiet)
 }
 
 fn whom_from(told: Option<&str>, scripted: bool) -> Option<SocketAddr> {

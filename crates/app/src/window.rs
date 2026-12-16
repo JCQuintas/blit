@@ -1,7 +1,7 @@
 use crate::{
     icons::{Icon, Icons},
     keys, pad,
-    picture::{Picture, TRANSPARENT_WINDOW},
+    picture::{self, Picture, TRANSPARENT_WINDOW},
     seek_bar::{SeekBar, SeekTo},
     source::{Drawn, Located, Numbered, Opened, Previews, Quality, Source},
     tracks,
@@ -23,7 +23,6 @@ use player::{
     PlaybackState, Player as _, PlayerEvent, SessionEvent, Status, TrackId, TrackKind,
     reporting::{Report, ReportSchedule},
 };
-use player_mpv::MpvPlayer;
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
@@ -532,12 +531,7 @@ impl PlayerView {
             let _ = sender.unbounded_send(event);
         };
         // A scripted run opens no audio device at all: no sound, and none needed.
-        let mut player = if silent {
-            MpvPlayer::without_output(forward)
-        } else {
-            MpvPlayer::new(forward)
-        }
-        .map_err(|error| error.to_string())?;
+        let mut player = picture::engine(silent, forward).map_err(|error| error.to_string())?;
         self.capabilities = player.capabilities();
 
         // Without a picture there is still sound, so this is said and playback goes on.
@@ -1130,7 +1124,7 @@ impl PlayerView {
     /// Makes the window small and keeps it above the others, or puts it back as it was.
     fn toggle_mini(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let small = self.mini.is_none();
-        if !self.can_mini || (small && window.is_fullscreen()) {
+        if !self.can_mini || (small && picture::is_fullscreen(window)) {
             return;
         }
         if let Err(problem) = crate::on_top::keep(window, small) {
@@ -1152,10 +1146,10 @@ impl PlayerView {
 
     /// Into full screen or out of it. A small window is put back as it was first.
     fn toggle_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mini.is_some() && !window.is_fullscreen() {
+        if self.mini.is_some() && !picture::is_fullscreen(window) {
             self.toggle_mini(window, cx);
         }
-        window.toggle_fullscreen();
+        picture::toggle_fullscreen(window);
         self.wake(cx);
     }
 
@@ -1708,7 +1702,7 @@ impl PlayerView {
             .child(
                 button(
                     "fullscreen",
-                    if window.is_fullscreen() {
+                    if picture::is_fullscreen(window) {
                         Icon::Windowed
                     } else {
                         Icon::Fullscreen
@@ -1830,7 +1824,7 @@ impl Render for PlayerView {
         if let Some(picture) = &self.picture {
             picture.sync(window);
         }
-        self.fullscreen = window.is_fullscreen();
+        self.fullscreen = picture::is_fullscreen(window);
         let shown = self.controls_shown(cx);
         // Subtitles keep clear of the control bar while it shows.
         let height = f32::from(window.viewport_size().height);
@@ -1920,8 +1914,8 @@ impl Render for PlayerView {
                     cx.notify();
                 } else if this.next_up().is_some() {
                     this.stay(cx);
-                } else if window.is_fullscreen() {
-                    window.toggle_fullscreen();
+                } else if picture::is_fullscreen(window) {
+                    picture::toggle_fullscreen(window);
                 } else if this.options.can_go_back {
                     cx.emit(Back);
                 }
@@ -1982,6 +1976,13 @@ pub fn run<V: Render>(
     application.run(move |cx: &mut App| {
         cx.set_global(ToOpen(Some(to_open)));
         keys::bind(cx);
+        // A page has no way to the system's fonts; it brings the one it draws with.
+        #[cfg(target_arch = "wasm32")]
+        if let Err(error) = cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(
+            include_bytes!("../fonts/IBMPlexSans-Regular.ttf").as_slice(),
+        )]) {
+            log::error!("the page's font could not be taken in: {error}");
+        }
         let bounds = Bounds {
             origin: point(px(80.), px(80.)),
             size: size(px(960.), px(540.)),
@@ -2011,7 +2012,7 @@ pub fn run<V: Render>(
             Ok(window) => {
                 // What controllers press goes to the window as keys, while it is the window in
                 // front (`pad::InFront`).
-                let mut presses = pad::listen();
+                let mut presses = pad::listen_in(cx);
                 let front = std::rc::Rc::new(std::cell::RefCell::new(pad::InFront::default()));
                 // Told when the window comes to the front, not only asked when something is
                 // pressed: it may have come and gone in between.
@@ -2485,7 +2486,7 @@ mod tests {
         cx.simulate_keystrokes("t");
         assert_eq!(size(cx), small);
         cx.simulate_keystrokes("f");
-        assert!(cx.update(|window, _| window.is_fullscreen()));
+        assert!(cx.update(|window, _| picture::is_fullscreen(window)));
         assert!(view.read_with(cx, |this, _| this.mini.is_none()));
         assert_eq!(size(cx), before);
         cx.simulate_keystrokes("t");

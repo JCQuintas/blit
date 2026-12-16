@@ -2,8 +2,9 @@
 //!
 //! Every system has a place that shows what plays and takes play, pause and the rest for it,
 //! from the keyboard's media keys, a headset, a lock screen: Now Playing on macOS, MPRIS on
-//! Linux, the media transport controls on Windows. [`NowPlaying`] is this program's entry
-//! there for as long as it lives.
+//! Linux, the media transport controls on Windows, and for a page what its browser makes of
+//! the page's media session. [`NowPlaying`] is this program's entry there for as long as it
+//! lives.
 
 use std::time::Duration;
 
@@ -43,30 +44,30 @@ const TOLD_EVERY: Duration = Duration::from_secs(1);
 pub struct NowPlaying {
     #[cfg(not(target_arch = "wasm32"))]
     controls: Option<souvlaki::MediaControls>,
+    #[cfg(target_arch = "wasm32")]
+    controls: Option<web::Session>,
     told: Option<Told>,
 }
 
 impl NowPlaying {
     /// `pressed` hears what the system asks for, on a thread of the system's choosing.
     // ponytail: Windows wants the window's handle, which nobody passes yet: nothing is held
-    // there. A browser has the Media Session API; nothing is held there either.
+    // there.
     pub fn new(pressed: impl Fn(Pressed) + Send + 'static) -> Self {
-        #[cfg(target_arch = "wasm32")]
-        let _ = pressed;
         Self {
             #[cfg(not(target_arch = "wasm32"))]
             controls: native::controls(pressed),
+            #[cfg(target_arch = "wasm32")]
+            controls: web::Session::take(pressed),
             told: None,
         }
     }
 
     /// Whether the system has the entry. `false` on a system this is not built for, where
-    /// there is nothing to tell (a Linux session without a bus), and once telling failed.
+    /// there is nothing to tell (a Linux session without a bus, a browser without media
+    /// sessions), and once telling failed.
     pub fn holds(&self) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        return self.controls.is_some();
-        #[cfg(target_arch = "wasm32")]
-        false
+        self.controls.is_some()
     }
 
     /// Says what plays now, or that nothing does. The system hears of it only when something
@@ -77,6 +78,10 @@ impl NowPlaying {
             return;
         }
         self.told = now.cloned();
+        #[cfg(target_arch = "wasm32")]
+        if let Some(session) = &self.controls {
+            session.tell(now, what);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(controls) = &mut self.controls
             && native::tell(controls, now, what).is_err()
@@ -104,6 +109,120 @@ fn changes(last: Option<&Told>, now: Option<&Told>) -> (bool, bool) {
             (what, what || moved || last.paused != now.paused)
         }
         _ => (true, true),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+mod web {
+    use super::{Pressed, Told};
+    use crate::js::{call, part, set};
+    use js_sys::{Array, Function, Object, Reflect};
+    use std::{rc::Rc, time::Duration};
+    use wasm_bindgen::{JsCast, JsValue, closure::Closure};
+
+    /// What a browser may ask of a page that plays something, by the names it has for that.
+    const ASKED: [&str; 8] = [
+        "play",
+        "pause",
+        "nexttrack",
+        "previoustrack",
+        "stop",
+        "seekto",
+        "seekbackward",
+        "seekforward",
+    ];
+
+    /// The page's media session (`navigator.mediaSession`), with this program's ears on it.
+    pub(super) struct Session {
+        session: JsValue,
+        /// Kept for as long as the browser may call them.
+        _heard: Vec<Closure<dyn FnMut(JsValue)>>,
+    }
+
+    impl Session {
+        pub(super) fn take(pressed: impl Fn(Pressed) + 'static) -> Option<Self> {
+            // Not every browser has one.
+            let session = part(&web_sys::window()?.navigator(), "mediaSession")?;
+            let pressed = Rc::new(pressed);
+            let heard = ASKED.map(|action| {
+                let pressed = pressed.clone();
+                let heard = Closure::<dyn FnMut(JsValue)>::new(move |details: JsValue| {
+                    // Seconds, where the browser says where to or how far.
+                    let time = |name: &str| {
+                        let seconds = Reflect::get(&details, &name.into()).ok()?.as_f64()?;
+                        Duration::try_from_secs_f64(seconds).ok()
+                    };
+                    pressed(match action {
+                        "play" => Pressed::Play,
+                        "pause" => Pressed::Pause,
+                        "nexttrack" => Pressed::Next,
+                        "previoustrack" => Pressed::Previous,
+                        "stop" => Pressed::Stop,
+                        "seekto" => match time("seekTime") {
+                            Some(to) => Pressed::To(to),
+                            None => return,
+                        },
+                        _ => Pressed::Step {
+                            forward: action == "seekforward",
+                            by: time("seekOffset"),
+                        },
+                    });
+                });
+                // A browser throws at a name it does not know; then that one is not heard.
+                let ear: &JsValue = heard.as_ref();
+                call(&session, "setActionHandler", &[action.into(), ear.clone()]);
+                heard
+            });
+            Some(Self {
+                session,
+                _heard: heard.into(),
+            })
+        }
+
+        pub(super) fn tell(&self, now: Option<&Told>, what: bool) {
+            let Some(now) = now else {
+                set(&self.session, "metadata", &JsValue::NULL);
+                return set(&self.session, "playbackState", &"none".into());
+            };
+            if what {
+                let said = Object::new();
+                set(&said, "title", &now.title.as_str().into());
+                let maker = Reflect::get(&js_sys::global(), &"MediaMetadata".into());
+                let maker = maker
+                    .ok()
+                    .and_then(|maker| maker.dyn_into::<Function>().ok());
+                let made =
+                    maker.and_then(|maker| Reflect::construct(&maker, &Array::of1(&said)).ok());
+                if let Some(made) = made {
+                    set(&self.session, "metadata", &made);
+                }
+            }
+            let state = if now.paused { "paused" } else { "playing" };
+            set(&self.session, "playbackState", &state.into());
+            // A browser throws at a place after the end, and at a length that is none.
+            if let Some(length) = now.duration.filter(|length| !length.is_zero()) {
+                let place = Object::new();
+                set(&place, "duration", &length.as_secs_f64().into());
+                set(
+                    &place,
+                    "position",
+                    &now.position.min(length).as_secs_f64().into(),
+                );
+                call(&self.session, "setPositionState", &[place.into()]);
+            }
+        }
+    }
+
+    impl Drop for Session {
+        fn drop(&mut self) {
+            for action in ASKED {
+                call(
+                    &self.session,
+                    "setActionHandler",
+                    &[action.into(), JsValue::NULL],
+                );
+            }
+        }
     }
 }
 

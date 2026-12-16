@@ -9,10 +9,8 @@
 use futures::channel::mpsc;
 use gilrs::{Axis, EventType, GamepadId, Gilrs};
 use gpui::{AnyWindowHandle, App, AppContext, Keystroke, Window};
-use std::{
-    collections::HashMap,
-    time::{Duration, Instant},
-};
+use std::{collections::HashMap, time::Duration};
+use web_time::Instant;
 
 /// A button, by what it is for rather than by what is printed on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -402,92 +400,161 @@ impl Held {
 /// Starts listening to every controller there is or comes to be, on a thread of its own, and
 /// hands back what they press. Where controllers cannot be listened to nothing ever comes,
 /// and a line in the log says why.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn listen() -> mpsc::UnboundedReceiver<Press> {
     let (sender, presses) = mpsc::unbounded();
     let thread = std::thread::Builder::new().name("controllers".to_owned());
-    if let Err(error) = thread.spawn(move || read(&sender)) {
+    let read = move || {
+        let Some(mut reader) = Reader::new() else {
+            return;
+        };
+        while !sender.is_closed() {
+            // Often while something is held, for it to go again in time; seldom otherwise.
+            let wait = if reader.held.0.is_empty() { 500 } else { 20 };
+            let event = reader
+                .gilrs
+                .next_event_blocking(Some(Duration::from_millis(wait)));
+            for press in reader.take(event, Instant::now()) {
+                let _ = sender.unbounded_send(press);
+            }
+        }
+    };
+    if let Err(error) = thread.spawn(read) {
         log::warn!("controllers are not listened to: {error}");
     }
     presses
 }
 
-fn read(sender: &mpsc::UnboundedSender<Press>) {
-    let mut gilrs = match Gilrs::new() {
-        Ok(gilrs) => gilrs,
-        Err(error) => return log::warn!("controllers are not listened to: {error}"),
-    };
-    // Those plugged in already are not announced the way one that comes later is.
-    for (_, pad) in gilrs.gamepads() {
-        let (of, by) = (Kind::of(pad.name(), pad.vendor_id()), pad.mapping_source());
-        log::info!("controller there: {} ({of:?}, by {by:?})", pad.name());
+/// The same for a program with a window, wherever it runs.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn listen_in(_: &App) -> mpsc::UnboundedReceiver<Press> {
+    listen()
+}
+
+/// A browser has no thread to wait on, and tells nothing by itself: it is asked, for every
+/// frame or so, from the UI's own thread. It knows of no controller until a button of one is
+/// pressed with the page in front.
+#[cfg(target_arch = "wasm32")]
+pub fn listen_in(cx: &App) -> mpsc::UnboundedReceiver<Press> {
+    let (sender, presses) = mpsc::unbounded();
+    cx.spawn(async move |cx| {
+        let Some(mut reader) = Reader::new() else {
+            return;
+        };
+        while !sender.is_closed() {
+            loop {
+                let event = reader.gilrs.next_event();
+                let last = event.is_none();
+                for press in reader.take(event, Instant::now()) {
+                    let _ = sender.unbounded_send(press);
+                }
+                if last {
+                    break;
+                }
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(16))
+                .await;
+        }
+    })
+    .detach();
+    presses
+}
+
+/// What controllers do, as presses.
+struct Reader {
+    gilrs: Gilrs,
+    /// `BLIT_PAD_ACCEPT`.
+    wish: Option<String>,
+    held: Held,
+    sticks: HashMap<(GamepadId, bool), Stick>,
+    /// The kind of the controller last pressed.
+    kind: Kind,
+}
+
+impl Reader {
+    fn new() -> Option<Self> {
+        let gilrs = match Gilrs::new() {
+            Ok(gilrs) => gilrs,
+            Err(error) => {
+                log::warn!("controllers are not listened to: {error}");
+                return None;
+            }
+        };
+        // Those plugged in already are not announced the way one that comes later is.
+        for (_, pad) in gilrs.gamepads() {
+            let (of, by) = (Kind::of(pad.name(), pad.vendor_id()), pad.mapping_source());
+            log::info!("controller there: {} ({of:?}, by {by:?})", pad.name());
+        }
+        Some(Self {
+            gilrs,
+            wish: std::env::var("BLIT_PAD_ACCEPT").ok(),
+            held: Held::default(),
+            sticks: HashMap::new(),
+            kind: Kind::default(),
+        })
     }
-    let wish = std::env::var("BLIT_PAD_ACCEPT").ok();
-    let mut held = Held::default();
-    let mut sticks: HashMap<(GamepadId, bool), Stick> = HashMap::new();
-    let mut kind = Kind::default();
-    while !sender.is_closed() {
-        // Often while something is held, for it to go again in time; seldom otherwise.
-        let wait = Duration::from_millis(if held.0.is_empty() { 500 } else { 20 });
-        let event = gilrs.next_event_blocking(Some(wait));
-        let now = Instant::now();
-        let mut pressed = Vec::new();
-        if let Some(event) = event {
-            let pad = gilrs.gamepad(event.id);
-            let of = Kind::of(pad.name(), pad.vendor_id());
-            let east = east_accepts(of, wish.as_deref());
-            match event.event {
-                EventType::ButtonPressed(physical, _) => {
-                    if let Some(button) = button(physical, east) {
-                        kind = of;
-                        held.press(button, now);
-                        pressed.push(button);
-                    }
-                }
-                EventType::ButtonReleased(physical, _) => {
-                    if let Some(button) = button(physical, east) {
-                        held.release(button);
-                    }
-                }
-                EventType::AxisChanged(axis, value, _) => {
-                    let (right, x, y) = match axis {
-                        Axis::LeftStickX => (false, Some(value), None),
-                        Axis::LeftStickY => (false, None, Some(value)),
-                        Axis::RightStickX => (true, Some(value), None),
-                        Axis::RightStickY => (true, None, Some(value)),
-                        // A D-pad that reports as an axis comes as buttons already.
-                        _ => continue,
-                    };
-                    let stick = sticks.entry((event.id, right)).or_default();
-                    let (let_go, taken) = stick.moved(x, y);
-                    if let Some(button) = let_go {
-                        held.release(button);
-                    }
-                    if let Some(button) = taken {
-                        kind = of;
-                        held.press(button, now);
-                        pressed.push(button);
-                    }
-                }
-                EventType::Connected => {
-                    // How its buttons are told apart says why, when they are taken wrong.
-                    let by = pad.mapping_source();
-                    log::info!("controller connected: {} ({of:?}, by {by:?})", pad.name());
-                }
-                EventType::Disconnected => {
-                    log::info!("controller gone: {}", pad.name());
-                    sticks.retain(|(id, _), _| *id != event.id);
-                    // Nothing it held goes on without it.
-                    held = Held::default();
-                }
-                _ => {}
+
+    /// What was pressed by `event`, or with no event by time passing: what is held goes
+    /// again.
+    fn take(&mut self, event: Option<gilrs::Event>, now: Instant) -> Vec<Press> {
+        let pressed = event.and_then(|event| self.did(event, now));
+        let pressed: Vec<Button> = pressed.into_iter().chain(self.held.due(now)).collect();
+        let kind = self.kind;
+        pressed
+            .into_iter()
+            .map(|button| Press { button, kind })
+            .collect()
+    }
+
+    /// Takes in one thing a controller did, and says which button that pressed, if it did.
+    fn did(&mut self, event: gilrs::Event, now: Instant) -> Option<Button> {
+        let pad = self.gilrs.gamepad(event.id);
+        let of = Kind::of(pad.name(), pad.vendor_id());
+        let east = east_accepts(of, self.wish.as_deref());
+        match event.event {
+            EventType::ButtonPressed(physical, _) => {
+                let button = button(physical, east)?;
+                self.kind = of;
+                self.held.press(button, now);
+                return Some(button);
             }
-        }
-        pressed.extend(held.due(now));
-        for button in pressed {
-            if sender.unbounded_send(Press { button, kind }).is_err() {
-                return;
+            EventType::ButtonReleased(physical, _) => {
+                self.held.release(button(physical, east)?);
             }
+            EventType::AxisChanged(axis, value, _) => {
+                let (right, x, y) = match axis {
+                    Axis::LeftStickX => (false, Some(value), None),
+                    Axis::LeftStickY => (false, None, Some(value)),
+                    Axis::RightStickX => (true, Some(value), None),
+                    Axis::RightStickY => (true, None, Some(value)),
+                    // A D-pad that reports as an axis comes as buttons already.
+                    _ => return None,
+                };
+                let stick = self.sticks.entry((event.id, right)).or_default();
+                let (let_go, taken) = stick.moved(x, y);
+                if let Some(button) = let_go {
+                    self.held.release(button);
+                }
+                let button = taken?;
+                self.kind = of;
+                self.held.press(button, now);
+                return Some(button);
+            }
+            EventType::Connected => {
+                // How its buttons are told apart says why, when they are taken wrong.
+                let by = pad.mapping_source();
+                log::info!("controller connected: {} ({of:?}, by {by:?})", pad.name());
+            }
+            EventType::Disconnected => {
+                log::info!("controller gone: {}", pad.name());
+                self.sticks.retain(|(id, _), _| *id != event.id);
+                // Nothing it held goes on without it.
+                self.held = Held::default();
+            }
+            _ => {}
         }
+        None
     }
 }
 

@@ -1,9 +1,17 @@
 //! The server's socket, kept open on the network threads, and what arrives on it that asks
-//! something of this program.
+//! something of this program. A page's socket is its browser's (`in_a_page`).
 
-use futures::{SinkExt as _, StreamExt as _, channel::mpsc};
+use crate::network;
+use futures::channel::mpsc;
 use jellyfin::{Jellyfin, RemoteCommand, SocketProtocol};
-use std::{sync::Arc, time::Instant};
+use std::sync::Arc;
+use web_time::Instant;
+
+#[cfg(not(target_arch = "wasm32"))]
+use futures::{SinkExt as _, StreamExt as _};
+#[cfg(target_arch = "wasm32")]
+use in_a_page::connection;
+#[cfg(not(target_arch = "wasm32"))]
 use tokio_tungstenite::tungstenite::{
     Message,
     client::IntoClientRequest as _,
@@ -19,11 +27,12 @@ pub(crate) async fn listen(client: Arc<Jellyfin>, asked: mpsc::UnboundedSender<R
             log::warn!("the server's socket, which remote control comes over, is down: {problem}");
         }
         // Longer after every failure in a row.
-        tokio::time::sleep(protocol.closed()).await;
+        network::sleep(protocol.closed()).await;
     }
 }
 
 /// One life of the socket. Returns when it ends, with the reason unless nobody listens any more.
+#[cfg(not(target_arch = "wasm32"))]
 async fn connection(
     client: &Jellyfin,
     protocol: &mut SocketProtocol,
@@ -89,6 +98,133 @@ async fn connection(
             && asked.unbounded_send(command).is_err()
         {
             return Ok(());
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+mod in_a_page {
+    use super::{Instant, Jellyfin, RemoteCommand, SocketProtocol, mpsc, network};
+    use futures::{StreamExt as _, future::Either};
+    use wasm_bindgen::{JsCast, closure::Closure};
+    use web_sys::{MessageEvent, WebSocket};
+
+    /// What a browser's socket says of itself.
+    enum Heard {
+        Open,
+        Text(String),
+        Over,
+    }
+
+    /// The socket with the ears on it. Dropped, the browser closes it and calls nobody.
+    struct Socket {
+        socket: WebSocket,
+        _said: Closure<dyn FnMut(MessageEvent)>,
+        _opened: Closure<dyn FnMut()>,
+        _over: Closure<dyn FnMut()>,
+    }
+
+    impl Drop for Socket {
+        fn drop(&mut self) {
+            self.socket.set_onmessage(None);
+            self.socket.set_onopen(None);
+            self.socket.set_onclose(None);
+            self.socket.set_onerror(None);
+            let _ = self.socket.close();
+        }
+    }
+
+    /// One life of the socket, in the steps of the program's own above: a browser's socket
+    /// calls back where that one is waited on, and takes the token in its address, having
+    /// no way to send a header.
+    pub(super) async fn connection(
+        client: &Jellyfin,
+        protocol: &mut SocketProtocol,
+        asked: &mpsc::UnboundedSender<RemoteCommand>,
+    ) -> Result<(), String> {
+        // Nothing below puts the address into a message: it carries the access token.
+        let address = client
+            .socket_address_with_token()
+            .map_err(|error| error.to_string())?;
+        let socket =
+            WebSocket::new(&address).map_err(|_| "opening it: the browser would not".to_owned())?;
+        let (hears, mut heard) = mpsc::unbounded();
+        let said = {
+            let hears = hears.clone();
+            Closure::<dyn FnMut(MessageEvent)>::new(move |message: MessageEvent| {
+                if let Some(text) = message.data().as_string() {
+                    let _ = hears.unbounded_send(Heard::Text(text));
+                }
+            })
+        };
+        let tells = |what: fn() -> Heard| {
+            let hears = hears.clone();
+            Closure::<dyn FnMut()>::new(move || {
+                let _ = hears.unbounded_send(what());
+            })
+        };
+        let (opened, over) = (tells(|| Heard::Open), tells(|| Heard::Over));
+        socket.set_onmessage(Some(said.as_ref().unchecked_ref()));
+        socket.set_onopen(Some(opened.as_ref().unchecked_ref()));
+        // A browser says why a socket failed to nobody but its own console.
+        socket.set_onclose(Some(over.as_ref().unchecked_ref()));
+        socket.set_onerror(Some(over.as_ref().unchecked_ref()));
+        let socket = Socket {
+            socket,
+            _said: said,
+            _opened: opened,
+            _over: over,
+        };
+        let Some(Heard::Open) = heard.next().await else {
+            return Err("opening it: the server would not, or was not there".to_owned());
+        };
+        protocol.opened();
+        // Every time it opens: a server that was restarted has forgotten.
+        client
+            .announce_remote_control()
+            .await
+            .map_err(|error| format!("saying what this client can be asked: {error}"))?;
+
+        let send = |text: String| {
+            let sent = socket.socket.send_with_str(&text);
+            sent.map_err(|_| "the browser would not send on it".to_owned())
+        };
+        loop {
+            if asked.is_closed() {
+                return Ok(());
+            }
+            // Wait for the server, but no longer than until the next sign of life is due.
+            let frame = match protocol.next_deadline() {
+                Some(due) => {
+                    let left = due.saturating_duration_since(Instant::now());
+                    let waited = Box::pin(network::sleep(left));
+                    match futures::future::select(heard.next(), waited).await {
+                        Either::Left((frame, _)) => frame,
+                        Either::Right(_) => {
+                            for text in protocol.poll(Instant::now()) {
+                                send(text)?;
+                            }
+                            continue;
+                        }
+                    }
+                }
+                None => heard.next().await,
+            };
+            let text = match frame {
+                Some(Heard::Text(text)) => text,
+                Some(Heard::Open) => continue,
+                Some(Heard::Over) | None => return Err("the server closed it".to_owned()),
+            };
+            let received = protocol.received(&text, Instant::now());
+            for reply in received.replies {
+                send(reply)?;
+            }
+            let command = received.message.as_ref().and_then(RemoteCommand::read);
+            if let Some(command) = command
+                && asked.unbounded_send(command).is_err()
+            {
+                return Ok(());
+            }
         }
     }
 }

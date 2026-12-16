@@ -3,8 +3,8 @@
 //! season) to what plays.
 
 use crate::{
+    kept,
     keyboard::{Keyboard, Typed},
-    paths,
     server::{Connection, Mark},
 };
 use app::{Icon, pad};
@@ -20,7 +20,7 @@ use gpui::{
 };
 use images::{ImageRequest, Images, blurhash};
 use jellyfin::{ItemQuery, Only, SortBy};
-use platform::storage::{FileBlobs, FileValues, KvStore};
+use platform::storage::KvStore;
 use std::{
     collections::{HashMap, VecDeque},
     future::Future,
@@ -209,9 +209,6 @@ const EDGE: f32 = 24.;
 
 /// How many items are asked for at a time.
 const PAGE: usize = 100;
-/// How much the pictures kept on disk may take, in bytes, when the program starts. At a few
-/// tens of kilobytes a picture that is thousands of them.
-const PICTURES_ON_DISK: u64 = 512 * 1024 * 1024;
 /// How many decoded pictures stay in memory once the grid has moved on from them. A poster at
 /// twice a card's size is most of a megabyte decoded; this many are about three screens.
 const KEPT_PICTURES: usize = 150;
@@ -875,19 +872,10 @@ pub(crate) struct Browse {
 
 impl Browse {
     pub(crate) fn new(connection: Connection, cx: &mut Context<Self>) -> Self {
-        let (images, trouble) = match paths::cache_dir() {
-            Ok(dir) => {
+        let (images, trouble) = match kept::pictures(cx) {
+            Ok(cache) => {
                 let server = connection.clone();
                 let fetch: Fetch = Box::new(move |request| Box::pin(server.image(request)));
-                let pictures = dir.join("pictures");
-                // What was kept on earlier runs is cut back to size once, out of the way.
-                let kept = FileBlobs::new(&pictures);
-                cx.spawn(async move |_, _| match kept.prune(PICTURES_ON_DISK).await {
-                    Ok(left) => log::info!("the picture cache holds {left} bytes"),
-                    Err(problem) => log::warn!("the picture cache could not be pruned: {problem}"),
-                })
-                .detach();
-                let cache = Box::new(FileBlobs::new(pictures));
                 let images = Images::new(connection.server_id.clone(), cache, fetch);
                 (Some(Rc::new(images)), None)
             }
@@ -917,8 +905,8 @@ impl Browse {
         this.reload(cx);
         // How libraries were shown last time, read out of the way.
         cx.spawn(async move |this, cx| {
-            let values = match paths::config_dir() {
-                Ok(dir) => FileValues::new(dir),
+            let values = match kept::values() {
+                Ok(values) => values,
                 Err(problem) => {
                     return log::warn!("how libraries were shown could not be read: {problem}");
                 }

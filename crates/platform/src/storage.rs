@@ -8,11 +8,15 @@
 mod memory;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
 pub use memory::MemoryStore;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{FileBlobs, FileSecrets, FileValues, KeychainSecrets};
 use std::{fmt, future::Future, pin::Pin};
+#[cfg(target_arch = "wasm32")]
+pub use web::PageValues;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StorageError(pub String);

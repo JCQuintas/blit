@@ -26,5 +26,12 @@ objc2 = "0.6"
 log.workspace = true
 zbus = "5"
 
+# In a browser: the page's storage, its wake lock and its media session.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Navigator", "Storage", "Window"] }
+
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }

@@ -1,7 +1,12 @@
 //! A Jellyfin server as seen from this program: the threads its requests run on, signing in,
 //! what is asked of it, and one of its items as something the player can play.
 
-use crate::{args::ServerArgs, paths, remote, tracks};
+use crate::{
+    args::ServerArgs,
+    kept::{self, secrets},
+    network::{self, Network},
+    remote, tracks,
+};
 use app::{Drawn, Located, Numbered, Opened, Pending, Previews, Quality, Source};
 use domain::{
     Details, ItemId, ItemKind, MediaItem, MediaKind, Page, PlayerCapabilities, QueueItem,
@@ -13,7 +18,7 @@ use jellyfin::{
     ClientIdentity, CodeSignIn, Filters, ItemQuery, Jellyfin, NowPlaying, PlayMethod,
     PlaybackSource, RemoteCommand, ServerInfo, Session, SortBy, StreamChoice, Wanted,
 };
-use platform::storage::{FileSecrets, FileValues, KeychainSecrets, KvStore, SecretStore};
+use platform::storage::KvStore;
 use player::{
     LoadRequest, SubMeta, SubtitleStart, Track, TrackId, TrackKind,
     reporting::{Report, ReportKind},
@@ -22,7 +27,6 @@ use std::{
     cell::RefCell,
     cmp::Reverse,
     collections::HashMap,
-    path::{Path, PathBuf},
     rc::Rc,
     sync::{
         Arc, Mutex, PoisonError,
@@ -31,80 +35,6 @@ use std::{
     time::Duration,
 };
 use store::{SignIn, Store};
-use tokio::task::JoinHandle;
-
-/// Where network requests run. The HTTP client needs a tokio runtime, and GPUI's executors are
-/// not one, so the program keeps a small runtime of its own (plan D5) and hands requests over.
-/// Cloning gives another handle to the same runtime.
-#[derive(Clone)]
-struct Network(Arc<NetworkThreads>);
-
-struct NetworkThreads {
-    runtime: tokio::runtime::Runtime,
-    /// Reports on their way to the server, so that quitting can wait for the last one.
-    sending: Mutex<Vec<JoinHandle<()>>>,
-}
-
-impl Network {
-    fn new() -> Result<Self, String> {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .thread_name("network")
-            .enable_all()
-            .build()
-            .map_err(|error| format!("network threads: {error}"))?;
-        Ok(Self(Arc::new(NetworkThreads {
-            runtime,
-            sending: Mutex::new(Vec::new()),
-        })))
-    }
-
-    /// Runs `request` on the network threads. The result can be awaited from any executor.
-    fn run<T, F>(&self, request: F) -> impl Future<Output = Result<T, String>> + use<T, F>
-    where
-        T: Send + 'static,
-        F: Future<Output = Result<T, String>> + Send + 'static,
-    {
-        let running = self.0.runtime.spawn(request);
-        async move {
-            running
-                .await
-                .map_err(|error| format!("network task: {error}"))?
-        }
-    }
-
-    /// Sends something nobody waits for an answer to.
-    fn send(&self, report: impl Future<Output = ()> + Send + 'static) {
-        let mut sending = self
-            .0
-            .sending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        sending.retain(|report| !report.is_finished());
-        sending.push(self.0.runtime.spawn(report));
-    }
-
-    /// Waits, at most `patience`, for what [`Network::send`] started. Blocks: for quitting only.
-    fn finish(&self, patience: Duration) {
-        let sending = std::mem::take(
-            &mut *self
-                .0
-                .sending
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
-        self.0.runtime.block_on(async {
-            let all = async {
-                for report in sending {
-                    // A report that panicked has nothing more to wait for.
-                    let _ = report.await;
-                }
-            };
-            // Out of patience means quitting without the server knowing; it finds out by itself.
-            let _ = tokio::time::timeout(patience, all).await;
-        });
-    }
-}
 
 /// The key the installation's id is kept under.
 const DEVICE_ID: &str = "device-id";
@@ -123,12 +53,31 @@ async fn device_id(values: &dyn KvStore) -> Result<String, String> {
     if let Some(id) = kept.filter(|id| uuid::Uuid::parse_str(id).is_ok()) {
         return Ok(id);
     }
-    let id = uuid::Uuid::new_v4().simple().to_string();
+    let id = random_id().simple().to_string();
     values
         .set(DEVICE_ID, &id)
         .await
         .map_err(|error| error.to_string())?;
     Ok(id)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn random_id() -> uuid::Uuid {
+    uuid::Uuid::new_v4()
+}
+
+/// A page has its browser throw the dice.
+#[cfg(target_arch = "wasm32")]
+fn random_id() -> uuid::Uuid {
+    let mut dice = [0; 16];
+    let thrown = web_sys::window()
+        .and_then(|window| window.crypto().ok())
+        .is_some_and(|crypto| crypto.get_random_values_with_u8_array(&mut dice).is_ok());
+    if !thrown {
+        // Every browser of this decade has them. Without, the time has to do.
+        dice = (js_sys::Date::now().to_bits() as u128 * 0x9E37_79B9_7F4A_7C15).to_le_bytes();
+    }
+    uuid::Builder::from_random_bytes(dice).into_uuid()
 }
 
 /// The key the quality last chosen is kept under: a limit in bits per second, 0 for none.
@@ -153,18 +102,6 @@ fn identity(device_id: String) -> ClientIdentity {
         device: "Blitfin".to_owned(),
         device_id,
         version: env!("CARGO_PKG_VERSION").to_owned(),
-    }
-}
-
-/// Where access tokens are kept: the system's keychain, or plain files in the settings
-/// directory when `BLITFIN_SECRETS=file` asks for that (no keychain, or a scripted run).
-fn secrets(config: &Path) -> Result<Box<dyn SecretStore>, String> {
-    match std::env::var("BLITFIN_SECRETS").ok().as_deref() {
-        None | Some("keychain") => Ok(Box::new(KeychainSecrets::new(paths::IDENTIFIER))),
-        Some("file") => Ok(Box::new(FileSecrets::new(config.join("secrets")))),
-        Some(other) => Err(format!(
-            "BLITFIN_SECRETS is {other:?}; it can be \"keychain\" or \"file\""
-        )),
     }
 }
 
@@ -300,7 +237,6 @@ async fn keep(store: &Store, address: &str, server: &ServerInfo, client: &Jellyf
 /// installation goes by, the limit on quality, and where sign-ins are kept.
 struct Setup {
     network: Network,
-    config: PathBuf,
     device_id: String,
     max_bitrate: u32,
     series_tracks: String,
@@ -314,8 +250,7 @@ impl Setup {
     /// store's futures cannot leave that executor. `limit` is the command line's on quality.
     async fn new(limit: Option<u32>) -> Result<Self, String> {
         let network = Network::new()?;
-        let config = paths::config_dir()?;
-        let values = FileValues::new(&config);
+        let values = kept::values()?;
         let device_id = device_id(&values).await?;
         // What the command line says holds for this run; otherwise what was last picked.
         let max_bitrate = match limit {
@@ -337,10 +272,9 @@ impl Setup {
             log::warn!("what was chosen about skipping intros could not be read: {problem}");
             None
         });
-        let store = Store::new(Box::new(values), secrets(&config)?);
+        let store = Store::new(Box::new(values), secrets()?);
         Ok(Self {
             network,
-            config,
             device_id,
             max_bitrate,
             series_tracks: series_tracks.unwrap_or_default(),
@@ -351,8 +285,13 @@ impl Setup {
     }
 
     /// The connection of a client that is signed in.
-    fn connection(self, client: Jellyfin, entry: Entry, server_id: String) -> Connection {
-        Connection {
+    fn connection(
+        self,
+        client: Jellyfin,
+        entry: Entry,
+        server_id: String,
+    ) -> Result<Connection, String> {
+        Ok(Connection {
             network: self.network,
             client: Arc::new(client),
             server_id,
@@ -362,8 +301,8 @@ impl Setup {
             series_tracks: Arc::new(Mutex::new(self.series_tracks)),
             passthrough: Arc::new(AtomicBool::new(self.passthrough)),
             skips: Arc::new(AtomicBool::new(self.skips)),
-            settings: Arc::new(FileValues::new(&self.config)),
-        }
+            settings: Arc::new(kept::values()?),
+        })
     }
 }
 
@@ -428,7 +367,7 @@ impl ByCode {
         loop {
             let asked = waiting.clone();
             let asking = async move {
-                tokio::time::sleep(CODE_ASKED_EVERY).await;
+                network::sleep(CODE_ASKED_EVERY).await;
                 let in_now = client.sign_in_with_code(&asked).await;
                 let in_now =
                     in_now
@@ -449,7 +388,7 @@ impl ByCode {
             }
         }
         keep(&setup.store, &address, &server, &client).await;
-        Ok(setup.connection(client, Entry::Code, server.id))
+        setup.connection(client, Entry::Code, server.id)
     }
 }
 
@@ -483,8 +422,7 @@ pub(crate) struct Kept {
 /// Those, the server of last time first, and each server's latest user first. To be awaited
 /// on the UI's executor, like [`Connection::open`].
 pub(crate) async fn kept_sign_ins() -> Result<Vec<Kept>, String> {
-    let config = paths::config_dir()?;
-    let store = Store::new(Box::new(FileValues::new(&config)), secrets(&config)?);
+    let store = Store::new(Box::new(kept::values()?), secrets()?);
     let servers = store.servers().await.map_err(|error| error.to_string())?;
     let kept = servers.into_iter().flat_map(|server| {
         let (address, name) = (server.address, server.name);
@@ -526,7 +464,7 @@ pub(crate) struct Connection {
     /// at the grid, it holds for what plays next.
     skips: Arc<AtomicBool>,
     /// Where what was picked is kept for the next run.
-    settings: Arc<FileValues>,
+    settings: Arc<kept::Values>,
 }
 
 /// The limits on quality a user can pick among, in bits per second, best first. `None` is
@@ -597,7 +535,7 @@ impl Connection {
             setup.device_id.clone(),
         )
         .await?;
-        Ok(Some(setup.connection(client, entry, server_id)))
+        Ok(Some(setup.connection(client, entry, server_id)?))
     }
 
     fn max_bitrate(&self) -> Option<u32> {
@@ -746,7 +684,7 @@ impl Connection {
             .map(Duration::from_millis);
         self.network.run(async move {
             if let Some(held_back) = held_back {
-                tokio::time::sleep(held_back).await;
+                network::sleep(held_back).await;
             }
             client
                 .image(&request.item, request.kind, &request.tag, request.width)
@@ -768,8 +706,7 @@ impl Connection {
             log::warn!("the server could not be told about signing out: {problem}");
         }
         let forgotten = async {
-            let config = paths::config_dir()?;
-            let store = Store::new(Box::new(FileValues::new(&config)), secrets(&config)?);
+            let store = Store::new(Box::new(kept::values()?), secrets()?);
             let user = session.as_ref().map(|session| session.user_id.as_str());
             store
                 .forget(&self.server_id, user.unwrap_or_default())
@@ -805,11 +742,11 @@ impl Connection {
     pub(crate) fn keep(&self, key: &'static str, value: String) {
         let settings = self.settings.clone();
         self.network.send(async move {
-            let kept = tokio::task::spawn_blocking(move || settings.set_now(key, &value))
-                .await
-                .map_err(|problem| problem.to_string())
-                .and_then(|kept| kept.map_err(|problem| problem.to_string()));
-            if let Err(problem) = kept {
+            let keep = move || {
+                let kept = settings.set_now(key, &value);
+                kept.map_err(|problem| problem.to_string())
+            };
+            if let Err(problem) = network::blocking(keep).await {
                 log::warn!("what was picked ({key}) was not kept: {problem}");
             }
         });
@@ -821,9 +758,7 @@ impl Connection {
         let (asked, commands) = mpsc::unbounded();
         // Not among what `finish` waits for: this runs until nobody listens.
         self.network
-            .0
-            .runtime
-            .spawn(remote::listen(self.client.clone(), asked));
+            .keep_up(remote::listen(self.client.clone(), asked));
         commands
     }
 

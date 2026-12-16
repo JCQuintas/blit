@@ -1,19 +1,82 @@
-//! Where the picture goes in a window, which is different on every platform: a view inside the
-//! window (macOS), a surface below it (Wayland), a child window over it (X11). The window code
-//! sees one type and does not care which.
+//! What plays, and where its picture goes in a window, which is different on every platform:
+//! a view inside the window (macOS), a surface below it (Wayland), a child window over it
+//! (X11), an element of the page under the window's canvas (a browser). The window code sees
+//! one type of each and does not care which.
 
 use gpui::{AnyElement, App, Window};
-use player_mpv::MpvPlayer;
+use player::PlayerEvent;
 
-/// Whether windows have to be opened transparent for the picture to be seen. On Wayland the
-/// picture is below the window; elsewhere the setting changes nothing that matters.
-pub(crate) const TRANSPARENT_WINDOW: bool = cfg!(target_os = "linux");
+#[cfg(target_arch = "wasm32")]
+pub(crate) use player_html::HtmlPlayer as Engine;
+/// The player there is here: mpv, or in a browser its own.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use player_mpv::MpvPlayer as Engine;
+
+/// Makes the player, which tells `says` what happens. `silent` is for a scripted run: no
+/// audio device is opened at all.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn engine(
+    silent: bool,
+    says: impl FnMut(PlayerEvent) + Send + 'static,
+) -> player::Result<Engine> {
+    if silent {
+        Engine::without_output(says)
+    } else {
+        Engine::new(says)
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn engine(
+    _: bool,
+    says: impl FnMut(PlayerEvent) + Send + 'static,
+) -> player::Result<Engine> {
+    Engine::new(says)
+}
+
+/// Whether windows have to be opened transparent for the picture to be seen. On Wayland and
+/// in a browser the picture is below the window; elsewhere the setting changes nothing that
+/// matters.
+pub(crate) const TRANSPARENT_WINDOW: bool = cfg!(any(target_os = "linux", target_arch = "wasm32"));
+
+/// Has the window fill the screen, or no longer.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn toggle_fullscreen(window: &mut Window) {
+    window.toggle_fullscreen();
+}
+
+/// In a browser it is the page that fills the screen: GPUI's way has its canvas alone do so,
+/// which leaves the picture behind (docs/decisions/0003).
+#[cfg(target_arch = "wasm32")]
+pub fn toggle_fullscreen(_: &mut Window) {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    if document.fullscreen_element().is_some() {
+        document.exit_fullscreen();
+    } else if let Some(page) = document.document_element() {
+        // A browser refuses this unless a press or a click led here. Then nothing happens.
+        let _ = page.request_fullscreen();
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn is_fullscreen(window: &Window) -> bool {
+    window.is_fullscreen()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn is_fullscreen(_: &Window) -> bool {
+    web_sys::window()
+        .and_then(|window| window.document())
+        .is_some_and(|document| document.fullscreen_element().is_some())
+}
 
 pub(crate) use platform::Picture;
 
 #[cfg(target_os = "macos")]
 mod platform {
-    use super::{AnyElement, App, MpvPlayer, Window};
+    use super::{AnyElement, App, Engine as MpvPlayer, Window};
     use gpui::{NativeView, div, prelude::*};
     use player::{Player as _, VideoSurface};
 
@@ -75,7 +138,7 @@ mod platform {
 
 #[cfg(target_os = "linux")]
 mod platform {
-    use super::{AnyElement, App, MpvPlayer, Window};
+    use super::{AnyElement, App, Engine as MpvPlayer, Window};
     use player::{Player as _, VideoSurface};
     use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 
@@ -187,9 +250,48 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(target_arch = "wasm32")]
 mod platform {
-    use super::{AnyElement, App, MpvPlayer, Window};
+    use super::{AnyElement, App, Engine, Window};
+    use player::{Player as _, VideoSurface};
+
+    /// The player's element in the page, under the window's canvas.
+    pub(crate) struct Picture;
+
+    impl Picture {
+        pub(crate) fn attach(
+            player: &mut Engine,
+            _: &mut Window,
+            _: &mut App,
+        ) -> Result<Self, String> {
+            player
+                .attach_surface(VideoSurface::Dom)
+                .map_err(|error| error.to_string())?;
+            Ok(Self)
+        }
+
+        pub(crate) fn element(&self) -> Option<AnyElement> {
+            None
+        }
+
+        /// The canvas has to be clear where the picture is.
+        pub(crate) fn shows_through_the_window(&self) -> bool {
+            true
+        }
+
+        /// The page keeps the element the size of the window.
+        pub(crate) fn sync(&self, _: &Window) {}
+
+        /// A browser does not say.
+        pub(crate) fn frames_drawn(&self) -> Option<u64> {
+            None
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_arch = "wasm32")))]
+mod platform {
+    use super::{AnyElement, App, Engine as MpvPlayer, Window};
 
     /// No video output is built for this platform yet (docs/decisions/0005).
     pub(crate) struct Picture;

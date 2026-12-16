@@ -46,6 +46,16 @@ impl Jellyfin {
             headers: vec![("Authorization".to_owned(), self.authorization())],
         })
     }
+
+    /// The same for a browser, which cannot set headers on a socket: the address alone, with
+    /// the access token in it as `ApiKey`. Not to be logged, nor shown.
+    pub fn socket_address_with_token(&self) -> Result<String> {
+        let token = &self.session().ok_or(Error::NotSignedIn)?.access_token;
+        let mut address = url::Url::parse(&self.socket_request()?.url)
+            .map_err(|error| Error::invalid(format!("socket address: {error}")))?;
+        address.query_pairs_mut().append_pair("ApiKey", token);
+        Ok(address.into())
+    }
 }
 
 /// One message from the server.
@@ -367,6 +377,22 @@ mod tests {
             };
             assert_eq!(name, "Authorization");
             assert!(value.ends_with(r#"Token="t0k3n""#), "{value}");
+            // A browser has no headers to give: the token goes into the address.
+            let address = client.socket_address_with_token().unwrap();
+            assert_eq!(address, format!("{socket}?ApiKey=t0k3n"));
         }
+    }
+
+    #[test]
+    fn nobody_signed_in_has_no_socket_address_for_a_browser_either() {
+        let identity = crate::ClientIdentity {
+            client: "Blitfin".into(),
+            device: "Test".into(),
+            device_id: "device-1".into(),
+            version: "0.1.0".into(),
+        };
+        let client = Jellyfin::new("http://media.example:8096", identity).unwrap();
+        let address = client.socket_address_with_token();
+        assert_eq!(address.err(), Some(Error::NotSignedIn));
     }
 }

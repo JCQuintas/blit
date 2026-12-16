@@ -1,9 +1,10 @@
-//! Where the program's own remarks go: standard error, for now.
+//! Where the program's own remarks go: standard error, and in a browser its console.
 //!
 //! `BLITFIN_LOG` names how much: `error`, `warn` (the default), `info`, `debug` or `trace`.
 //! Nothing that is logged may contain an access token; whoever logs an address strips it first.
 
-use std::{sync::LazyLock, time::Instant};
+use std::sync::LazyLock;
+use web_time::Instant;
 
 static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 
@@ -32,12 +33,15 @@ impl log::Log for StandardError {
 
 /// Starts logging at the level named, or at `warn` when it names none.
 pub fn start(level: Option<&str>) {
+    // A browser has no standard error. GPUI's logger writes to the console, and has a panic
+    // say what it was there; it takes the level after that.
+    #[cfg(target_arch = "wasm32")]
+    gpui_platform::web_init();
     LazyLock::force(&STARTED);
     let level = level
         .and_then(|level| level.parse().ok())
         .unwrap_or(log::LevelFilter::Warn);
     // Fails only when a logger is installed already, and then that one stays in charge.
-    if log::set_logger(&StandardError).is_ok() {
-        log::set_max_level(level);
-    }
+    let _ = log::set_logger(&StandardError);
+    log::set_max_level(level);
 }
