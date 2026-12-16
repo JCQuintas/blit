@@ -294,12 +294,17 @@ Playwright brings, without windows and without sound.
 - [ ] Open the page with `?item=<part of a name>` in a new tab: if it stands still until a
   key or a click, the bar says paused, and one press plays.
 - [ ] A game controller: after one press with the page in front, it moves at home, plays,
-  pauses, opens the lists.
+  pauses, opens the lists. With a PlayStation one, the rows of hints show its four signs
+  (cross, circle, square, triangle) and not boxes.
+- [ ] A library with names in Chinese, Japanese or Korean: they draw, if heavier than the
+  rest. Ones in Hebrew, Arabic or Thai are known to be boxes.
+- [ ] From another Jellyfin client, with the page playing: pause, seek, stop, and "play on"
+  the page from that client's list of devices.
 - [ ] A media key, and the system's panel of what plays: the title is there, pause and play
   work, the next and the one before where there is one.
 - [ ] The display stays on while something plays, and goes off as usual when paused. Then
-  switch to another tab and back, and see whether it still stays on (it is known not to be
-  asked for again).
+  switch to another tab and back, and see whether it still stays on (it is asked for again;
+  seen only with the taking away played by a script).
 - [ ] The page over `https` with the server over `https`, from a proxy; and the page from
   another address than the server's.
 - [ ] A phone or a tablet: nothing was tried, and nothing is made for touch.

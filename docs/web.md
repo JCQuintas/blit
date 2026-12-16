@@ -120,13 +120,17 @@ year, and the browser does.
   browser's, and can be switched off in its settings.
 - **Game controllers** work as the browser reports them, once a button was pressed with the
   page in front.
+- **Names in Hebrew, Arabic, Thai or the scripts of India show as boxes.** The page draws
+  with the two fonts it brings (Latin, Cyrillic, Greek, and a few signs), and the browser's
+  own are let in for emoji and for Chinese, Japanese and Korean only.
 
 ## Which browsers
 
 The window is drawn with WebGPU where the browser has it, else with WebGL 2. Tried, without
 a window of their own (the builds Playwright brings, on macOS, 2026-12-16): Chromium 159,
 Firefox 159 and WebKit 27.2: signing in, home, playing as it is and converted, the lists,
-full screen, a (pretend) controller. Chrome itself was tried by hand with the spike before
+full screen, a (pretend) controller, another client's remote control, signing in with a
+code. Chrome itself was tried by hand with the spike before
 (docs/spike). Safari and Firefox themselves, and any phone, were not: `docs/qa-checklist.md`.
 
 ## Trying it
@@ -141,4 +145,7 @@ library, plays an episode the server converts and looks whether its time moves. 
 that episode as played that far.
 
 `web/look.mjs` is for looking: it does the steps it is given (keys, text, clicks, a pretend
-controller's buttons) and saves pictures of the page. Its head says how.
+controller's buttons, something to run in the page) and saves pictures of the page. It
+says at the end what the video, the server's socket, the page's storage and its hold on the
+display were. Its head says how, and how to put another name into what the server answers,
+to see one drawn that the test server has not.

@@ -58,10 +58,17 @@ Status: accepted (2026-12-16). Plan §5.6, built, with what differs from it said
 - **The system's part** (`crates/platform`): the display is kept on by a screen wake lock,
   media keys and what plays go through the media session. Both by name at run time
   (`js_sys::Reflect`): `web-sys` has them only behind its switch for unstable interfaces.
-- **The window's part** (`crates/app`): one font is given to the window (IBM Plex Sans,
-  under the Open Font License, beside its licence in `crates/app/fonts`): a page has no
-  system fonts to ask for. Time is `web_time`'s (`std`'s clock panics there). Controllers
-  are asked every 16 ms from the window's own loop (`gilrs` over the browser's Gamepad
+  A browser takes the lock back when the page is hidden, so it is asked for again whenever
+  the page shows again while something plays.
+- **The window's part** (`crates/app`): a page has no system fonts to ask for, and GPUI
+  draws its text there from the fonts it was given. Two are (`crates/app/fonts`): IBM Plex
+  Sans, under the Open Font License, beside its licence; and `BlitSigns.ttf`, 1.2 kB, with
+  the five signs the programs print that the first has not: the star before a rating, and
+  what is on the four buttons of a PlayStation controller. `make_signs.py` beside it draws
+  them, with Python's own library and nothing else. GPUI leaves to the browser's fonts only
+  emoji and, where the program says so, as this one does, Chinese, Japanese and Korean
+  (`CanvasFontFallback::EmojiAndCjk`). Time is `web_time`'s (`std`'s clock panics there).
+  Controllers are asked every 16 ms from the window's own loop (`gilrs` over the browser's Gamepad
   interface) in place of a thread. Full screen is the page's
   (`documentElement.requestFullscreen()`): GPUI's own would take the canvas alone and leave
   the video behind.
@@ -102,6 +109,31 @@ controls and nothing else, was 2.99 MB. CI is to fail above 6 MB, which a doubli
 reach and a new screen would not. `web/smoke.mjs` passes against it in all three browsers:
 signing in, a library of 120 items, the episode converted and moving.
 
+A second round the same day, in Chromium unless said:
+
+- **Another client's say**: the server was told to pause the page's session, as a client
+  with a remote control tells it (`/Sessions/{id}/Playing/Pause`). The page paused, and the
+  server knew it paused, at 97.6 s, played as it is.
+- **The small pictures** over the seek bar show where the pointer is, with their time.
+- **The next episode** follows: the card counts down ("Next in 5 s"), then the next one
+  plays and the media session has its name.
+- **Browsing**: the library of 120 to its last card, the page about a film with its people
+  and what is like it, a search (8 for "spike") with the board of keys a controller gets.
+- **Signing in with a code**: the page showed one, the test user let it in, home came. And
+  "Switch user": the form offers who signed in before, and a click goes back in without a
+  password. The socket of before closes by itself at its next sign of life, within the
+  half minute after.
+- **The signs**: before `BlitSigns.ttf` the rating's star was an empty box. With it the
+  star shows, and with a pretend controller called DualSense the four signs in the rows of
+  hints.
+- **Other writing**: with a name put into the server's answers by the test's own hand
+  (`look.mjs --swap`), Chinese, Japanese, Korean, Cyrillic, Greek and an emoji draw; Hebrew
+  and Thai are boxes.
+- **The display**: Firefox gives the page its hold on it while something plays, and gives
+  it again when the first was taken away and the page told that it shows again, as a
+  browser does after a look at another tab; leaving the player gives both back. This
+  Chromium without a window refuses the hold (`NotAllowedError`), and the page plays on.
+
 ## Not done, and not seen
 
 - **Styled subtitles (ASS)** come as plain text: the server makes WebVTT of them. The plan
@@ -110,11 +142,15 @@ signing in, a library of 120 items, the episode converted and moving.
   (`audioTracks`): one way for all of them, at the cost of a conversion.
 - **No gapless change of items**, no picture cache of the page's own, nothing kept for
   being offline, and the tab's title stays "Blitfin".
-- **The wake lock is not asked for again** after the page was hidden, when the browser lets
-  go of it.
+- **Writing that the page's fonts have not** shows as boxes, but for Chinese, Japanese and
+  Korean: Hebrew, Arabic, Thai, the scripts of India. It takes a font for each brought
+  along, or a GPUI that leaves more to the browser.
+- **Text is typed key by key** in a browser as on the desktop (ADR 0028): nothing that is
+  composed, so no searching in Japanese.
 - **Not seen**: Safari, Firefox and Chrome themselves in this round, by hand; any phone;
-  sound (no browser here had a window or a device); the display kept on; a media key; a
-  real controller; signing in with a code; a file with two audio tracks that a browser
+  sound (no browser here had a window or a device); a display that stays on for it (the
+  hold was given, no more was looked at); a page really hidden and shown again; a media
+  key; a real controller; a file with two audio tracks that a browser
   plays as it is (none among the fixtures: the server's side of it is in the live tests,
   the client's in unit tests); a server behind `https`. `docs/qa-checklist.md` has them.
 - **Not measured**: the page against Jellyfin's own web client (plan §6.7).
