@@ -1,0 +1,25 @@
+# The Rust that `rust-toolchain.toml` names, to build with: nothing of it stays in the
+# package (docs/decisions/0056). The runtime's own Rust (the SDK's `rust-stable` extension)
+# is older than the pinned GPUI builds with. A new version in `rust-toolchain.toml` goes here
+# too, with the checksums from https://static.rust-lang.org/dist/<file>.sha256.
+name: rust
+buildsystem: simple
+# As it comes: with its debugging information split off, the compiler no longer loads.
+build-options:
+  strip: false
+  no-debuginfo: true
+cleanup:
+  - '*'
+build-commands:
+  - ./install.sh --prefix=/app/rust --disable-ldconfig --components=rustc,cargo,rust-std-$(uname -m)-unknown-linux-gnu
+sources:
+  - type: archive
+    only-arches:
+      - x86_64
+    url: https://static.rust-lang.org/dist/rust-1.100.0-x86_64-unknown-linux-gnu.tar.xz
+    sha256: 98ee6bec240e1cfe944f17e7092412dc5ef6e008484bb668c6936d35a7d15acd
+  - type: archive
+    only-arches:
+      - aarch64
+    url: https://static.rust-lang.org/dist/rust-1.100.0-aarch64-unknown-linux-gnu.tar.xz
+    sha256: a21f6a21818df07c1e2e7addb570af5444b3fa9dd61e3a207f4fb1c5a5e665c9

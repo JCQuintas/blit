@@ -1,0 +1,101 @@
+# libmpv and what it needs that the runtime has not, for both programs' packages
+# (docs/decisions/0056). The versions and what they are checked against are those of
+# Flathub's own package of mpv (flathub/io.mpv.Mpv) on the same runtime. FFmpeg is the
+# runtime's: with the runtime's extension for further codecs where that is installed.
+name: mpv
+buildsystem: meson
+config-opts:
+  - -Dlibmpv=true
+  # The programs draw their own window and load no scripts.
+  - -Dcplayer=false
+  - -Dlua=disabled
+  - -Djavascript=disabled
+  - -Dbuild-date=false
+  # What the programs count on, so that a build without one of them fails here.
+  - -Dwayland=enabled
+  - -Dx11=enabled
+  - -Degl=enabled
+  - -Dgl=enabled
+  - -Dvaapi=enabled
+  - -Dpipewire=enabled
+  - -Dpulse=enabled
+  - -Dalsa=enabled
+  - -Dlcms2=enabled
+  - -Diconv=enabled
+  - -Duchardet=enabled
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /share/doc
+  - /share/man
+  - /share/bash-completion
+  - /share/zsh
+  - /share/fish
+sources:
+  - type: git
+    url: https://github.com/mpv-player/mpv.git
+    tag: v0.42.0
+    commit: b0841e8c4d156b8403dc1876c4cbd9011eb583f3
+modules:
+  # Guesses how a subtitle file is encoded that is not UTF-8.
+  - name: uchardet
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_STATIC=0
+      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    cleanup:
+      - /bin
+      - /include
+      - /lib/pkgconfig
+      - /share/man
+    sources:
+      - type: archive
+        url: https://www.freedesktop.org/software/uchardet/releases/uchardet-0.0.8.tar.xz
+        sha256: e97a60cfc00a1c147a674b097bb1422abd9fa78a2d9ce3f3fdcc2e78a34ac5f0
+
+  - name: libass
+    config-opts:
+      - --disable-static
+      - --enable-asm
+      - --enable-harfbuzz
+      - --enable-fontconfig
+    cleanup:
+      - /include
+      - /lib/pkgconfig
+    sources:
+      - type: git
+        url: https://github.com/libass/libass.git
+        tag: 0.17.5
+        commit: 4a05d8127f525943ebf45fdc6497c9e665947f0d
+
+  - name: libplacebo
+    buildsystem: meson
+    config-opts:
+      - -Dvulkan=enabled
+      - -Dshaderc=enabled
+      - -Ddemos=false
+      - -Dtests=false
+    cleanup:
+      - /include
+      - /lib/pkgconfig
+    sources:
+      - type: git
+        url: https://code.videolan.org/videolan/libplacebo.git
+        tag: v7.387.0
+        commit: 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
+
+  # mpv's output for X11 does not build without it, and the runtime has none.
+  - name: libXpresent
+    buildsystem: autotools
+    config-opts:
+      - --disable-static
+    cleanup:
+      - /include
+      - /lib/pkgconfig
+      - /share/man
+    sources:
+      - type: git
+        url: https://gitlab.freedesktop.org/xorg/lib/libxpresent.git
+        tag: libXpresent-1.0.2
+        commit: 4d92149372461bf575e8a09b1064a2884c38c3aa

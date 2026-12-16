@@ -1,0 +1,57 @@
+# Blitfin as a Flatpak (docs/decisions/0056). `tools/package/flatpak.sh blitfin` builds it.
+id: dev.jcquintas.blitfin
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: blitfin
+
+finish-args:
+  # A window: Wayland, or X11 where there is none.
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  # The graphics card, to draw and to decode with.
+  - --device=dri
+  # Game controllers (docs/decisions/0035).
+  - --device=input
+  - --socket=pulseaudio
+  # The Jellyfin server, and asking the local network which servers there are.
+  - --share=network
+  # Access tokens go to the desktop's keyring (docs/decisions/0019).
+  - --talk-name=org.freedesktop.secrets
+  # The display kept on while something plays (docs/decisions/0030).
+  - --talk-name=org.freedesktop.ScreenSaver
+  # Among what plays on the system, with its media keys (docs/decisions/0048).
+  - --own-name=org.mpris.MediaPlayer2.blitfin.*
+
+cleanup:
+  - '*.la'
+  - '*.a'
+
+modules:
+  - mpv.yml
+  - rust.yml
+
+  - name: blitfin
+    buildsystem: simple
+    build-options:
+      append-path: /app/rust/bin
+      # Cargo fetches what the lockfile names while it builds. Flathub wants those listed as
+      # sources instead, and builds without a network.
+      build-args:
+        - --share=network
+      env:
+        CARGO_HOME: /run/build/blitfin/cargo
+    build-commands:
+      - cargo build --release --locked -p blitfin
+      - install -Dm755 target/release/blitfin /app/bin/blitfin
+      - install -Dm644 tools/package/flatpak/dev.jcquintas.blitfin.desktop /app/share/applications/dev.jcquintas.blitfin.desktop
+    sources:
+      - type: dir
+        path: ../../..
+        skip:
+          - .git
+          - .claude
+          - target
+          - spikes
+          - web/node_modules

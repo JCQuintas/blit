@@ -1,0 +1,58 @@
+# Blit as a Flatpak (docs/decisions/0056). `tools/package/flatpak.sh blit` builds it.
+id: dev.jcquintas.blit
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: blit
+
+finish-args:
+  # A window: Wayland, or X11 where there is none.
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  # The graphics card, to draw and to decode with.
+  - --device=dri
+  # Game controllers (docs/decisions/0035).
+  - --device=input
+  - --socket=pulseaudio
+  # It plays addresses as well as files.
+  - --share=network
+  # The files it is given, the folders it lists and the subtitle files beside a video: it
+  # reads, and writes nothing.
+  - --filesystem=host:ro
+  # The display kept on while something plays (docs/decisions/0030).
+  - --talk-name=org.freedesktop.ScreenSaver
+  # Among what plays on the system, with its media keys (docs/decisions/0048).
+  - --own-name=org.mpris.MediaPlayer2.blit.*
+
+cleanup:
+  - '*.la'
+  - '*.a'
+
+modules:
+  - mpv.yml
+  - rust.yml
+
+  - name: blit
+    buildsystem: simple
+    build-options:
+      append-path: /app/rust/bin
+      # Cargo fetches what the lockfile names while it builds. Flathub wants those listed as
+      # sources instead, and builds without a network.
+      build-args:
+        - --share=network
+      env:
+        CARGO_HOME: /run/build/blit/cargo
+    build-commands:
+      - cargo build --release --locked -p blit
+      - install -Dm755 target/release/blit /app/bin/blit
+      - install -Dm644 tools/package/flatpak/dev.jcquintas.blit.desktop /app/share/applications/dev.jcquintas.blit.desktop
+    sources:
+      - type: dir
+        path: ../../..
+        skip:
+          - .git
+          - .claude
+          - target
+          - spikes
+          - web/node_modules

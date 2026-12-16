@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Blitfin
+GenericName=Jellyfin Client
+Comment=Watch what a Jellyfin server has
+Exec=blitfin
+Terminal=false
+Categories=AudioVideo;Video;Player;
+Keywords=Jellyfin;Video;Film;Series;
+StartupWMClass=dev.jcquintas.blitfin

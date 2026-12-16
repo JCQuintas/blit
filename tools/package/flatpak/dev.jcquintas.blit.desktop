@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Blit
+GenericName=Media Player
+Comment=Play video and sound files
+Exec=blit %f
+Terminal=false
+Categories=AudioVideo;Audio;Video;Player;
+Keywords=Video;Player;Film;Music;
+# What the endings in Blit's own list (PLAYABLE in crates/blit/src/files.rs) are known as.
+MimeType=video/mp4;video/x-m4v;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/mpeg;video/mp2t;video/ogg;video/x-flv;video/3gpp;video/x-ms-wmv;audio/mpeg;audio/mp4;audio/aac;audio/flac;audio/ogg;audio/x-opus+ogg;audio/x-matroska;audio/x-wav;audio/x-ms-wma;
+StartupWMClass=dev.jcquintas.blit
