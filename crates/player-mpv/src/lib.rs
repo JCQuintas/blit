@@ -145,8 +145,6 @@ impl MpvPlayer {
         let mut options = vec![
             // No picture until a surface is attached.
             ("vo", "null"),
-            // Never hand an address to an external downloader.
-            ("ytdl", "no"),
             // Open the appended item ahead of time, so the change to it has no gap.
             ("prefetch-playlist", "yes"),
             // Decode on the GPU where mpv knows that to be reliable.
@@ -156,8 +154,10 @@ impl MpvPlayer {
         // mpv's own helpers, written in Lua: its statistics, its console, its menus and the
         // rest. Each is a thread and an interpreter, started with every player, and reached
         // by keys that never get to mpv: the window has its own. They came with different
-        // versions of mpv.
+        // versions of mpv, and an mpv built without Lua has none of them.
         let helpers = [
+            // Among them the one that hands an address to an external downloader. Never.
+            ("ytdl", "no"),
             ("load-scripts", "no"),
             ("load-stats-overlay", "no"),
             ("load-console", "no"),
