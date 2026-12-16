@@ -14,7 +14,9 @@ use std::{
 };
 use url::Url;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
-use web_sys::{Document, EventTarget, HtmlTrackElement, HtmlVideoElement, TextTrackMode};
+use web_sys::{
+    AutoKeyword, Document, EventTarget, HtmlTrackElement, HtmlVideoElement, TextTrackMode,
+};
 use web_time::Instant;
 
 // The player is handed about as `Send`, which a page's element is not. With one thread there
@@ -85,6 +87,8 @@ struct Element {
     subtitles: RefCell<Vec<HtmlTrackElement>>,
     /// Which of them is on, counted from 1.
     shown: Cell<Option<usize>>,
+    /// How much of the bottom of the picture the window draws over, of its height.
+    covered: Cell<f32>,
     /// Whether it was asked to be paused. A new item starts as the last one was left.
     paused: Cell<bool>,
     buffering: Cell<bool>,
@@ -146,6 +150,33 @@ impl Element {
             // Only what differs: setting it is itself a change the browser tells of.
             if text.mode() != wanted {
                 text.set_mode(wanted);
+            }
+        }
+    }
+
+    /// Keeps the subtitles clear of what the window draws over the bottom of the picture, by
+    /// the line they are shown on: a browser draws them over the video itself, and knows
+    /// nothing of what is over that. Called when that changes, and when lines come.
+    // ponytail: every line of the track, wherever its file put it, and back to the browser's
+    // own choice afterwards. Keep a file's own places when subtitles come that have them.
+    fn place(&self) {
+        // Lines are counted from the bottom, the last being -1, and a line is no less than
+        // a twentieth of the picture's height: so big are the letters by WebVTT's rules.
+        let lines = (f64::from(self.covered.get()) / 0.05).ceil();
+        for subtitles in self.subtitles.borrow().iter() {
+            // Subtitles that are off have no lines to speak of.
+            let Some(cues) = subtitles.track().and_then(|text| text.cues()) else {
+                continue;
+            };
+            for at in 0..cues.length() {
+                let Some(cue) = cues.get(at) else {
+                    continue;
+                };
+                if lines > 0. {
+                    cue.set_line_f64(-1. - lines);
+                } else {
+                    cue.set_line_auto_keyword(AutoKeyword::Auto);
+                }
             }
         }
     }
@@ -287,6 +318,26 @@ impl Element {
     }
 }
 
+/// Has `heard` called whenever `on` tells of `name`, and returns what listens, to stop it by.
+/// That keeps no player alive, and outlives one without harm.
+fn hear(
+    this: &Rc<Element>,
+    on: &EventTarget,
+    name: &'static str,
+    heard: fn(&Element, &str),
+) -> Function {
+    let this = Rc::downgrade(this);
+    let ear: Function = Closure::<dyn FnMut()>::new(move || {
+        if let Some(this) = this.upgrade() {
+            heard(&this, name);
+        }
+    })
+    .into_js_value()
+    .unchecked_into();
+    let _ = on.add_event_listener_with_callback(name, &ear);
+    ear
+}
+
 /// A player over the browser's `<video>` element. It makes the element at once and puts it
 /// into the page when a surface is attached; sound needs no page.
 pub struct HtmlPlayer {
@@ -355,31 +406,28 @@ impl HtmlPlayer {
                 next: RefCell::new(None),
                 subtitles: RefCell::new(Vec::new()),
                 shown: Cell::new(None),
+                covered: Cell::new(0.),
                 paused: Cell::new(false),
                 buffering: Cell::new(false),
                 refused: refused.into_js_value().unchecked_into(),
                 stream_failed: stream_failed.into_js_value().unchecked_into(),
             }
         });
-        let hear = |on: EventTarget, name: &'static str, heard: fn(&Element, &str)| {
-            let this = Rc::downgrade(&element);
-            let ear: Function = Closure::<dyn FnMut()>::new(move || {
-                if let Some(this) = this.upgrade() {
-                    heard(&this, name);
-                }
-            })
-            .into_js_value()
-            .unchecked_into();
-            let _ = on.add_event_listener_with_callback(name, &ear);
-            (on, name, ear)
-        };
         let video: &EventTarget = &element.video;
         let mut listeners: Vec<_> = HEARD
             .into_iter()
-            .map(|name| hear(video.clone(), name, Element::heard))
+            .map(|name| {
+                (
+                    video.clone(),
+                    name,
+                    hear(&element, video, name, Element::heard),
+                )
+            })
             .collect();
         if let Some(texts) = element.video.text_tracks() {
-            listeners.push(hear(texts.into(), "change", |this, _| this.show()));
+            let texts: EventTarget = texts.into();
+            let ear = hear(&element, &texts, "change", |this, _| this.show());
+            listeners.push((texts, "change", ear));
         }
         Ok(Self { element, listeners })
     }
@@ -439,6 +487,7 @@ impl Player for HtmlPlayer {
         let id = id.and_then(|TrackId(id)| usize::try_from(id).ok());
         self.element.shown.set(id);
         self.element.show();
+        self.element.place();
         self.element
             .say(PlayerEvent::TracksChanged(self.element.tracks()));
     }
@@ -455,6 +504,8 @@ impl Player for HtmlPlayer {
         subtitles.set_label(meta.title.as_deref().unwrap_or_default());
         subtitles.set_srclang(meta.language.as_deref().unwrap_or_default());
         subtitles.set_src(url.as_str());
+        // Its lines are there once its file is, which is fetched when it is first shown.
+        hear(&self.element, &subtitles, "load", |this, _| this.place());
         if self.element.video.append_child(&subtitles).is_err() {
             return;
         }
@@ -469,6 +520,11 @@ impl Player for HtmlPlayer {
         self.element.show();
         self.element
             .say(PlayerEvent::TracksChanged(self.element.tracks()));
+    }
+
+    fn set_covered_bottom(&mut self, fraction: f32) {
+        self.element.covered.set(fraction);
+        self.element.place();
     }
 
     fn attach_surface(&mut self, surface: VideoSurface) -> Result<()> {
