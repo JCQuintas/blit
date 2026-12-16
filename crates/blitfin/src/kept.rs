@@ -26,7 +26,7 @@ pub(crate) fn values() -> Result<Values, String> {
 pub(crate) fn secrets() -> Result<Box<dyn SecretStore>, String> {
     use platform::storage::{FileSecrets, KeychainSecrets};
     match std::env::var("BLITFIN_SECRETS").ok().as_deref() {
-        None | Some("keychain") => Ok(Box::new(KeychainSecrets::new(crate::paths::IDENTIFIER))),
+        None | Some("keychain") => Ok(Box::new(KeychainSecrets::new(crate::IDENTIFIER))),
         Some("file") => Ok(Box::new(FileSecrets::new(
             crate::paths::config_dir()?.join("secrets"),
         ))),

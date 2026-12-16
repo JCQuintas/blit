@@ -26,7 +26,9 @@ for a scripted run: --check <seconds> [--shot <png>] [--keys \"<keys>\"]";
         app::Check::take(&mut args).and_then(|check| Ok((direct::Start::from_args(&args)?, check)));
     match parsed {
         Ok((start, check)) => {
-            app::run("Blit", move |window, cx| {
+            // What a desktop knows the program by (docs/decisions/0007): the name of its
+            // entry there, and of its package.
+            app::run("Blit", "dev.jcquintas.blit", move |window, cx| {
                 root::Root::new(start, check, window, cx)
             });
             std::process::ExitCode::SUCCESS

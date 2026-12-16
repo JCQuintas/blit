@@ -1960,9 +1960,12 @@ pub fn opened(cx: &mut App) -> Option<mpsc::UnboundedReceiver<String>> {
 }
 
 /// Opens the program's window with the view `root` makes in it. `name` is the window's title.
+/// `identifier` is what a desktop knows the program by (docs/decisions/0007): a Linux
+/// desktop finds the program's entry by it, with its name and icon, for the window.
 /// Returns when the program is to end, if the platform lets it return at all.
 pub fn run<V: Render>(
     name: &'static str,
+    identifier: &'static str,
     root: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
 ) {
     #[cfg(not(target_arch = "wasm32"))]
@@ -2010,6 +2013,7 @@ pub fn run<V: Render>(
                 title: Some(name.into()),
                 ..Default::default()
             }),
+            app_id: Some(identifier.to_owned()),
             window_background: if TRANSPARENT_WINDOW {
                 WindowBackgroundAppearance::Transparent
             } else {

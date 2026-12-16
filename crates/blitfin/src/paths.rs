@@ -1,11 +1,7 @@
 //! Where Blitfin keeps its things.
 
+use crate::IDENTIFIER;
 use std::path::PathBuf;
-
-/// What the operating system files Blitfin's data under: a domain its author owns, reversed,
-/// then the product (docs/decisions/0007). Blit's is `dev.jcquintas.blit`; it keeps nothing
-/// yet. "For now", in the author's words: nothing is released, so changing it costs a rename.
-pub const IDENTIFIER: &str = "dev.jcquintas.blitfin";
 
 /// The directory for settings and other small things that must survive.
 ///

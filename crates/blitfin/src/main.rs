@@ -18,6 +18,12 @@ mod server;
 mod sign_in;
 mod tracks;
 
+/// What the operating system knows Blitfin by: a domain its author owns, reversed, then the
+/// product (docs/decisions/0007). Its data is filed under it, and a Linux desktop finds the
+/// program's entry by it, for the window. Blit's is `dev.jcquintas.blit`; it keeps nothing
+/// yet. "For now", in the author's words: nothing is released, so changing it costs a rename.
+const IDENTIFIER: &str = "dev.jcquintas.blitfin";
+
 /// In a page: what a command line says comes with the page's address instead, as
 /// `?server=<address>&user=<name>` and the rest of `args::USAGE` without its dashes. Never a
 /// password: an address is kept and shown in too many places.
@@ -33,7 +39,7 @@ fn main() {
         log::warn!("the page's address asks for something unknown: {problem}");
         args::ServerArgs::parse(&[], None).unwrap_or_default()
     });
-    app::run("Blitfin", move |window, cx| {
+    app::run("Blitfin", IDENTIFIER, move |window, cx| {
         root::Root::new(server, None, window, cx)
     });
 }
@@ -47,7 +53,7 @@ fn main() -> std::process::ExitCode {
         .and_then(|check| Ok((args::ServerArgs::parse(&args, password)?, check)));
     match parsed {
         Ok((server, check)) => {
-            app::run("Blitfin", move |window, cx| {
+            app::run("Blitfin", IDENTIFIER, move |window, cx| {
                 root::Root::new(server, check, window, cx)
             });
             std::process::ExitCode::SUCCESS
