@@ -54,9 +54,9 @@ impl KeepAwake {
 #[cfg(target_arch = "wasm32")]
 mod web {
     use crate::js::{call, part};
-    use js_sys::Promise;
+    use js_sys::{Promise, Reflect};
     use std::{cell::RefCell, rc::Rc};
-    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 
     /// What the browser gave, once it has; `None` again once it is given back. The browser
     /// answers in its own time, and may be answering still when nobody wants it any more.
@@ -66,47 +66,82 @@ mod web {
         unwanted: bool,
     }
 
-    /// The page's hold on the display (the Screen Wake Lock API).
-    // ponytail: a browser takes the lock back when the page is hidden, and it is not asked
-    // for again when the page shows again while the same thing still plays. Ask again on
-    // `visibilitychange` when somebody's display goes dark after a look at another tab.
-    pub(super) struct Lock(Rc<RefCell<Given>>);
+    /// The page's hold on the display (the Screen Wake Lock API). A browser takes it back
+    /// when the page is hidden, so it is asked for again whenever the page shows again.
+    pub(super) struct Lock {
+        given: Rc<RefCell<Given>>,
+        shown: Closure<dyn FnMut()>,
+    }
+
+    fn document() -> Option<JsValue> {
+        web_sys::window().and_then(|window| part(&window, "document"))
+    }
+
+    /// Asks the browser. Not every browser has it, and none has it for a page that came
+    /// over plain HTTP from another machine.
+    fn request(given: &Rc<RefCell<Given>>) {
+        let asked = web_sys::window()
+            .and_then(|window| part(&window.navigator(), "wakeLock"))
+            .and_then(|locks| call(&locks, "request", &["screen".into()]))
+            .and_then(|asked| asked.dyn_into::<Promise>().ok());
+        let Some(asked) = asked else {
+            return;
+        };
+        let given = given.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            // Refused when the page is not showing, or the battery is low.
+            let Ok(sentinel) = wasm_bindgen_futures::JsFuture::from(asked).await else {
+                return;
+            };
+            let mut given = given.borrow_mut();
+            if given.unwanted {
+                call(&sentinel, "release", &[]);
+            } else if let Some(before) = given.sentinel.replace(sentinel) {
+                // One that the browser took back already, as a rule; giving that back
+                // again does nothing.
+                call(&before, "release", &[]);
+            }
+        });
+    }
 
     impl Lock {
         pub(super) fn ask() -> Self {
             let given = Rc::new(RefCell::new(Given::default()));
-            // Not every browser has it, and none has it for a page that came over plain HTTP
-            // from another machine.
-            let asked = web_sys::window()
-                .and_then(|window| part(&window.navigator(), "wakeLock"))
-                .and_then(|locks| call(&locks, "request", &["screen".into()]))
-                .and_then(|asked| asked.dyn_into::<Promise>().ok());
-            if let Some(asked) = asked {
+            request(&given);
+            let shown = {
                 let given = given.clone();
-                wasm_bindgen_futures::spawn_local(async move {
-                    // Refused when the page is not showing, or the battery is low.
-                    let Ok(sentinel) = wasm_bindgen_futures::JsFuture::from(asked).await else {
-                        return;
-                    };
-                    let mut given = given.borrow_mut();
-                    if given.unwanted {
-                        call(&sentinel, "release", &[]);
-                    } else {
-                        given.sentinel = Some(sentinel);
+                Closure::<dyn FnMut()>::new(move || {
+                    let showing = document()
+                        .and_then(|page| Reflect::get(&page, &"visibilityState".into()).ok())
+                        .and_then(|state| state.as_string());
+                    if showing.as_deref() == Some("visible") {
+                        request(&given);
                     }
-                });
+                })
+            };
+            if let Some(page) = document() {
+                let heard = ["visibilitychange".into(), shown.as_ref().clone()];
+                call(&page, "addEventListener", &heard);
             }
-            Self(given)
+            Self { given, shown }
         }
 
         pub(super) fn holds(&self) -> bool {
-            self.0.borrow().sentinel.is_some()
+            let given = self.given.borrow();
+            // The browser says on what it gave whether it took it back.
+            given.sentinel.as_ref().is_some_and(|sentinel| {
+                Reflect::get(sentinel, &"released".into()).ok() != Some(JsValue::TRUE)
+            })
         }
     }
 
     impl Drop for Lock {
         fn drop(&mut self) {
-            let mut given = self.0.borrow_mut();
+            if let Some(page) = document() {
+                let heard = ["visibilitychange".into(), self.shown.as_ref().clone()];
+                call(&page, "removeEventListener", &heard);
+            }
+            let mut given = self.given.borrow_mut();
             given.unwanted = true;
             if let Some(sentinel) = given.sentinel.take() {
                 call(&sentinel, "release", &[]);
