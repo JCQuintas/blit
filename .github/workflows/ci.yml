@@ -53,10 +53,29 @@ jobs:
       - if: runner.os == 'Windows'
         run: cargo test --workspace --exclude player-mpv --exclude app --exclude blit --exclude blitfin
 
-  # Shared crates must stay wasm-safe (PLAN.md D5).
+  # Everything but the player for mpv is also for a browser (PLAN.md D5, §5.6).
   wasm:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install
       - run: cargo clippy --target wasm32-unknown-unknown -- -D warnings
+
+  # Blitfin as a page (docs/decisions/0055): built, and no bigger than it may be. It is
+  # 4.6 MB gzipped as this is written. The smoke test in a browser (web/smoke.mjs) is not
+  # run here: it takes a Jellyfin server with media to sign in to.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      # The tool has to be of the version Cargo.lock has for the crate.
+      - run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
+      - run: npm ci --omit=dev --prefix web
+      - run: web/build.sh
+        env:
+          BLITFIN_WEB_BUDGET: 6000000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blitfin-web
+          path: target/web

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Blitfin</title>
+    <!-- No icon yet: said so, or a browser asks the server for one that is not there. -->
+    <link rel="icon" href="data:," />
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+      /* The window's canvas, above the player's video, which the player puts first in the page. */
+      canvas { position: fixed; top: 0; left: 0; z-index: 1; }
+    </style>
+  </head>
+  <body>
+    <!-- hls.js plays converted video in browsers that read no HLS themselves. The program
+         uses it as the global `Hls`, and does without where it is not there. -->
+    <script src="hls.min.js"></script>
+    <script type="module">
+      import init from "./blitfin.js";
+      await init();
+    </script>
+  </body>
+</html>

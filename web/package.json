@@ -1,0 +1,11 @@
+{
+  "name": "blitfin-web",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "hls.js": "^1.6.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.50.0"
+  }
+}
