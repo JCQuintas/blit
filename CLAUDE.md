@@ -18,8 +18,10 @@ Jellyfin client on GPUI (desktop + web).
   `target/web` (`dev` after it: quick, not optimized), `node web/smoke.mjs` signs in to the test
   server from a browser without a window and plays (`--engine=firefox`, `webkit`), and
   `node web/look.mjs <folder for pictures> [steps]` does what it is told there and saves
-  pictures of the page: `key:`, `type:`, `click:`, `pad:` and the rest are in its head. The page
-  takes in its address what the program takes on its command line (`?item=S02E02`).
+  pictures of the page: `key:`, `type:`, `click:`, `pad:` and the rest are in its head.
+  `node web/bench.mjs` measures the page beside the server's own web client and prints a
+  table for `docs/bench/`. The page takes in its address what the program takes on its
+  command line (`?item=S02E02`).
 - `spikes/` and `spikes/web/`: Step 0 throwaway code, each its own workspace with its own lockfile.
 - `tools/codegen`: regenerates `crates/jellyfin-api` from the checked-in OpenAPI spec
   (`cargo run --manifest-path tools/codegen/Cargo.toml`). Its own workspace too.

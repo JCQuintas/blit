@@ -149,3 +149,9 @@ controller's buttons, something to run in the page) and saves pictures of the pa
 says at the end what the video, the server's socket, the page's storage and its hold on the
 display were. Its head says how, and how to put another name into what the server answers,
 to see one drawn that the test server has not.
+
+`node web/bench.mjs` measures the page beside the web client the server itself hands out,
+in the same browser: what a first visit fetches, how long until home is there, the memory
+of the browser's processes, and the frames while a library is scrolled. It prints a table;
+`docs/bench/` has what it said (2026-12-16: alike in time and frames, less memory in a
+library, more to fetch).

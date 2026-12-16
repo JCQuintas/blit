@@ -77,8 +77,9 @@ Status: accepted (2026-12-16). Plan §5.6, built, with what differs from it said
   `target/web`. `wasm-bindgen` is held to 0.2.129 in `crates/blitfin/Cargo.toml`, the
   version of the tool at hand: crate and tool have to be the same.
 - **Tests**: `web/smoke.mjs` is the plan's smoke test (sign in, open a library, play a
-  conversion, time moves) and `web/look.mjs` a driver for looking, with a pretend
-  controller. CI builds the page and fails where it is over its size
+  conversion, time moves), `web/look.mjs` a driver for looking, with a pretend
+  controller, and `web/bench.mjs` what measures the page beside the server's own web
+  client. CI builds the page and fails where it is over its size
   (`BLITFIN_WEB_BUDGET`); it does not run the smoke test, which takes a Jellyfin server
   with media, as the live tests do (`CLAUDE.md`).
 
@@ -153,4 +154,9 @@ A second round the same day, in Chromium unless said:
   key; a real controller; a file with two audio tracks that a browser
   plays as it is (none among the fixtures: the server's side of it is in the live tests,
   the client's in unit tests); a server behind `https`. `docs/qa-checklist.md` has them.
-- **Not measured**: the page against Jellyfin's own web client (plan §6.7).
+- **Measured beside Jellyfin's own web client** (plan §6.7, for knowing): `web/bench.mjs`,
+  in Chromium without a window, on one machine: `docs/bench/2026-12-16-web-chromium.md`.
+  Home is there as fast (0.28 s against 0.36 s, coming back), the memory at home is the
+  same and in a library of 120 a fifth less for the whole browser, frames come alike, and
+  the page is half again as much to fetch, compressed alike (3.11 MB against 2.09 MB).
+  Not measured: over a network, in a window, in Firefox or Safari.
