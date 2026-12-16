@@ -101,4 +101,9 @@ pub struct PlayerCapabilities {
     /// Subtitles the player shows itself. Anything else has to be drawn into the picture by the
     /// server.
     pub subtitles: Vec<(SubtitleFormat, SubtitleDelivery)>,
+    /// The player takes a file whole, without a say about the tracks inside it: it plays
+    /// the first audio track there and shows none of the subtitles. So a browser's player.
+    /// Other audio then has to come in a conversion, and subtitles as files beside the
+    /// video or in a conversion's picture.
+    pub picks_no_tracks: bool,
 }

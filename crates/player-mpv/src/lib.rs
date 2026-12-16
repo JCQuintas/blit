@@ -521,6 +521,7 @@ impl Player for MpvPlayer {
                 // has them in, which is read as any other.
                 (Pgs, External),
             ],
+            picks_no_tracks: false,
         }
     }
 }

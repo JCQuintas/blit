@@ -1064,6 +1064,54 @@ async fn subtitles_that_are_files_of_their_own_come_with_where_to_get_them() {
 }
 
 #[tokio::test]
+async fn a_player_that_picks_no_tracks_has_the_first_audio_of_a_file_and_no_more() {
+    // An episode with English then Portuguese audio and subtitles inside.
+    let recorded = fixture("playback_info_tracks");
+    let id = recorded["MediaSources"][0]["Id"].as_str().unwrap();
+    let server = MockServer::start().await;
+    let client = signed_in(&server).await;
+    Mock::given(method("POST"))
+        .and(path(format!("/Items/{}/PlaybackInfo", hyphenated(id))))
+        // The server is told so, as its own web client tells it of a browser.
+        .and(body_partial_json(json!({
+            "DeviceProfile": { "CodecProfiles": [{
+                "Type": "VideoAudio",
+                "Conditions": [{
+                    "Condition": "Equals",
+                    "Property": "IsSecondaryAudio",
+                    "Value": "false",
+                    "IsRequired": false,
+                }],
+            }] },
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(recorded.clone()))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let fixed = PlayerCapabilities {
+        picks_no_tracks: true,
+        ..plays_any_video()
+    };
+
+    let source = client
+        .playback_source(&ItemId(id.to_owned()), MediaKind::Video, &fixed, None)
+        .await
+        .unwrap();
+
+    assert_eq!(source.method, PlayMethod::DirectPlay);
+    // Of what is inside it finds the first audio, and is told to switch to nothing.
+    assert_eq!(
+        (source.audio_streams, source.subtitle_streams),
+        (vec![1], vec![])
+    );
+    assert_eq!((source.audio_track, source.subtitle_track), (None, None));
+    assert_eq!(source.audio_languages, [Some("eng".to_owned())]);
+    // The other audio is the server's to deliver, and there to ask for.
+    let offered: Vec<i32> = source.audio_choices.iter().map(|one| one.stream).collect();
+    assert_eq!(offered, [1, 2]);
+}
+
+#[tokio::test]
 async fn the_tracks_the_server_picks_inside_a_file_are_counted_as_a_player_counts() {
     // Recorded for a user who prefers Portuguese audio and always wants Portuguese
     // subtitles, on an episode with English then Portuguese of each inside.

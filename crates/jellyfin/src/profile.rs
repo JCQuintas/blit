@@ -84,6 +84,21 @@ pub(crate) fn device_profile(
                 ..Default::default()
             });
 
+    // A player that plays only the first audio of a file says so as the server's own web
+    // client does of a browser: by a condition on the audio of videos. Any other audio
+    // stream then comes in a conversion (seen on 12.4.0: asked for the second, the server
+    // answers with one, and `SecondaryAudioNotSupported` as the reason).
+    let first_audio = capabilities.picks_no_tracks.then(|| types::CodecProfile {
+        type_: Some(types::CodecType::VideoAudio),
+        conditions: vec![types::ProfileCondition {
+            condition: Some(types::ProfileConditionType::Equals),
+            property: Some(types::ProfileConditionValue::IsSecondaryAudio),
+            value: Some("false".to_owned()),
+            is_required: Some(false),
+        }],
+        ..Default::default()
+    });
+
     let max_bitrate = max_bitrate.map_or(NO_LIMIT, |bitrate| {
         i32::try_from(bitrate).unwrap_or(NO_LIMIT)
     });
@@ -92,6 +107,7 @@ pub(crate) fn device_profile(
         direct_play_profiles: direct_video.chain(direct_audio).collect(),
         transcoding_profiles: converted_video.chain(converted_audio).collect(),
         subtitle_profiles: subtitles.collect(),
+        codec_profiles: first_audio.into_iter().collect(),
         ..Default::default()
     }
 }
@@ -193,6 +209,7 @@ mod tests {
                 (SubtitleFormat::Srt, SubtitleDelivery::External),
                 (SubtitleFormat::Pgs, SubtitleDelivery::Embedded),
             ],
+            picks_no_tracks: false,
         }
     }
 
@@ -246,6 +263,7 @@ mod tests {
                 converted: None,
             },
             subtitles: vec![],
+            picks_no_tracks: false,
         };
         assert_eq!(
             profile(&capabilities, None)["DirectPlayProfiles"],
@@ -291,6 +309,27 @@ mod tests {
                 { "Format": "srt", "Method": "External" },
                 { "Format": "pgssub", "Method": "Embed" },
             ])
+        );
+    }
+
+    #[test]
+    fn a_player_that_picks_no_tracks_says_it_plays_only_the_first_audio() {
+        assert_eq!(profile(&plays_anything(), None).get("CodecProfiles"), None);
+        let fixed = PlayerCapabilities {
+            picks_no_tracks: true,
+            ..plays_anything()
+        };
+        assert_eq!(
+            profile(&fixed, None)["CodecProfiles"],
+            json!([{
+                "Type": "VideoAudio",
+                "Conditions": [{
+                    "Condition": "Equals",
+                    "Property": "IsSecondaryAudio",
+                    "Value": "false",
+                    "IsRequired": false,
+                }],
+            }])
         );
     }
 

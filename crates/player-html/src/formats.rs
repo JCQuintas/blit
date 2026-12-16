@@ -99,6 +99,10 @@ pub fn capabilities(
         // A browser shows no subtitles from inside a file. It shows WebVTT that comes as a file
         // of its own, which a server makes of any subtitles that are text.
         subtitles: vec![(SubtitleFormat::Vtt, SubtitleDelivery::External)],
+        // Nor is it the page's to say which audio of a file plays: the first does.
+        // ponytail: Safari could be told, by `audioTracks`. One way for every browser until
+        // somebody minds the conversion.
+        picks_no_tracks: true,
     }
 }
 
@@ -130,6 +134,7 @@ mod tests {
             said.subtitles,
             [(SubtitleFormat::Vtt, SubtitleDelivery::External)]
         );
+        assert!(said.picks_no_tracks);
     }
 
     #[test]

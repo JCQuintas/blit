@@ -35,16 +35,20 @@ pub struct PlaybackSource {
     /// The tracks inside the file that the server would have on for this user, from what the
     /// user set about languages and subtitles: where each stands among the file's tracks of
     /// its kind, counted from 1, which is how players number them. Only for a file played as
-    /// it is ([`PlayMethod::DirectPlay`]); a conversion has the server's choice in it. No
-    /// subtitle track means none of those in the file, though one of `subtitles` may be on.
+    /// it is ([`PlayMethod::DirectPlay`]) by a player that picks among its tracks; a
+    /// conversion has the server's choice in it. No subtitle track means none of those in
+    /// the file, though one of `subtitles` may be on.
     pub audio_track: Option<u32>,
     pub subtitle_track: Option<u32>,
     /// The server's number for each audio track the player will find, in the player's order
-    /// of them: those inside a file played as it is, or the one a conversion has. For telling
-    /// the server which one plays ([`NowPlaying::audio_stream`](crate::NowPlaying)).
+    /// of them: those inside a file played as it is, the first of them alone for a player
+    /// that picks no tracks ([`PlayerCapabilities::picks_no_tracks`]), or the one a
+    /// conversion has. For telling the server which one plays
+    /// ([`NowPlaying::audio_stream`](crate::NowPlaying)).
     pub audio_streams: Vec<i32>,
-    /// The same for subtitles: those inside a file played as it is, then `subtitles`, which
-    /// the player gets one after the other.
+    /// The same for subtitles: those inside a file played as it is, none of them for a
+    /// player that picks no tracks, then `subtitles`, which the player gets one after the
+    /// other.
     pub subtitle_streams: Vec<i32>,
     /// The language each of `audio_streams` says it is in, where it says one, and the same
     /// for `subtitle_streams`: for going back to a language somebody picked.
@@ -55,7 +59,9 @@ pub struct PlaybackSource {
     pub audio_choices: Vec<StreamChoice>,
     /// The subtitles the server can deliver only drawn into the picture of a conversion:
     /// they are pictures themselves, as discs have them, and cannot be handed to the player
-    /// beside it. Empty for a file played as it is, whose player draws them.
+    /// beside it. Empty for a file played as it is by a player that picks among its tracks,
+    /// and draws them itself; of one that picks none, asking for one of them is asking for
+    /// a conversion.
     pub drawn_choices: Vec<StreamChoice>,
     /// The one of them that is drawn into this conversion.
     pub drawn: Option<i32>,
@@ -195,7 +201,8 @@ impl Jellyfin {
     /// The same, with the streams the server is to deliver it with, from an earlier answer:
     /// the audio it puts into a conversion, the subtitles it has on or draws into one.
     /// `None` leaves the pick to the server. A file played as it is has all of them anyway,
-    /// and starts with those.
+    /// and starts with those; a player that picks no tracks gets a conversion, unless it
+    /// is the file's first audio that is asked for.
     pub async fn playback_source_with(
         &self,
         item: &ItemId,
@@ -243,6 +250,8 @@ impl Jellyfin {
             .ok_or_else(|| Error::invalid("media source without an id"))?;
         let streams = source.media_streams.unwrap_or_default();
         let direct = source.supports_direct_play == Some(true);
+        // Whether the player has a say about the tracks inside a file played as it is.
+        let picks = direct && !capabilities.picks_no_tracks;
         let inside = |kind| -> Vec<i32> {
             let of_kind = |stream: &&types::MediaStream| {
                 stream.type_ == Some(kind) && stream.is_external != Some(true)
@@ -250,11 +259,16 @@ impl Jellyfin {
             let numbers = streams.iter().filter(of_kind);
             numbers.filter_map(|stream| stream.index).collect()
         };
-        let (audio_streams, mut subtitle_streams) = if direct {
+        let (audio_streams, mut subtitle_streams) = if picks {
             (
                 inside(types::MediaStreamType::Audio),
                 inside(types::MediaStreamType::Subtitle),
             )
+        } else if direct {
+            // All that such a player plays of what is inside a file: its first audio.
+            let mut audio = inside(types::MediaStreamType::Audio);
+            audio.truncate(1);
+            (audio, Vec::new())
         } else {
             // What a conversion has in it: the one audio stream that was picked.
             (
@@ -262,7 +276,7 @@ impl Jellyfin {
                 Vec::new(),
             )
         };
-        let (audio_track, subtitle_track) = if direct {
+        let (audio_track, subtitle_track) = if picks {
             let track = |kind, index| track_in_file(&streams, kind, index);
             (
                 track(
@@ -293,11 +307,11 @@ impl Jellyfin {
             .filter_map(|stream| choice(stream, "Audio"))
             .collect();
         // What the server says it would "encode": only a conversion has a picture to draw
-        // them into.
+        // them into. A player that picks among the tracks of a file draws them all itself.
         let drawn_choices: Vec<StreamChoice> = streams
             .iter()
             .filter(|stream| {
-                !direct
+                !picks
                     && stream.type_ == Some(types::MediaStreamType::Subtitle)
                     && stream.delivery_method == Some(types::SubtitleDeliveryMethod::Encode)
             })

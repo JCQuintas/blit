@@ -1369,6 +1369,94 @@ async fn a_conversion_comes_with_the_audio_asked_for() {
 }
 
 #[tokio::test]
+async fn a_player_that_picks_no_tracks_gets_other_audio_and_pictures_converted() {
+    let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
+        eprintln!("skipped: BLITFIN_TEST_SERVER is not set");
+        return;
+    };
+    let identity = ClientIdentity {
+        client: "Blitfin".into(),
+        device: "live test".into(),
+        device_id: "blitfin-live-fixed".into(),
+        version: "0.1.0".into(),
+    };
+    let mut client = Jellyfin::new(&server, identity).unwrap();
+    client.sign_in("spike", "spike").await.unwrap();
+    // An episode with English then Portuguese audio, subtitles of text in both, and ones
+    // that are pictures in French and German.
+    let found = client
+        .items(&ItemQuery {
+            recursive: true,
+            kinds: vec![ItemKind::Episode],
+            search: Some("S02E02".into()),
+            ..ItemQuery::default()
+        })
+        .await
+        .unwrap();
+    let item = found.items.into_iter().next().expect("the episode").id;
+    // Much as a browser's player, but for taking any file: of what is inside one it plays
+    // the first audio, and it shows subtitles only from WebVTT files beside the video.
+    let fixed = PlayerCapabilities {
+        video: VideoCapabilities {
+            direct: vec![VideoFormat::default()],
+            converted: Some(VideoFormat {
+                containers: vec![Container::Mp4],
+                video_codecs: vec![VideoCodec::H264],
+                audio_codecs: vec![AudioCodec::Aac],
+            }),
+        },
+        subtitles: vec![(SubtitleFormat::Vtt, SubtitleDelivery::External)],
+        picks_no_tracks: true,
+        ..PlayerCapabilities::default()
+    };
+    let ask = async |audio: Option<i32>, subtitles: Option<i32>| {
+        let found = client.playback_source(&item, MediaKind::Video, &fixed, None);
+        let wanted = Wanted {
+            source: found.await.unwrap().media_source_id,
+            audio,
+            subtitles,
+        };
+        client
+            .playback_source_with(&item, MediaKind::Video, &fixed, None, Some(&wanted))
+            .await
+            .unwrap()
+    };
+
+    // With its first audio and no subtitles, the file as it is. The text inside comes as
+    // files, in the one format the player reads, and the pictures are there to ask for.
+    let whole = ask(Some(1), Some(-1)).await;
+    assert_eq!(whole.method, PlayMethod::DirectPlay);
+    assert_eq!((whole.audio_track, whole.subtitle_track), (None, None));
+    assert_eq!(whole.audio_streams, [1]);
+    assert_eq!(whole.subtitle_streams, [3, 4]);
+    let files: Vec<i32> = whole.subtitles.iter().map(|file| file.stream).collect();
+    assert_eq!(files, [3, 4]);
+    let text = reqwest::get(&whole.subtitles[0].url).await.unwrap();
+    assert_eq!(text.status().as_u16(), 200);
+    assert!(text.text().await.unwrap().starts_with("WEBVTT"));
+    let pictures: Vec<i32> = whole.drawn_choices.iter().map(|one| one.stream).collect();
+    assert_eq!(pictures, [5, 6]);
+    let offered: Vec<i32> = whole.audio_choices.iter().map(|one| one.stream).collect();
+    assert_eq!(offered, [1, 2]);
+
+    // The second audio is a conversion with that in it.
+    let other = ask(Some(2), Some(-1)).await;
+    assert_eq!(other.method, PlayMethod::Transcode);
+    assert_eq!(other.audio_streams, [2]);
+    assert_eq!(other.audio_languages, [Some("por".to_owned())]);
+    assert!(other.url.contains("AudioStreamIndex=2"));
+    assert!(other.url.contains("SecondaryAudioNotSupported"));
+
+    // And subtitles that are pictures, one with them drawn into its picture.
+    let drawn = ask(Some(1), Some(5)).await;
+    assert_eq!(
+        (drawn.method, drawn.drawn),
+        (PlayMethod::Transcode, Some(5))
+    );
+    assert!(drawn.url.contains("SubtitleStreamIndex=5"));
+}
+
+#[tokio::test]
 async fn a_conversion_comes_with_subtitles_drawn_into_its_picture() {
     let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
         eprintln!("skipped: BLITFIN_TEST_SERVER is not set");

@@ -796,7 +796,9 @@ async fn negotiate(
     let picked = picked.unwrap_or_default();
     let streams = Wanted {
         source: source.media_source_id.clone(),
-        audio: picked.audio.or_else(|| other_audio(&wanted, &source)),
+        audio: picked
+            .audio
+            .or_else(|| other_audio(&wanted, &source, capabilities.picks_no_tracks)),
         subtitles: picked.subtitles.or_else(|| other_drawn(&wanted, &source)),
     };
     if (streams.audio, streams.subtitles) != (picked.audio, picked.subtitles) {
@@ -870,20 +872,22 @@ async fn negotiate(
         audio_choices: source.audio_choices,
         drawn_choices: source.drawn_choices,
         drawn: source.drawn,
+        picks_no_tracks: capabilities.picks_no_tracks,
         thumbnails,
     };
     Ok((request, agreed))
 }
 
-/// The audio stream a conversion is to be asked for anew with: the first in the language
-/// somebody picked for the series, where the one the server put in is in another. `None`
-/// for a file played as it is, which has them all.
-fn other_audio(wanted: &tracks::Choice, source: &PlaybackSource) -> Option<i32> {
+/// The audio stream the server is to be asked anew for: the first in the language somebody
+/// picked for the series, where what plays has another. `None` for a file played as it is,
+/// which has them all for the player to pick among; unless the player picks none (`fixed`,
+/// [`PlayerCapabilities::picks_no_tracks`]) and plays the first audio whatever it is told.
+fn other_audio(wanted: &tracks::Choice, source: &PlaybackSource, fixed: bool) -> Option<i32> {
     let wanted = wanted.audio.as_deref()?;
     let same =
         |said: &Option<String>| said.as_deref().and_then(tracks::word).as_deref() == Some(wanted);
-    let converted = source.method == PlayMethod::Transcode;
-    if !converted || source.audio_languages.first().is_some_and(same) {
+    let has_all = source.method == PlayMethod::DirectPlay && !fixed;
+    if has_all || source.audio_languages.first().is_some_and(same) {
         return None;
     }
     let mut offered = source.audio_choices.iter();
@@ -964,8 +968,19 @@ struct Agreed {
     /// ones of them it does.
     drawn_choices: Vec<StreamChoice>,
     drawn: Option<i32>,
+    /// The player picks no tracks inside a file ([`PlayerCapabilities::picks_no_tracks`]).
+    picks_no_tracks: bool,
     /// The small pictures the server has of the media source that plays.
     thumbnails: Option<Thumbnails>,
+}
+
+impl Agreed {
+    /// Whether other audio than what plays is had by asking the server again: so of a
+    /// conversion, which has one audio stream in it, and of anything a player plays that
+    /// picks no tracks.
+    fn audio_is_the_servers(&self) -> bool {
+        self.playing.method == PlayMethod::Transcode || self.picks_no_tracks
+    }
 }
 
 /// The server's number for a track of the player's, which counts those of a kind from 1.
@@ -974,9 +989,9 @@ fn stream_of(numbers: &[i32], TrackId(track): TrackId) -> Option<i32> {
     numbers.get(at).copied()
 }
 
-/// What the server's number for a stream is to the player's window: for the audio of a
-/// conversion one of the streams it can be asked for with, and so for subtitles it can only
-/// draw into the picture; otherwise a track of the player's.
+/// What the server's number for a stream is to the player's window: for audio that is the
+/// server's to deliver one of the streams it can be asked for with, and so for subtitles it
+/// can only draw into the picture; otherwise a track of the player's.
 fn numbered(agreed: &Agreed, kind: TrackKind, number: i32) -> Option<Numbered> {
     let track = |numbers: &[i32]| {
         let at = numbers.iter().position(|stream| *stream == number)?;
@@ -984,7 +999,7 @@ fn numbered(agreed: &Agreed, kind: TrackKind, number: i32) -> Option<Numbered> {
         Some(Numbered::Track(TrackId(track)))
     };
     match kind {
-        TrackKind::Audio if agreed.playing.method == PlayMethod::Transcode => {
+        TrackKind::Audio if agreed.audio_is_the_servers() => {
             let mut offered = agreed.audio_choices.iter();
             let at = offered.position(|choice| choice.stream == number);
             at.map(Numbered::Audio)
@@ -999,10 +1014,11 @@ fn numbered(agreed: &Agreed, kind: TrackKind, number: i32) -> Option<Numbered> {
     }
 }
 
-/// The audio a conversion can be had with, the one in it on: `wanted` if one was asked for
-/// since. Nothing for a file played as it is, whose audio the player chooses among.
+/// The audio what plays can be had with from the server, the one in it on: `wanted` if one
+/// was asked for since. Nothing for a file played as it is, whose audio the player chooses
+/// among, unless the player picks no tracks.
 fn audio_offered(agreed: &Agreed, wanted: Option<i32>) -> Vec<Quality> {
-    if agreed.playing.method != PlayMethod::Transcode {
+    if !agreed.audio_is_the_servers() {
         return Vec::new();
     }
     let on = wanted.or(agreed.audio.first().copied());
@@ -1514,7 +1530,8 @@ mod tests {
             subtitles: None,
         };
         // Nothing picked for the series, or what is in it already: asked once.
-        let other = |language, source: &PlaybackSource| other_audio(&wanted(language), source);
+        let other =
+            |language, source: &PlaybackSource| other_audio(&wanted(language), source, false);
         assert_eq!(other(None, &source), None);
         assert_eq!(other(Some("eng"), &source), None);
         // Another language: asked again, with the server's number for it.
@@ -1527,6 +1544,11 @@ mod tests {
         // A file played as it is has them all inside, and is asked about once.
         source.method = PlayMethod::DirectPlay;
         assert_eq!(other(Some("por"), &source), None);
+        // Unless its player picks no tracks: the first is all that one plays of it, and
+        // another is asked for as of a conversion.
+        assert_eq!(other_audio(&wanted(Some("por")), &source, true), Some(3));
+        assert_eq!(other_audio(&wanted(Some("eng")), &source, true), None);
+        assert_eq!(other_audio(&wanted(None), &source, true), None);
 
         // What the window is offered: all of them for a conversion, the one in it on, or
         // the one asked for since; none for a file played as it is.
@@ -1546,6 +1568,7 @@ mod tests {
             audio_choices: source.audio_choices.clone(),
             drawn_choices: Vec::new(),
             drawn: None,
+            picks_no_tracks: false,
             thumbnails: None,
         };
         let on = |agreed: &Agreed, wanted| -> Vec<bool> {
@@ -1561,6 +1584,14 @@ mod tests {
         assert_eq!(on(&converted, Some(3)), [false, false, true]);
         assert_eq!(audio_offered(&converted, None)[2].name, "Audio in por");
         assert!(audio_offered(&agreed(PlayMethod::DirectPlay), Some(3)).is_empty());
+        // A player that picks no tracks plays the first audio of a file as it is, and is
+        // offered the others as of a conversion.
+        let mut whole = agreed(PlayMethod::DirectPlay);
+        (whole.picks_no_tracks, whole.audio) = (true, vec![1]);
+        assert_eq!(on(&whole, None), [true, false, false]);
+        assert_eq!(on(&whole, Some(3)), [false, false, true]);
+        let audio = numbered(&whole, TrackKind::Audio, 3);
+        assert_eq!(audio, Some(Numbered::Audio(2)));
     }
 
     #[test]
@@ -1614,6 +1645,7 @@ mod tests {
             audio_choices: Vec::new(),
             drawn_choices: source.drawn_choices.clone(),
             drawn: Some(5),
+            picks_no_tracks: false,
             thumbnails: None,
         };
         // What the window is offered: the ones in the picture on, or what was asked for
@@ -1667,6 +1699,7 @@ mod tests {
             audio_choices: Vec::new(),
             drawn_choices: Vec::new(),
             drawn: None,
+            picks_no_tracks: false,
             thumbnails: None,
         };
         // And the other way, for another client that asks by them.
