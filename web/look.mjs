@@ -3,24 +3,31 @@
 // (never an address whole: some carry the access token), and what its console said.
 //
 // usage: node look.mjs <shot directory> [--headed] [--engine=chromium|firefox|webkit]
-//            [--profile=<directory>] [--forget=<name>,<name>] [query=...] [step ...]
+//            [--profile=<directory>] [--forget=<name>,<name>] [--pad[=<name>]]
+//            [--swap=<text>=<other text>] [--code=<file>] [query=...] [step ...]
 // --profile keeps the browser's storage there between runs, a sign-in included.
 // --forget takes kept values out of it before the page starts, e.g. series-tracks.
-// --pad plugs in a pretend game controller, for `pad:` steps to press the buttons of.
+// --pad plugs in a pretend game controller, for `pad:` steps to press the buttons of;
+// --pad=DualSense calls it that, for the page to print what such a one has on its buttons.
+// --swap puts the one text for the other in what the server answers as JSON, to see how
+// a name draws that the server has not: a long one, one in another writing.
+// --code writes to that file the code the page shows for signing in with one, as the line
+// a scripted run of the program prints (`check: code=...`): for whoever is to let it in.
 // steps: key:<Key>   type:<text>   secret:<environment variable to type the value of>
 //        click:<x>,<y>   move:<x>,<y>   wait:<ms>   shot:<name>
+//        js:<expression>   run in the page; what it gives is printed under "answers"
 //        pad:<button>   by its number in the standard layout: 0 the lower button, 1 the
 //        right one, 9 start, 12 to 15 up, down, left and right
 // Serve target/web first: python3 -m http.server 8787 --bind 127.0.0.1 --directory target/web
 import { chromium, firefox, webkit } from "playwright";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 
 const [shots, ...rest] = process.argv.slice(2);
 const option = (name) => rest.find((arg) => arg.startsWith(`--${name}=`))?.split("=")[1];
 const engine = option("engine") ?? "chromium";
 const headed = rest.includes("--headed");
 const query = rest.find((arg) => arg.startsWith("query="))?.slice(6) ?? "";
-const steps = rest.filter((arg) => /^(key|type|secret|click|move|wait|shot|pad):/.test(arg));
+const steps = rest.filter((arg) => /^(key|type|secret|click|move|wait|shot|pad|js):/.test(arg));
 mkdirSync(shots, { recursive: true });
 
 const launch = {
@@ -36,10 +43,38 @@ const context = option("profile")
 await context.addInitScript((names) => {
   for (const name of names) localStorage.removeItem(`blitfin.${name}`);
 }, (option("forget") ?? "").split(",").filter(Boolean));
-if (rest.includes("--pad")) {
+// Every time the page asks for the display to stay on is kept, with what the browser gave,
+// to say at the end what came of each.
+await context.addInitScript(() => {
+  window.__locks = [];
+  const locks = navigator.wakeLock;
+  const ask = locks?.request.bind(locks);
+  if (!ask) return;
+  locks.request = (kind) => {
+    const asked = { lock: null, refused: null };
+    window.__locks.push(asked);
+    return ask(kind).then(
+      (lock) => (asked.lock = lock),
+      (error) => {
+        asked.refused = `refused: ${error.name}`;
+        throw error;
+      },
+    );
+  };
+});
+const [swapped, put] = option("swap") ? rest.find((arg) => arg.startsWith("--swap=")).slice(7).split("=") : [];
+if (swapped) {
+  await context.route(/\/(Items|UserItems|UserViews|Shows|Search)\b/, async (route) => {
+    const response = await route.fetch();
+    if (!(response.headers()["content-type"] ?? "").includes("json")) return route.fulfill({ response });
+    await route.fulfill({ response, body: (await response.text()).replaceAll(swapped, put) });
+  });
+}
+const pad = rest.find((arg) => arg === "--pad" || arg.startsWith("--pad="));
+if (pad) {
   // What the page is told when it asks which controllers there are: one, of the standard
   // layout, whose buttons `window.__pad(button, down)` holds down and lets go.
-  await context.addInitScript(() => {
+  await context.addInitScript((called) => {
     const down = new Set();
     const buttons = Array.from({ length: 17 }, (_, index) => {
       const button = Object.create(GamepadButton.prototype);
@@ -48,15 +83,21 @@ if (rest.includes("--pad")) {
       return button;
     });
     const pad = Object.create(Gamepad.prototype);
-    const said = { id: "Pretend pad (STANDARD GAMEPAD)", index: 0, connected: true, mapping: "standard", axes: [0, 0, 0, 0], buttons };
+    const said = { id: `${called} (STANDARD GAMEPAD)`, index: 0, connected: true, mapping: "standard", axes: [0, 0, 0, 0], buttons };
     for (const [name, value] of Object.entries(said)) Object.defineProperty(pad, name, { get: () => value });
     Object.defineProperty(pad, "timestamp", { get: () => performance.now() });
     navigator.getGamepads = () => [pad, null, null, null];
     window.__pad = (button, held) => (held ? down.add(button) : down.delete(button));
-  });
+  }, pad.split("=")[1] ?? "Pretend pad");
 }
 const page = context.pages()[0] ?? (await context.newPage());
 const said = [];
+if (option("code")) {
+  page.on("response", async (response) => {
+    if (!response.ok() || !new URL(response.url()).pathname.endsWith("/QuickConnect/Initiate")) return;
+    writeFileSync(option("code"), `check: code=${(await response.json()).Code}\n`);
+  });
+}
 page.on("console", (message) => said.push(`${message.type()}: ${message.text().slice(0, 300)}`));
 page.on("pageerror", (error) => said.push(`pageerror: ${String(error).slice(0, 300)}`));
 // Sockets by their path alone: the address of the server's carries the access token.
@@ -88,6 +129,7 @@ try {
       await page.waitForTimeout(180);
     }
     if (what === "wait") await page.waitForTimeout(Number(value));
+    if (what === "js") (out.answers ??= []).push(await page.evaluate(value));
     if (what === "shot") await page.screenshot({ path: `${shots}/${value}.png` });
   }
   out.video = await page.evaluate(() => {
@@ -107,6 +149,8 @@ try {
     fullscreen: document.fullscreenElement?.tagName ?? null,
     canvases: document.querySelectorAll("canvas").length,
     videos: document.querySelectorAll("video").length,
+    // Each time the page asked for the display to stay on: what came of it.
+    awake: window.__locks.map((asked) => asked.refused ?? (asked.lock ? (asked.lock.released ? "let go" : "held") : "asked")),
     session: navigator.mediaSession?.playbackState ?? null,
     title: navigator.mediaSession?.metadata?.title ?? null,
   }));
