@@ -102,4 +102,4 @@ Later the same day, both applications, the screen unlocked:
 - **No icon.**
 - Never started by a double click, never opened from a downloaded copy, never run on a
   second Mac: `docs/qa-checklist.md`.
-- Linux (Flatpak) and Windows packages: not begun.
+- Windows packages: not begun. Linux has a Flatpak of each (ADR 0056).

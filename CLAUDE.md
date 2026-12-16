@@ -28,6 +28,10 @@ Jellyfin client on GPUI (desktop + web).
 - `tools/package/macos.py`: makes `Blit.app` and `Blitfin.app` and a disk image of each
   under `target/package/`, libmpv inside (docs/decisions/0052). `--debug` takes the debug
   build, `--only blit` or `--only blitfin` makes one.
+- `tools/package/flatpak.sh blit|blitfin`: makes a Flatpak of one, a file to install under
+  `target/package/`, libmpv inside, from the manifests in `tools/package/flatpak/`
+  (docs/decisions/0056; Linux, with `flatpak-builder`). `rust.yml` there names the Rust it
+  builds with: change it together with `rust-toolchain.toml`.
 - `tools/bench/bench.py`: measures both programs (memory, processor, start, frames) in
   scripted runs of the release builds and writes a table under `docs/bench/`
   (docs/decisions/0054; `--help` has its options). The screen has to be unlocked.

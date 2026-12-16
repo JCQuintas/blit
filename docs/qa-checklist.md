@@ -360,6 +360,33 @@ Made with `python3 tools/package/macos.py`. None of this was ever done by a pers
   Privacy & Security, since nothing is notarized.
 - [ ] A game controller works in it as in `cargo run`.
 
+## The Flatpaks (0056)
+
+Made with `tools/package/flatpak.sh blit` and `blitfin`. They ran in a container, under a
+compositor without a screen; nobody ever installed one on a desktop.
+
+- [ ] `flatpak install --user` the file on GNOME and on KDE, where the runtime is not yet:
+  it is fetched from Flathub. The program is then among the desktop's programs under its
+  name (it has no icon), and its window goes with that entry in the dock or the task bar
+  and is not a second, nameless one.
+- [ ] Blitfin: sign in, quit, log out of the desktop and in again, start it: the server of
+  last time without a password. The desktop's keyring holds one item for it.
+- [ ] Sound is heard, and follows the desktop's volume and its choice of output. With
+  surround sound handed on undecoded (0045) to a receiver, if there is one.
+- [ ] A game controller that was plugged in before the program started works, and one
+  plugged in while it runs. A drawing tablet or a touch screen on the same machine does not
+  move the selection (0035: without udev, as in a Flatpak, `gilrs` may take one for a
+  controller).
+- [ ] While a film plays the display stays on and the desktop's media controls show it,
+  with the keyboard's media keys working; paused, the display goes dark as usual.
+- [ ] Blit: in the file manager, "Open With" on a film offers Blit, and it plays it, with
+  the subtitle file that lies beside it. A film in `/tmp`, which Blit cannot read, opened
+  that way: does it play (Flatpak hands such a file over by another path) or say why not?
+- [ ] On a machine with an NVIDIA card: it draws, and the card decodes (Flatpak brings its
+  own copy of the driver's libraries, which has to match the host's).
+- [ ] The pointer looks as it does in the desktop's other windows.
+- [ ] The form offers the servers that answer on the local network (0039).
+
 ## The benchmark (0054)
 
 - [ ] Install Jellyfin Desktop, sign in to the same server, and with it in front run

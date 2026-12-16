@@ -408,3 +408,52 @@ saver that writes down what it is asked:
 
 The marks these runs left on the Mac's test server were put back.
 The container, its image and the scratch directory were removed afterwards.
+
+## 2026-12-17, the tree that became `2ef5f03` (a Flatpak of each)
+
+ADR 0056. Another machine: four cores of 2015 (an i5-6500T), Intel graphics that decode
+H.264 and HEVC in eight bits, no desktop. A fresh, privileged Arch container (Flatpak
+1.18.6, flatpak-builder 1.4.12, sway 1.12 without a screen at 1920x1080, Xwayland 24.1.15,
+gnome-keyring 51.1), Flatpak's installation in the scratch directory, the runtime and SDK
+(freedesktop 26.08) from Flathub, the Mac's test server reached through a tunnel. Nothing
+was compiled outside Flatpak's SDK: format, lint and the tests are the Mac's (278 pass).
+
+`tools/package/flatpak.sh` built both at the lowest priority, the program's part in eleven
+minutes each: `Blitfin-0.1.0-x86_64.flatpak` of 12.5 MB and `Blit-0.1.0-x86_64.flatpak` of
+10.2 MB, 50 and 40 MB installed. Three builds stopped before one went through, and a
+fourth package built and did not play; ADR 0056 says over what.
+
+Installed from the files, with a session bus of the run's own. Pictures of the screen were
+taken from outside the sandbox, and the bus and the compositor asked from there.
+
+| Run | Result |
+|---|---|
+| what Blitfin's package may do, as Flatpak reads it back | the network, `ipc`; Wayland, X11 as a fallback, PulseAudio; `dri`, `input`; to talk to `org.freedesktop.secrets` and `org.freedesktop.ScreenSaver`, to own `org.mpris.MediaPlayer2.blitfin.*` |
+| Blit's | the same without the keyring, and the host's files to read |
+| inside Blitfin's | 21 files: the program, libmpv, libass, libplacebo, uchardet, libXpresent, the entry, eight licence texts, four files of uchardet's for CMake, two of Flatpak's own; nothing the loader misses; FFmpeg from the runtime's codecs extension; `/dev/dri` and `/dev/input` there |
+| Blitfin, nobody signed in | the form |
+| signed in, tokens in a file | home: six rows, 20 pictures; the settings under `~/.var/app/dev.jcquintas.blitfin/config/blitfin` |
+| plays the 1080p movie, 12 s | as it is, `vaapi`, 351 frames, none left out or late; `listed=true`, and `org.mpris.MediaPlayer2.blitfin.instance2` on the bus; the window asks the compositor for the display |
+| signed in with the keyring's name taken away, then started again | "the sign-in could not be kept"; the form, with the name filled in |
+| the same as packaged | one item in the keyring; home without a password |
+| Blitfin with no Wayland to find | plays under X11 through Xwayland, `vo=gpu`, `vaapi`; the picture over the controls (ADR 0017) |
+| the 4K movie, HEVC in ten bits | plays as it is, decoded by the processor (the card has no ten bits), 273 frames, none left out |
+| the runtime's FFmpeg, asked from the sandbox | H.264, HEVC, AV1 (dav1d), VP8, VP9, MPEG-2, MPEG-4, VC-1; AAC, AC-3, E-AC-3, DTS, TrueHD, FLAC, Opus, Vorbis, MP3; the subtitles of text and both kinds that are pictures |
+| Blit with a file | plays, `vaapi`, 298 frames in 10 s, none left out; `listed=true`, `org.mpris.MediaPlayer2.blit.instance2` on the bus; the window known as `dev.jcquintas.blit` |
+| Blit with a folder, then `enter` | `screen=files`, the one clip; plays it |
+| Blit writing beside the clip, from inside | refused: read-only |
+| Blit with no Wayland to find | plays under X11; the window's class is `dev.jcquintas.blit` |
+| the entry Blit's package gives a desktop | `flatpak run … --file-forwarding dev.jcquintas.blit @@ %f @@`, the kinds of files, `StartupWMClass` |
+| a stand-in for a desktop's screen saver on the bus, Blit plays 8 s | asked by "blit", "playing video", as playing starts; told at the end |
+| the same with the screen saver's name taken away | not asked; "the desktop was not asked" at `BLIT_LOG=info`; plays on |
+| the same with Blitfin as packaged | asked by "blitfin", told at the end |
+| `--shot` inside the sandbox | "no picture of the window: grim: No such file or directory"; the run goes on and ends with 0 |
+
+Every run warns twice over asking the desktop's portal for settings, of which the
+container has none, and once that GPUI found no font for `.SystemUIFont`; the text is
+drawn all the same. Neither was compared with a run outside a Flatpak. Under X11 GPUI also
+says it found no pointer, there being none.
+
+Not tried: sound, a game controller (the machine's input devices are not the container's
+to read), a desktop, a person. The marks these runs left on the Mac's test server were put
+back. The container, its image and the scratch directory were removed afterwards.

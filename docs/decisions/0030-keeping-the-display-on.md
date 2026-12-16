@@ -74,7 +74,7 @@ after which the player drew nothing and no picture of the window could be taken.
   own blanking is left to mpv, which draws into a window of its own there (ADR 0017) and
   has the means. Whether it uses them was not seen.
 - In a sandbox (a Flatpak) the screen saver's name on the bus has to be let through, or
-  the portal asked instead. There is no such package yet.
+  the portal asked instead. The Flatpaks let it through (ADR 0056).
 - Nobody waited the ten minutes to see the display stay on; the system's own list is what was
   checked.
 - Sound alone will want the machine kept awake but not the display. There is no sound-only

@@ -2,8 +2,8 @@
 
 Blit and Blitfin are one Rust workspace (`crates/`, the root `Cargo.toml`). What is not Rust
 is **libmpv**, which plays everything, and on Linux a few libraries the window toolkit and
-game controllers want. A build takes all of it from the system; only the macOS application
-(below) brings libmpv along.
+game controllers want. A build takes all of it from the system; only the macOS applications
+and the Flatpaks (below) bring libmpv along.
 
 ## The toolchain
 
@@ -76,7 +76,34 @@ besides a C compiler and linker (`build-essential`) and `pkg-config`.
   host: build and run in a container, as the test runs do.
 
 To run: a Wayland compositor, or X11 (where the picture covers the controls,
-docs/decisions/0017). Nothing is packaged yet; a Flatpak is the plan.
+docs/decisions/0017).
+
+A Flatpak of each program, libmpv inside (docs/decisions/0056):
+
+```sh
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+tools/package/flatpak.sh blitfin          # or: blit
+flatpak install --user target/package/Blitfin-<version>-<processor>.flatpak
+flatpak run dev.jcquintas.blitfin         # dev.jcquintas.blit <file, folder or address>
+```
+
+That takes `flatpak` and `flatpak-builder` and nothing of the lists above: the build runs in
+Flatpak's own SDK (freedesktop 26.08), which is installed from Flathub the first time,
+3.3 GB with the runtime. It fetches the Rust that `rust-toolchain.toml` names (210 MB),
+mpv 0.42.0 and four libraries it needs, and, through Cargo, the crates. The program alone
+took eleven minutes on four cores of 2015. What is built stays under `target/flatpak` for
+the next time. The file is of 10 to 13 MB and for this machine's processor; whoever
+installs it gets the runtime from Flathub.
+
+- A new Rust in `rust-toolchain.toml` goes into `tools/package/flatpak/rust.yml` too, with
+  the archive's checksum.
+- A scripted run works as elsewhere, what it is told coming after the identifier
+  (`flatpak run --env=BLITFIN_SECRETS=file dev.jcquintas.blitfin --check 5`). Blitfin's
+  settings are under `~/.var/app/dev.jcquintas.blitfin/config/blitfin`. `--shot` finds no
+  `grim` inside: take the picture from outside.
+- In a container `flatpak-builder` wants to be let make sandboxes of its own
+  (`podman run --privileged`).
+- Not on Flathub, and never installed on a desktop: `docs/qa-checklist.md`.
 
 ### Windows
 
