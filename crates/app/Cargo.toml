@@ -41,6 +41,8 @@ objc2 = "0.6"
 # compiler, and a page that is isolated from other origins, which a server's would not be.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b7dd64dba7b898dcce325ec5ef79b0d11", default-features = false }
+# Named for the say about which characters the browser draws (`window::run`).
+gpui_web = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b7dd64dba7b898dcce325ec5ef79b0d11", default-features = false }
 player-html = { path = "../player-html" }
 web-sys = { version = "0.3", features = ["Document", "Element", "Window"] }
 

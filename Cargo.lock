@@ -213,6 +213,7 @@ dependencies = [
  "gilrs",
  "gpui",
  "gpui_platform",
+ "gpui_web",
  "log",
  "objc2 0.6.5",
  "platform",

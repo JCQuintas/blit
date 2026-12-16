@@ -1965,7 +1965,20 @@ pub fn run<V: Render>(
     name: &'static str,
     root: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
 ) {
-    let application = gpui_platform::application().with_assets(Icons);
+    #[cfg(not(target_arch = "wasm32"))]
+    let application = gpui_platform::application();
+    // What `application()` makes for a page, but for one say: the page's fonts have no
+    // Chinese, Japanese or Korean, and the browser is let to draw those with its own. It
+    // draws nothing else that way but emoji, so other writing they lack shows as boxes.
+    #[cfg(target_arch = "wasm32")]
+    let application = gpui::Application::with_platform(std::rc::Rc::new(
+        gpui_web::WebPlatform::new_with_backend_and_font_fallback(
+            true,
+            gpui_web::WebBackendPreference::Auto,
+            gpui_web::CanvasFontFallback::EmojiAndCjk,
+        ),
+    ));
+    let application = application.with_assets(Icons);
     // Asked before there is a window, when the program is started by opening a file.
     let (asked, to_open) = mpsc::unbounded();
     application.on_open_urls(move |addresses| {
@@ -1976,12 +1989,16 @@ pub fn run<V: Render>(
     application.run(move |cx: &mut App| {
         cx.set_global(ToOpen(Some(to_open)));
         keys::bind(cx);
-        // A page has no way to the system's fonts; it brings the one it draws with.
+        // A page has no way to the system's fonts; it brings the one it draws with, and
+        // one of the few signs printed that that one has not (`fonts/make_signs.py`).
         #[cfg(target_arch = "wasm32")]
-        if let Err(error) = cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(
-            include_bytes!("../fonts/IBMPlexSans-Regular.ttf").as_slice(),
-        )]) {
-            log::error!("the page's font could not be taken in: {error}");
+        if let Err(error) = cx.text_system().add_fonts(vec![
+            std::borrow::Cow::Borrowed(
+                include_bytes!("../fonts/IBMPlexSans-Regular.ttf").as_slice(),
+            ),
+            std::borrow::Cow::Borrowed(include_bytes!("../fonts/BlitSigns.ttf").as_slice()),
+        ]) {
+            log::error!("the page's fonts could not be taken in: {error}");
         }
         let bounds = Bounds {
             origin: point(px(80.), px(80.)),
