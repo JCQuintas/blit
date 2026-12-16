@@ -85,13 +85,28 @@ a window or a player there and to leave `player-mpv`, `app` and the two programs
 
 ## The web
 
-Only the crates both targets share are built for it so far, as a check:
+Blitfin builds into a page (docs/decisions/0055; `docs/web.md` says how it is handed out and
+what is different in a browser):
+
+```sh
+npm install --prefix web     # hls.js, and Playwright for the tests
+web/build.sh                 # into target/web; `web/build.sh dev` is quick and not optimized
+node web/smoke.mjs           # signs in to the test server from a browser and plays
+```
+
+Besides the toolchain that takes `wasm-bindgen-cli` in the version `Cargo.lock` has for
+`wasm-bindgen` (`cargo install wasm-bindgen-cli --version 0.2.129 --locked`), and Node.js
+for the two lines with it. The smoke test wants Playwright's browsers once
+(`npx --prefix web playwright install chromium`).
+
+The whole workspace is linted for the target, Blit and the player for mpv included, of
+which nothing is left there:
 
 ```sh
 cargo clippy --target wasm32-unknown-unknown -- -D warnings
 ```
 
-`spikes/web` holds what was tried in a browser, as its own workspace.
+`spikes/web` holds what was tried in a browser before, as its own workspace.
 
 ## Before a commit
 

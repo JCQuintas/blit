@@ -271,6 +271,42 @@ Nothing here was tried by a script: a media key pressed by one is heard by the w
 - [ ] Linux: `playerctl -l` lists `blitfin.instance<number>`; `playerctl play-pause`,
   `next`, `position 30` do that; two of Blit at once are two entries.
 
+## In a browser (0055)
+
+Build the page and hand it out as `docs/web.md` says. Scripted runs were in the browsers
+Playwright brings, without windows and without sound.
+
+- [ ] **Chrome, Firefox and Safari themselves**, each: sign in by typing, home shows with its
+  pictures, a film plays with sound, in step with the picture.
+- [ ] Reload the page: home shows without the form. Sign out: the form is back, and after a
+  reload too.
+- [ ] Text in the form: paste an address, a name with an accent, a password manager's
+  filling in (the fields are drawn, not the browser's own: it may offer nothing).
+- [ ] Click the picture: pause. Double click, `f` and the button: full screen with the
+  picture and the controls both, and escape leaves it.
+- [ ] Subtitles: on, they stand over the control bar while it shows and at the bottom when
+  it does not. In Safari they look as the system's setting for captions says.
+- [ ] An episode with audio in two languages (a Matroska file: converted): the other audio
+  from the list, then subtitles that are pictures, each after a moment's wait, from where
+  it was.
+- [ ] **An MP4 with two audio tracks**, which a browser plays as it is (none is among the
+  fixtures): the list offers both, the second is a conversion, the first is the file again.
+- [ ] Open the page with `?item=<part of a name>` in a new tab: if it stands still until a
+  key or a click, the bar says paused, and one press plays.
+- [ ] A game controller: after one press with the page in front, it moves at home, plays,
+  pauses, opens the lists.
+- [ ] A media key, and the system's panel of what plays: the title is there, pause and play
+  work, the next and the one before where there is one.
+- [ ] The display stays on while something plays, and goes off as usual when paused. Then
+  switch to another tab and back, and see whether it still stays on (it is known not to be
+  asked for again).
+- [ ] The page over `https` with the server over `https`, from a proxy; and the page from
+  another address than the server's.
+- [ ] A phone or a tablet: nothing was tried, and nothing is made for touch.
+- [ ] Firefox with a window: is it drawn with WebGPU or WebGL, and does text look right?
+- [ ] Narrow the window: the grid reflows; the control bar leaves buttons out as on the
+  desktop.
+
 ## Per platform
 
 - [ ] **macOS**: all of the above. Full screen through the green button too, also from

@@ -12,7 +12,14 @@ Jellyfin client on GPUI (desktop + web).
 
 - `crates/`: the product workspace (root `Cargo.toml`). Before every commit, from the repository root:
   `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and
-  `cargo clippy --target wasm32-unknown-unknown -- -D warnings` for the shared crates.
+  `cargo clippy --target wasm32-unknown-unknown -- -D warnings`: all of it but the player
+  for mpv is for a browser too.
+- `web/`: Blitfin as a page (docs/decisions/0055, `docs/web.md`). `web/build.sh` builds it into
+  `target/web` (`dev` after it: quick, not optimized), `node web/smoke.mjs` signs in to the test
+  server from a browser without a window and plays (`--engine=firefox`, `webkit`), and
+  `node web/look.mjs <folder for pictures> [steps]` does what it is told there and saves
+  pictures of the page: `key:`, `type:`, `click:`, `pad:` and the rest are in its head. The page
+  takes in its address what the program takes on its command line (`?item=S02E02`).
 - `spikes/` and `spikes/web/`: Step 0 throwaway code, each its own workspace with its own lockfile.
 - `tools/codegen`: regenerates `crates/jellyfin-api` from the checked-in OpenAPI spec
   (`cargo run --manifest-path tools/codegen/Cargo.toml`). Its own workspace too.
@@ -99,6 +106,12 @@ Jellyfin client on GPUI (desktop + web).
   and try it with `pad:` steps. `BLIT_PAD_ACCEPT=east` or `=south` says which of the two lower
   buttons accepts. `cargo run -p app --example pads` prints what the buttons of the
   controllers plugged in are taken for, without a window.
+- What differs in a browser goes behind what is there for it, not into the screens:
+  `crates/player-html` (the player), `crates/blitfin/src/network.rs` (what runs requests) and
+  `kept.rs` (where things are kept), `crates/platform`, and `crates/app/src/picture.rs`. A
+  browser's player picks no tracks inside a file (`PlayerCapabilities::picks_no_tracks`):
+  other audio and subtitles that are pictures come by asking the server again. `std`'s clock
+  panics there: `web_time::Instant`.
 - Blit must never depend on the `jellyfin` crate, directly or through `crates/app`:
   `cargo tree -p blit -e normal | grep -i jellyfin` has to print nothing. CI checks it.
 - `BLITFIN_TEST_SERVER=http://127.0.0.1:8096 cargo test -p jellyfin --test live` runs the Jellyfin
