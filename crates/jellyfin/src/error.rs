@@ -63,10 +63,15 @@ impl From<jellyfin_api::Error<()>> for Error {
                 other => Self::Status(other),
             };
         }
+        // What went wrong with a request names the address it went to, query and all, which
+        // is no word for a screen or a log: taken out of it.
         match error {
             Api::InvalidResponsePayload(_, detail) => Self::Decode(detail.to_string()),
-            Api::ResponseBodyError(detail) => Self::Decode(detail.to_string()),
+            Api::ResponseBodyError(detail) => Self::Decode(detail.without_url().to_string()),
             Api::InvalidRequest(detail) | Api::Custom(detail) => Self::Invalid(detail),
+            Api::CommunicationError(detail) | Api::InvalidUpgrade(detail) => {
+                Self::Network(detail.without_url().to_string())
+            }
             other => Self::Network(other.to_string()),
         }
     }

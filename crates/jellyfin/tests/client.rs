@@ -249,6 +249,23 @@ async fn a_server_without_codes_and_a_code_it_forgot_are_told_apart() {
 }
 
 #[tokio::test]
+async fn a_server_that_does_not_answer_is_said_without_the_address_that_was_asked() {
+    // Nothing listens there.
+    let nowhere = Jellyfin::new("http://127.0.0.1:1", identity()).unwrap();
+
+    let gone = nowhere.server_info().await.unwrap_err();
+
+    let jellyfin::Error::Network(detail) = &gone else {
+        panic!("not a failure to reach it: {gone:?}");
+    };
+    // Neither where it went nor what it asked: a query can carry what is nobody's to read.
+    assert!(
+        !detail.contains("127.0.0.1") && !detail.contains("System"),
+        "{detail}"
+    );
+}
+
+#[tokio::test]
 async fn items_sends_the_query_and_maps_the_answer() {
     let server = MockServer::start().await;
     let client = signed_in(&server).await;
