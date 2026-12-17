@@ -54,7 +54,12 @@ without Flathub: a file to install, built here, for each of the two programs (AD
   would have to be listed as sources (a generated file of some hundred entries, anew with
   every `Cargo.lock`); it wants a description of the program with pictures of it
   (`metainfo.xml`) and an icon, neither of which exists; and the repository has no public
-  address to be built from. The manifests are otherwise in its form.
+  address to be built from. And its rules, as read on 2026-12-17, say that its manifests
+  "must not contain AI-generated or AI-assisted content", that telling so does not exempt
+  them, that what else of a program an AI wrote has to be told, and that no AI tool may
+  open the submission or write its messages. These manifests were written by one. So they
+  are for building here; the one for Flathub is a person's to write and to hand in, with
+  the application's identifier shown to be the author's by a file on the domain.
 - **The SDK's Rust.** It does not build the pinned GPUI (`DropGuard`, not yet stable in
   1.98.0), and what builds a release would otherwise change with the runtime instead of
   with `rust-toolchain.toml`.
@@ -104,12 +109,15 @@ against the Mac's test server through a tunnel. `docs/linux-runs.md` has the tab
 
 ## Not done
 
-- **Not on Flathub, and not fit for it as it is**: built with the network, no description
-  of the program, no icon. A software centre shows a name and little else.
+- **Not on Flathub, and these manifests never can be** (above): written by an AI, built
+  with the network, no description of the program, no icon. A software centre shows a name
+  and little else.
 - **Never on a desktop, never by a person**: no double click, no "Open With", no keyring
   that asks, no sound heard, no game controller (the container could not read the
   machine's), no NVIDIA card. `docs/qa-checklist.md`.
-- Without udev, as in a Flatpak, `gilrs` may take a tablet for a controller (ADR 0035).
+- Without udev, as in a Flatpak, `gilrs` takes a tablet or a touchpad for a controller
+  where the user may read every input device: as root, or in the group `input`
+  (ADR 0035). Others are handed joysticks only.
 - Only built for x86-64. `rust.yml` has the archive for 64-bit ARM with its checksum as
   published; nothing was built with it.
 - The Rust's version stands in two places, `rust-toolchain.toml` and `rust.yml`, and

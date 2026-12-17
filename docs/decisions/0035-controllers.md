@@ -201,8 +201,11 @@ the keyboard and the pointer, for every screen of both programs.
   tested as text.
 - Where udev is not used (inside a Flatpak, or with `GILRS_DISABLE_UDEV`), `gilrs` lists a
   pointing device with absolute axes as a controller: the virtual machine's mouse was.
-  Nothing came of it there; a tablet might move the selection. Not looked into, and the
-  Flatpaks (ADR 0056) run that way.
+  Nothing came of it there; a tablet might move the selection. The Flatpaks (ADR 0056) run
+  that way. Read in its source (`gilrs-core` 0.6.8): it then takes every input device it
+  can open that has a button and two axes. A desktop hands its user only what it calls a
+  joystick (systemd's `70-uaccess.rules`); the rest is root's and the group `input`'s. So
+  it takes a user who may read every input device to see it, and nothing was changed.
 - With `BLIT_PAD_ACCEPT` the line about the buttons still names them as the controller's kind
   has them: right for a controller printed Nintendo's way that reports as another, wrong for
   an Xbox one whose owner would rather press B.

@@ -374,9 +374,9 @@ compositor without a screen; nobody ever installed one on a desktop.
 - [ ] Sound is heard, and follows the desktop's volume and its choice of output. With
   surround sound handed on undecoded (0045) to a receiver, if there is one.
 - [ ] A game controller that was plugged in before the program started works, and one
-  plugged in while it runs. A drawing tablet or a touch screen on the same machine does not
-  move the selection (0035: without udev, as in a Flatpak, `gilrs` may take one for a
-  controller).
+  plugged in while it runs. As a user in the group `input`, on a machine with a touchpad
+  or a drawing tablet: does that move the selection (0035: without udev, as in a Flatpak,
+  `gilrs` takes one for a controller where it may read it)?
 - [ ] While a film plays the display stays on and the desktop's media controls show it,
   with the keyboard's media keys working; paused, the display goes dark as usual.
 - [ ] Blit: in the file manager, "Open With" on a film offers Blit, and it plays it, with
