@@ -274,9 +274,29 @@ impl gpui::Global for Arriving {}
 /// A key was pressed. If it was a keyboard's, no controller is in use any more, and what
 /// says what to press says it in keys again. For `App::observe_keystrokes`.
 pub fn key_pressed(window: &mut Window, cx: &mut App) {
-    if !cx.has_global::<Arriving>() && cx.has_global::<InUse>() {
+    if cx.has_global::<Arriving>() {
+        return;
+    }
+    if cx.has_global::<InUse>() {
         cx.remove_global::<InUse>();
         window.refresh();
+    }
+    if !cx.has_global::<KeysInUse>() {
+        cx.set_global(KeysInUse);
+        window.refresh();
+    }
+}
+
+/// There from a key of a keyboard being pressed until the pointer moves: over a picture,
+/// what the keys do is said only to somebody at the keys ([`pointer_moved`]).
+pub struct KeysInUse;
+
+impl gpui::Global for KeysInUse {}
+
+/// The pointer moved: whoever is there is not at the keys.
+pub fn pointer_moved(cx: &mut App) {
+    if cx.has_global::<KeysInUse>() {
+        cx.remove_global::<KeysInUse>();
     }
 }
 

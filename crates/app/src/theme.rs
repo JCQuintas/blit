@@ -43,6 +43,8 @@ pub const OVER: u32 = 0x1118_27f2;
 /// One that only says something: a title, a message.
 pub const OVER_THIN: u32 = 0x1118_27d9;
 /// A button on the picture, and the same under the pointer.
+/// The edge of a key's cap on a button filled with the accent.
+pub const ON_FILL_LINE: u32 = 0xffff_ff99;
 pub const ON_PICTURE: u32 = 0xffff_ff1a;
 pub const ON_PICTURE_HOVER: u32 = 0xffff_ff33;
 /// The row of a list over the picture that the selection or the pointer is on.

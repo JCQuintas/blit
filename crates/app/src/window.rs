@@ -865,6 +865,8 @@ impl PlayerView {
     fn controls_shown(&self, cx: &App) -> bool {
         let playing = self.loaded().is_some_and(|state| !state.paused);
         !(self.idle && playing)
+            // Nothing moves: what says why stays.
+            || self.loaded().is_some_and(|state| state.buffering)
             || self.problem.is_some()
             || self.menu.is_some()
             || self.seek_bar.read(cx).dragging()
@@ -969,11 +971,15 @@ impl PlayerView {
             // A click here is for the card, not for the picture behind it.
             .occlude()
             .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
-            .child(format!(
-                "{} ({})",
-                skip_label(segment.kind),
-                pad::press_name(pad::Button::Accept, "enter", cx)
-            ))
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(skip_label(segment.kind))
+            .child(crate::legend::cap(pad::press_name(
+                pad::Button::Accept,
+                "enter",
+                cx,
+            )))
             .on_click(cx.listener(|this, _, _, cx| this.skip(cx)))
     }
 
@@ -1004,17 +1010,21 @@ impl PlayerView {
         // What to press, in the words of what is being pressed.
         let now = pad::press_name(pad::Button::RightBumper, "n", cx);
         let stay = pad::press_name(pad::Button::Back, "esc", cx);
-        let choice = |name: &'static str, label: String| {
+        let choice = |name: &'static str, label: &'static str, press: &'static str| {
             div()
                 .id(name)
                 .debug_selector(|| name.to_owned())
                 .px_2()
                 .py_1()
+                .flex()
+                .items_center()
+                .gap_2()
                 .rounded_md()
                 .cursor_pointer()
                 .bg(rgba(theme::ON_PICTURE))
                 .hover(|style| style.bg(rgba(theme::ON_PICTURE_HOVER)))
                 .child(label)
+                .child(crate::legend::cap(press))
         };
         div()
             .debug_selector(|| "next-up".to_owned())
@@ -1043,11 +1053,11 @@ impl PlayerView {
                 div()
                     .flex()
                     .gap_2()
-                    .child(choice("next-now", format!("Play now ({now})")).on_click(
+                    .child(choice("next-now", "Play now", now).on_click(
                         cx.listener(|this, _, _, cx| this.press(PlaybackCommand::Next, cx)),
                     ))
                     .child(
-                        choice("next-stay", format!("Stop after this ({stay})"))
+                        choice("next-stay", "Stop after this", stay)
                             .on_click(cx.listener(|this, _, _, cx| this.stay(cx))),
                     ),
             )
@@ -1613,6 +1623,16 @@ impl PlayerView {
         } else {
             &keys::PAD_LEGEND
         };
+        let keys: &[(&str, &str)] = if self.menu.is_some() {
+            &keys::KEYS_LIST_LEGEND
+        } else if self.skippable().is_some() {
+            &keys::KEYS_SKIP_LEGEND
+        } else {
+            &keys::KEYS_LEGEND
+        };
+        // Said to somebody at a controller or at the keys. A pointer has the bar, whose
+        // buttons say what they are.
+        let pressing = cx.has_global::<pad::InUse>() || cx.has_global::<pad::KeysInUse>();
         let back = self.options.can_go_back.then(|| {
             div()
                 .id("back")
@@ -1659,12 +1679,12 @@ impl PlayerView {
                     .clone()
                     .map(|problem| plate().text_color(rgb(theme::WRONG)).child(problem)),
             )
-            // What a controller's buttons do, once one has been used.
-            .children(pad::legend(says, cx).map(|legend| {
+            // What a controller's buttons do, once one has been used, or the keys.
+            .children(pressing.then(|| {
                 plate()
-                    .text_xs()
-                    .debug_selector(|| "pad-legend".to_owned())
-                    .child(legend)
+                    .max_w_full()
+                    .overflow_hidden()
+                    .child(crate::legend::line(says, keys, cx))
             }))
     }
 
@@ -1996,7 +2016,10 @@ impl Render for PlayerView {
                     cx.emit(Back);
                 }
             }))
-            .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
+            .on_mouse_move(cx.listener(|this, _, _, cx| {
+                pad::pointer_moved(cx);
+                this.wake(cx);
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
@@ -2354,7 +2377,7 @@ mod tests {
             skip.map(|segment| segment.kind)
         };
 
-        // Before the intro there is nothing to skip: enter does nothing, accept pauses.
+        // Before the intro there is nothing to skip: enter pauses, as accept does.
         assert_eq!(offered(cx), None);
         // A card names the key to press until a controller is used, and then its button.
         let named = |cx: &mut VisualTestContext| {
@@ -2362,6 +2385,9 @@ mod tests {
         };
         assert_eq!(named(cx), "enter");
         cx.simulate_keystrokes("enter");
+        assert_eq!(handle.calls(), [Call::SetPaused(true)]);
+        cx.simulate_keystrokes("enter");
+        handle.clear_calls();
         accept(cx);
         assert_eq!(named(cx), "A");
         assert_eq!(handle.calls(), [Call::SetPaused(true)]);

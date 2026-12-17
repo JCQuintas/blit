@@ -20,7 +20,8 @@ optional auto-skip setting)").
 - **Skipping unasked is a choice kept by Blitfin** (`skip-segments`), made in the list of
   things to do at the grid (start on a controller): "Skip intros by themselves", or "Ask
   before skipping intros" once that is on; a row says what picking it does, like the others
-  there. The window asks its source as each stretch begins (`Source::skips_unasked`), and
+  there. (Since ADR 0057 the one row says how it is, "Skip intros automatically: off" or
+  "on", and stays in view when picked.) The window asks its source as each stretch begins (`Source::skips_unasked`), and
   skips each one once: whoever goes back into one sees it, and gets the card.
 - One choice for every kind of stretch, and no word on the screen when one was skipped.
 

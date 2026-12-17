@@ -325,13 +325,24 @@ impl Render for Files {
                             .child(Icon::Up.element().size_5().text_color(rgb(theme::TEXT)))
                             .on_click(cx.listener(|this, _, _, cx| this.parent(cx))),
                     )
+                    // Its own name first, whole: a long way to it is cut at its far end.
                     .child(
+                        div()
+                            .flex_none()
+                            .debug_selector(|| "folder".to_owned())
+                            .child(match self.dir.file_name() {
+                                Some(name) => name.to_string_lossy().into_owned(),
+                                None => self.dir.display().to_string(),
+                            }),
+                    )
+                    .children(self.dir.parent().map(|parent| {
                         div()
                             .min_w_0()
                             .truncate()
-                            .debug_selector(|| "folder".to_owned())
-                            .child(self.dir.display().to_string()),
-                    ),
+                            .text_sm()
+                            .text_color(rgb(theme::TEXT_QUIET))
+                            .child(format!("in {}", parent.display()))
+                    })),
             )
             .child(div().flex_1().min_h_0().px_2().child(body))
             .child(

@@ -2,7 +2,8 @@
 
 Status: accepted (2026-12-17). A pass over every screen of both programs, after a review of
 them from pictures and from the source (ten heuristics of use, 24 of 40 before it; what it
-found is in the table at the end). It changes how screens say what can be done on them,
+found is in the table further down), and a second review of the result by a reader who had
+not seen the first (25 of 40; the last section). It changes how screens say what can be done on them,
 and where a pointer can do it. It changes no look: the colours, the font and the shapes
 are the ones there were.
 
@@ -82,8 +83,8 @@ are the ones there were.
 | Blit on macOS, a folder | the arrow, the folder, the line of keys |
 | Blitfin on macOS: home, `ctrl-shift-o`, playing with the pointer on "Full screen" | the line of keys; the question, `row=0`; the name and `f` over the bar |
 
-Not seen: a long press, "Try again" (it takes a server that stops answering), "Give up"
-by a click, any of it on Linux. They are in `docs/qa-checklist.md`.
+Not seen: a long press, "Give up" by a click, any of it on Linux. They are in
+`docs/qa-checklist.md`.
 
 ## What the review found
 
@@ -92,7 +93,7 @@ by a click, any of it on Linux. They are in `docs/qa-checklist.md`.
 | 1 | search had nothing to click | "Search" |
 | 2 | a page had no buttons | buttons |
 | 3 | the list of more, and skipping intros unasked, were a controller's alone | `m`, "More" |
-| 4 | watched, favourite, from the start had nothing to click | the page's buttons; "about" still wants `i` or a right click |
+| 4 | watched, favourite, from the start had nothing to click | the page's buttons; "about" has a mark on the card (second review) |
 | 5 | nothing is sized for a couch | left |
 | 6 | libraries last at home | left |
 | 7 | waiting for a code had nothing to click to stop | "Give up" |
@@ -115,3 +116,62 @@ by a click, any of it on Linux. They are in `docs/qa-checklist.md`.
 | 24 | once a controller, always its words | a key turns it back |
 | 25 | Blit: up a folder had nothing to click | the arrow |
 | 26 | a field's edge hard to see | brighter |
+
+## The second review, and what followed
+
+A reader who had seen neither the first review nor what was done about it scored the result
+25 of 40. It found the first pass to hold, and this besides, which was done:
+
+- **Marking a series, a season or a collection watched asks first**, in a list whose first
+  row is "Leave as it is": every item in it changes, and how each was before is not known
+  afterwards. A library is not marked at all. It was one press of `w`, or of a button,
+  with nothing asked, on anything but a person.
+- **A card has a mark that leads to its page**, on the card the keys are on and on the one
+  under the pointer. A click on a film plays it, and the page was a right click away,
+  which nothing said. The card under the pointer is also edged.
+- **The line of keys says what is so for the card the keys are on**: "play", "resume" or
+  "open" for enter, and neither "watched" nor "about" on a library, which has neither.
+- **A list shows a tick by what is chosen**, the word that opened it is lit while it is
+  open, and a list longer than it shows says how many rows it has. A choice that leaves
+  some of the library out is edged in the accent, and in a narrow window, where the
+  choices give way, the status says them ("12 items · Animation").
+- **The list of more is in parts**, a line between them; "Play from the start" names what;
+  whether intros are skipped says how it is ("Skip intros automatically: off") and the
+  list stays open on that row when it is picked, to say how it is then (ADR 0046).
+- **What goes wrong while browsing has a line of its own, in plain words**, under the top
+  line, where it was cut off, with "Try again" beside it, which enter and accept do too
+  where there is nothing else for them. What the client says of a server that does not
+  answer no longer names the address that was asked, query and all
+  (`crates/jellyfin/src/error.rs`): it went to the screen, and to the log, against the
+  rule that no log has a query.
+- **While something plays, the keys are said to somebody at the keys**: the line under
+  the title that a controller had, from a key being pressed until the pointer moves.
+  Enter pauses, as a controller's accept does. The controls stay while it buffers, which
+  only they say.
+- Smaller: a cap on a filled button is white (the grey one stood out from the fill by 3.5,
+  its edge by 1.1); the on-screen keys' line and the cards to skip and to play the next
+  show keys as caps, as every other screen; the key the board is on keeps its colour under
+  the pointer; each level in the top line is a way back to it; who is signed in is quieter
+  than what can be clicked beside it; Blit says the folder's own name first and where it
+  is after it; what a file plays as is "the file as it is"; a screen of its own says a
+  whole sentence.
+
+Left, beside what the first pass left:
+
+- A list opens at the end of the top line whatever opened it, not under the word that did.
+  The letters are a list of 27 rows.
+- Signing in: the password is emptied whatever was wrong (ADR 0028), a field has no cursor
+  to move, and an address without `http://` is explained, not completed.
+- For a finger: the way back, the choices and a list's rows are under 44 points; a film's
+  page wants the mark, which shows on the card the keys are on.
+- "(in the picture)" for subtitles that the server draws in. Blit lists folders that have
+  nothing to play in them.
+
+| Run | Result |
+|---|---|
+| Blitfin on macOS through a stand-in that stops answering, a library opened after | "The server does not answer. …", "Try again" with `enter`, the line of keys "try again"; `problem=` without the address |
+| the page: a card under the pointer, a click on its mark | the mark and the edge; the page, nothing played |
+| the page: a genre picked in a library, the list opened again | 12 items, the choice in the accent, a tick by it, "15 in all" |
+| the page: `m`, the row for skipping picked twice | "…: on", then "…: off", the list open throughout |
+| the page: `w` on a library's card, then on a series | nothing; then the question, "Leave as it is" lit, and enter leaves it |
+| the page: a key while something plays | the line of keys under the title |

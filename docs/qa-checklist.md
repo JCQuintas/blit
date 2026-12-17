@@ -129,10 +129,10 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   play an episode with an intro. "Skip intro" shows while it plays, bottom right; click
   it, or `enter`, or accept on a controller: the episode goes on right after the intro.
   At the credits "Skip credits" shows, and skipping them starts the next episode. (0046)
-- [ ] At the grid, open the list of things to do (start on a controller) and pick "Skip
-  intros by themselves". The next episode leaves its intro behind unasked; go back into
-  it: it plays, and the card offers. Quit and start: still so. Pick "Ask before skipping
-  intros": the card again. (0046)
+- [ ] At the grid, open the list of things to do (`m`, "More", start on a controller) and
+  pick "Skip intros automatically: off". It says "on", the list still open. The next
+  episode leaves its intro behind unasked; go back into it: it plays, and the card offers.
+  Quit and start: still so. Pick the row again: "off", and the card again. (0046, 0057)
 - [ ] Without such a server the stand-in does: `spikes/fixtures/segments_proxy.py`, as its
   first lines say. (0046)
 
@@ -420,8 +420,16 @@ signing out and of one button's name. Not on Linux.
   "More" has them.
 - [ ] Use a controller, then press a key: the line along the bottom is of keys again.
   Press a button: of buttons.
-- [ ] Stop the server while home shows, then open a library: "Try again" shows; start the
-  server and click it. Never seen.
+- [ ] Stop the server while home shows, then open a library: what is wrong in a line of its
+  own and "Try again" (seen, through a stand-in that stopped); start the server and click
+  it, or press enter: the library shows. That half never seen.
+- [ ] `w` on a series, a season, a collection: it asks, "Leave as it is" lit; "Mark
+  watched" marks every episode. On a library's card: nothing. The asking seen, the marking
+  of a whole series never (it would change the test server's marks).
+- [ ] The mark in the corner of a card, by click: its page, and nothing plays. On a touch
+  screen only the card the keys are on has it: is that enough?
+- [ ] While something plays, press a key: what the keys do shows under the title, and goes
+  when the pointer moves. Enter pauses and plays.
 - [ ] While a code waits to be let in: "Give up" by click. Never tried by click.
 - [ ] With a controller, in search and in the form: click the keys of the on-screen
   keyboard with a mouse (seen in the page), and with a finger (never).

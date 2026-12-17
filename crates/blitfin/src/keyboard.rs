@@ -137,7 +137,8 @@ impl Keyboard {
             div()
                 .id(("key", row * ACROSS + column))
                 .cursor_pointer()
-                .hover(|style| style.bg(rgb(theme::RAISED)))
+                // Not the key the board is on: that one keeps its own colour.
+                .when(!on, |key| key.hover(|style| style.bg(rgb(theme::RAISED))))
                 .on_click(click(row, column))
                 .h(px(36.))
                 .w(px(if wide { 92. } else { 44. }))
@@ -175,7 +176,7 @@ impl Keyboard {
             let on = self.row == LETTERS.len() && self.column / 2 == at;
             key(label.to_owned(), on, true, LETTERS.len(), at * 2)
         }));
-        let says = |button: Button, what: &str| format!("{} {what}", kind.label(button));
+        let says = |button: Button, what: &'static str| (kind.label(button).to_owned(), what);
         let mut legend = vec![
             says(Button::Accept, "type"),
             says(Button::West, "erase"),
@@ -184,11 +185,12 @@ impl Keyboard {
             says(Button::RightBumper, "symbols"),
         ];
         if fields {
-            legend.push(format!(
-                "{} {} field",
+            let both = format!(
+                "{} {}",
                 kind.label(Button::LeftTrigger),
                 kind.label(Button::RightTrigger)
-            ));
+            );
+            legend.push((both, "field"));
         }
         legend.push(says(Button::Start, "done"));
         div()
@@ -204,12 +206,19 @@ impl Keyboard {
             .text_sm()
             .children(characters)
             .child(wide)
+            // As the line along the bottom of other screens says it.
             .child(
                 div()
                     .pt_1()
+                    .flex()
+                    .items_center()
+                    .gap_3()
                     .text_xs()
-                    .text_color(rgb(theme::TEXT_QUIET))
-                    .child(legend.join("   ")),
+                    .children(
+                        legend
+                            .into_iter()
+                            .map(|(press, what)| app::legend::pair(press, what)),
+                    ),
             )
     }
 }

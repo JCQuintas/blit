@@ -662,8 +662,8 @@ impl Render for Root {
         let screen = match &self.screen {
             Screen::Connecting => {
                 let line_of_text = match &self.address {
-                    Some(address) => format!("connecting to {address}"),
-                    None => "connecting to the server of last time".to_owned(),
+                    Some(address) => format!("Connecting to {address}"),
+                    None => "Connecting to the server of last time".to_owned(),
                 };
                 line(line_of_text, theme::TEXT_QUIET).into_any_element()
             }
@@ -685,7 +685,7 @@ impl Render for Root {
                         .max_w(px(520.))
                         .text_center()
                         .text_color(rgb(theme::WRONG))
-                        .child(problem.clone()),
+                        .child(sentence(problem)),
                 )
                 .child(
                     div()
@@ -702,7 +702,7 @@ impl Render for Root {
                         .cursor_pointer()
                         .hover(|style| style.bg(rgb(theme::ACCENT_FILL_OVER)))
                         .child("Go to home")
-                        .child(legend::cap(pad::press_name(
+                        .child(legend::cap_on_fill(pad::press_name(
                             pad::Button::Accept,
                             "enter",
                             cx,
@@ -711,7 +711,7 @@ impl Render for Root {
                 )
                 .into_any_element(),
             Screen::SigningOut => {
-                line("signing out".to_owned(), theme::TEXT_QUIET).into_any_element()
+                line("Signing out".to_owned(), theme::TEXT_QUIET).into_any_element()
             }
             Screen::SigningIn { form, .. } => form.clone().into_any_element(),
             Screen::Browsing => match &self.browse {
@@ -750,6 +750,20 @@ impl Render for Root {
     }
 }
 
+/// What a log would say, as a screen says it: begun with a capital and ended.
+fn sentence(text: &str) -> String {
+    let mut letters = text.chars();
+    let Some(first) = letters.next() else {
+        return String::new();
+    };
+    let end = if text.ends_with(['.', '?', '!']) {
+        ""
+    } else {
+        "."
+    };
+    format!("{}{}{end}", first.to_uppercase(), letters.as_str())
+}
+
 /// What the server found, in the order it was asked for by `ids` and as many times, without
 /// what it did not find.
 fn in_order(found: &[MediaItem], ids: &[ItemId]) -> Vec<MediaItem> {
@@ -773,5 +787,15 @@ mod tests {
             .collect();
         assert_eq!(names, ["a", "b", "a"]);
         assert!(in_order(&found, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_screen_says_a_whole_sentence() {
+        assert_eq!(
+            sentence("nothing is called that"),
+            "Nothing is called that."
+        );
+        assert_eq!(sentence("Is it there?"), "Is it there?");
+        assert_eq!(sentence(""), "");
     }
 }

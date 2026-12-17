@@ -1238,7 +1238,7 @@ impl Source for Playing {
             let (request, agreed) = negotiating.await?;
             let segments = segments.await.unwrap_or_default();
             let note = match agreed.playing.method {
-                PlayMethod::DirectPlay => "as it is",
+                PlayMethod::DirectPlay => "the file as it is",
                 PlayMethod::Transcode => "converted by the server",
             };
             let previews = agreed.thumbnails.map(|thumbnails| {

@@ -574,6 +574,43 @@ fn page_acts(item: &MediaItem) -> Vec<(Act, String)> {
     acts
 }
 
+/// What enter does to `item`, in a word for the line of keys: a film plays at once.
+fn go_word(item: &MediaItem) -> &'static str {
+    let plays = item.playable == Some(MediaKind::Video);
+    if item.is_folder || item.kind == ItemKind::Person || !plays {
+        "open"
+    } else if item.user_data.resume_position.is_zero() {
+        "play"
+    } else {
+        "resume"
+    }
+}
+
+/// What went wrong while browsing, for whoever looks at the screen: what happened and what
+/// to try, in place of the line a log has of it.
+fn plainly(problem: &str) -> String {
+    let about = |words: &str| problem.contains(words);
+    let said = if about("could not reach the server") {
+        "The server does not answer. Check that it is running, and that this machine is on \
+         its network."
+    } else if about("rejected the credentials") {
+        "The server no longer takes this sign-in. Sign out and in again, under More."
+    } else if about("does not allow") {
+        "The server does not let this user do that."
+    } else if about("answered with HTTP") || about("could not read the server's answer") {
+        "The server gave an answer this could not use. Try again; the server's log may say why."
+    } else if about("not found on the server") {
+        "The server no longer has this."
+    } else {
+        problem
+    };
+    said.to_owned()
+}
+
+/// What a controller's buttons do somewhere, and what the keys do there.
+type PadSays = Vec<(pad::Button, &'static str)>;
+type KeysSay = Vec<(&'static str, &'static str)>;
+
 /// What the user reads for which of a library's items are shown, and what a check prints.
 fn shown_label(only: Only) -> &'static str {
     match only {
@@ -596,6 +633,9 @@ enum Pick {
     Order,
     /// Whether to sign out after all: it costs the password to come back.
     SignOut,
+    /// Whether to mark all that something holds as watched (`true`) or as not: every one
+    /// of them changes, and how they were before is not known afterwards.
+    MarkAll(bool),
 }
 
 /// The things there is to do where the user is that a controller has no button for.
@@ -639,15 +679,26 @@ impl Opt {
             Self::Letter => "Go to a letter",
             Self::Genre => "Genre",
             Self::Year => "Year",
-            // Short: the list is narrow, and a longer line was cut off on Linux.
-            Self::Shown => "Unwatched, favourites, all",
+            Self::Shown => "Show",
             Self::Order => "Order",
             Self::FromStart => "Play from the start",
-            // Each says what picking it does: the one that is not so now is the one shown.
-            Self::SkipUnasked => "Skip intros by themselves",
-            Self::SkipAsked => "Ask before skipping intros",
+            // Each says how it is now, and picking it makes it the other: the one that is
+            // so now is the one shown.
+            Self::SkipUnasked => "Skip intros automatically: off",
+            Self::SkipAsked => "Skip intros automatically: on",
             Self::Switch => "Switch user",
             Self::SignOut => "Sign out",
+        }
+    }
+
+    /// Which part of the list it is of: a line is drawn between one part and the next.
+    fn part(self) -> u8 {
+        match self {
+            Self::Search => 0,
+            Self::Letter | Self::Genre | Self::Year | Self::Shown | Self::Order => 1,
+            Self::FromStart => 2,
+            Self::SkipUnasked | Self::SkipAsked => 3,
+            Self::Switch | Self::SignOut => 4,
         }
     }
 }
@@ -667,6 +718,7 @@ impl Pick {
             Self::Order => "by name",
             // The first row, where enter is: nothing happens.
             Self::SignOut => "Stay signed in",
+            Self::MarkAll(_) => "Leave as it is",
         }
     }
 
@@ -680,6 +732,8 @@ impl Pick {
             Self::Shown => "Show",
             Self::Order => "Order",
             Self::SignOut => "Sign out? Coming back takes the password again.",
+            Self::MarkAll(true) => "Mark everything in it watched?",
+            Self::MarkAll(false) => "Mark everything in it unwatched?",
         }
     }
 }
@@ -723,6 +777,11 @@ struct Choice {
     problem: Option<String>,
     /// The row the keys are on; 0 is the first, which `Pick::first` words.
     selected: usize,
+    /// The row of what is chosen now, which gets a tick, where the list is of a choice
+    /// that stays made.
+    current: Option<usize>,
+    /// The rows that begin another part of the list: a line is drawn over each.
+    parts: Vec<usize>,
     scroll: UniformListScrollHandle,
     /// Dropped with the list, which stops asking.
     _loading: Task<()>,
@@ -1047,6 +1106,10 @@ impl Browse {
         match of {
             Pick::Options => return self.choose_option(cx),
             Pick::SignOut => return self.list(of, vec!["Sign out".to_owned()], None, cx),
+            Pick::MarkAll(on) => {
+                let row = if on { "Mark watched" } else { "Mark unwatched" };
+                return self.list(of, vec![row.to_owned()], None, cx);
+            }
             _ => {}
         }
         let level = self.level();
@@ -1070,7 +1133,7 @@ impl Browse {
                 let rows = Order::ALL[1..].iter().map(|order| order.label().to_owned());
                 return self.list(of, rows.collect(), Some(self.order.label()), cx);
             }
-            Pick::Options | Pick::SignOut => return,
+            Pick::Options | Pick::SignOut | Pick::MarkAll(_) => return,
         };
         let asking = self.connection.filters(parent);
         let loading = cx.spawn(async move |this, cx| {
@@ -1088,6 +1151,7 @@ impl Browse {
                             _ => return,
                         };
                         choice.selected = row_of(&rows, chosen.as_deref());
+                        choice.current = Some(choice.selected);
                         choice
                             .scroll
                             .scroll_to_item(choice.selected, ScrollStrategy::Center);
@@ -1104,6 +1168,8 @@ impl Browse {
             rows: None,
             problem: None,
             selected: 0,
+            current: None,
+            parts: Vec::new(),
             scroll: UniformListScrollHandle::default(),
             _loading: loading,
         });
@@ -1112,9 +1178,13 @@ impl Browse {
 
     /// Opens a list whose rows are known, on the row that says `chosen`, or on the first.
     fn list(&mut self, of: Pick, rows: Vec<String>, chosen: Option<&str>, cx: &mut Context<Self>) {
+        let selected = row_of(&rows, chosen);
         self.choice = Some(Choice {
             of,
-            selected: row_of(&rows, chosen),
+            selected,
+            // A question has no row that is so now.
+            current: matches!(of, Pick::Shown | Pick::Order).then_some(selected),
+            parts: Vec::new(),
             rows: Some(rows),
             problem: None,
             scroll: UniformListScrollHandle::default(),
@@ -1146,22 +1216,45 @@ impl Browse {
         if self.level().search.is_some() {
             return;
         }
-        let rows = self.options().into_iter().skip(1);
+        let options = self.options();
+        let rows = options.iter().skip(1).map(|option| match option {
+            // Of what, which the list covers part of.
+            Opt::FromStart => {
+                let card = self.card_item(self.level().selected);
+                let name = card.map_or("", |item| item.name.as_str());
+                format!("{}: {name}", option.label())
+            }
+            _ => option.label().to_owned(),
+        });
         self.choice = Some(Choice {
             of: Pick::Options,
-            rows: Some(rows.map(|option| option.label().to_owned()).collect()),
+            rows: Some(rows.collect()),
             problem: None,
             selected: 0,
+            current: None,
+            parts: (1..options.len())
+                .filter(|&row| options[row].part() != options[row - 1].part())
+                .collect(),
             scroll: UniformListScrollHandle::default(),
             _loading: Task::ready(()),
         });
         cx.notify();
     }
 
-    /// Does the one that was picked; the first row is the search.
-    fn option(&mut self, label: Option<String>, cx: &mut Context<Self>) {
+    /// Does the one in the row that was picked; the first row is the search.
+    fn option(&mut self, row: usize, cx: &mut Context<Self>) {
         cx.notify();
-        let picked = label.and_then(|label| Opt::ALL.into_iter().find(|o| o.label() == label));
+        let picked = self.options().get(row).copied();
+        // Whether intros are skipped changes under the eyes: the list stays, on that row,
+        // and says how it is now.
+        if let Some(Opt::SkipUnasked | Opt::SkipAsked) = picked {
+            self.connection.set_skips(picked == Some(Opt::SkipUnasked));
+            self.choose_option(cx);
+            if let Some(choice) = &mut self.choice {
+                choice.selected = row;
+            }
+            return;
+        }
         match picked.unwrap_or(Opt::Search) {
             Opt::Search => self.search(cx),
             Opt::Letter => self.choose(Pick::Letter, cx),
@@ -1170,65 +1263,66 @@ impl Browse {
             Opt::Shown => self.choose(Pick::Shown, cx),
             Opt::Order => self.choose(Pick::Order, cx),
             Opt::FromStart => self.open(self.level().selected, true, cx),
-            Opt::SkipUnasked => self.connection.set_skips(true),
-            Opt::SkipAsked => self.connection.set_skips(false),
+            // Done above.
+            Opt::SkipUnasked | Opt::SkipAsked => {}
             Opt::Switch => cx.emit(Leave::Switch),
             Opt::SignOut => self.choose(Pick::SignOut, cx),
         }
     }
 
-    /// What a controller's buttons do where the user is, for the line that says so.
-    fn pad_says(&self) -> &'static [(pad::Button, &'static str)] {
+    /// What a controller's buttons and the keys do where the user is, for the line that
+    /// says so: only what does something to the card the keys are on, and enter by what it
+    /// does to that card.
+    fn says(&self) -> (PadSays, KeysSay) {
         use pad::Button as B;
         let level = self.level();
         if self.choice.is_some() {
-            &[(B::Accept, "pick"), (B::Back, "close")]
-        } else if level.search.is_some() {
-            &[
-                (B::Accept, "open"),
-                (B::West, "keys"),
-                (B::North, "about"),
-                (B::Back, "back"),
-            ]
-        } else if level.about.is_some() {
-            &[(B::Accept, "open"), (B::Start, "more"), (B::Back, "back")]
-        } else {
-            const GRID: [(B, &str); 7] = [
-                (B::Accept, "open"),
-                (B::West, "watched"),
-                (B::North, "about"),
-                (B::LeftStick, "favourite"),
-                (B::Select, "search"),
-                (B::Start, "more"),
-                (B::Back, "back"),
-            ];
-            // From home there is no way back.
-            if self.at_home() { &GRID[..6] } else { &GRID }
+            return (
+                vec![(B::Accept, "pick"), (B::Back, "close")],
+                vec![("enter", "pick"), ("esc", "close")],
+            );
         }
-    }
-
-    /// And what the keys do there, while no controller is in use.
-    fn keys_say(&self) -> &'static [(&'static str, &'static str)] {
-        let level = self.level();
-        if self.choice.is_some() {
-            &[("enter", "pick"), ("esc", "close")]
-        } else if level.search.is_some() {
-            &[("enter", "open"), ("alt-enter", "about"), ("esc", "back")]
-        } else if level.about.is_some() {
-            &[("enter", "open"), ("m", "more"), ("esc", "back")]
-        } else {
-            const GRID: [(&str, &str); 7] = [
-                ("enter", "open"),
-                ("w", "watched"),
-                ("i", "about"),
-                ("f", "favourite"),
-                ("/", "search"),
-                ("m", "more"),
-                ("esc", "back"),
-            ];
-            // From home there is no way back.
-            if self.at_home() { &GRID[..6] } else { &GRID }
+        let card = self.card_item(level.selected);
+        // Nothing to pick, and something went wrong: what there is to do is to ask again.
+        if card.is_none() && level.problem.is_some() {
+            return (
+                vec![(B::Accept, "try again"), (B::Back, "back")],
+                vec![("enter", "try again"), ("esc", "back")],
+            );
         }
+        let kind = card.map(|item| item.kind);
+        // A library has no page, and is not watched by one press; nobody has either.
+        let page = !matches!(kind, None | Some(ItemKind::Folder | ItemKind::Person));
+        let favourite = !matches!(kind, None | Some(ItemKind::Person));
+        let (searching, on_page) = (level.search.is_some(), level.about.is_some());
+        let grid = !searching && !on_page;
+        let about = if searching { "alt-enter" } else { "i" };
+        // A controller's button, a key, what they do, and whether they do it here.
+        let all = [
+            (
+                Some(B::Accept),
+                Some("enter"),
+                card.map_or("open", go_word),
+                true,
+            ),
+            (Some(B::West), None, "keys", searching),
+            (Some(B::West), Some("w"), "watched", page && grid),
+            (Some(B::North), Some(about), "about", page && !on_page),
+            (
+                Some(B::LeftStick),
+                Some("f"),
+                "favourite",
+                favourite && grid,
+            ),
+            (Some(B::Select), Some("/"), "search", grid),
+            (Some(B::Start), Some("m"), "more", !searching),
+            (Some(B::Back), Some("esc"), "back", !self.at_home()),
+        ];
+        let here = || all.iter().filter(|says| says.3);
+        (
+            here().filter_map(|says| Some((says.0?, says.2))).collect(),
+            here().filter_map(|says| Some((says.1?, says.2))).collect(),
+        )
     }
 
     /// Opens the list of letters to go to. Only while names give the order: a letter is no
@@ -1243,6 +1337,8 @@ impl Browse {
             rows: Some(('A'..='Z').map(String::from).collect()),
             problem: None,
             selected: 0,
+            current: None,
+            parts: Vec::new(),
             scroll: UniformListScrollHandle::default(),
             _loading: Task::ready(()),
         });
@@ -1352,7 +1448,7 @@ impl Browse {
             Pick::Genre => level.genre = picked,
             Pick::Year => level.year = picked.and_then(|year| year.parse().ok()),
             Pick::Letter => return self.jump(picked, cx),
-            Pick::Options => return self.option(picked, cx),
+            Pick::Options => return self.option(choice.selected, cx),
             Pick::Shown => {
                 let only = picked.as_deref().and_then(shown_from);
                 return self.set_shown(only.unwrap_or(Only::Everything), cx);
@@ -1366,6 +1462,12 @@ impl Browse {
             Pick::SignOut => {
                 if picked.is_some() {
                     cx.emit(Leave::SignOut);
+                }
+                return cx.notify();
+            }
+            Pick::MarkAll(_) => {
+                if picked.is_some() {
+                    self.mark(Mark::Watched, cx);
                 }
                 return cx.notify();
             }
@@ -1402,8 +1504,11 @@ impl Browse {
                 .child(words)
                 .into_any_element()
         };
+        // More rows than show: said, since nothing else tells that the list goes on.
+        let rows = choice.names().map_or(0, |names| names.len());
+        let goes_on = (rows > CHOICE_ROWS).then(|| format!("{rows} in all"));
         let body = match (&choice.problem, choice.names()) {
-            (Some(problem), _) => words(problem.clone(), true),
+            (Some(problem), _) => words(plainly(problem), true),
             (None, None) => words("asking the server".to_owned(), false),
             (None, Some(names)) => {
                 let (count, shown) = (names.len(), names.len().min(CHOICE_ROWS));
@@ -1437,9 +1542,13 @@ impl Browse {
                     div()
                         .px_2()
                         .py_1()
+                        .flex()
+                        .justify_between()
+                        .gap_2()
                         .text_xs()
                         .text_color(rgb(theme::TEXT_QUIET))
-                        .child(choice.of.title()),
+                        .child(choice.of.title())
+                        .children(goes_on.map(|goes_on| div().flex_none().child(goes_on))),
                 )
                 .child(body),
         )
@@ -1451,7 +1560,12 @@ impl Browse {
         rows: Range<usize>,
         cx: &mut Context<Self>,
     ) -> Vec<Stateful<Div>> {
-        let selected = self.choice.as_ref().map(|choice| choice.selected);
+        let choice = self.choice.as_ref();
+        let selected = choice.map(|choice| choice.selected);
+        let current = choice.and_then(|choice| choice.current);
+        let parts = choice
+            .map(|choice| choice.parts.clone())
+            .unwrap_or_default();
         rows.filter_map(|index| {
             let name = names.get(index)?.clone();
             let row = div()
@@ -1460,8 +1574,10 @@ impl Browse {
                 // The whole width, so that the row the list is on shows as one.
                 .w_full()
                 .px_2()
+                .relative()
                 .flex()
                 .items_center()
+                .gap_1()
                 .rounded_md()
                 .text_sm()
                 .cursor_pointer()
@@ -1474,7 +1590,29 @@ impl Browse {
                 })
                 .when(Some(index) == selected, |row| row.bg(rgb(theme::RAISED)))
                 .hover(|style| style.bg(rgb(theme::RAISED)))
-                .child(name)
+                // A tick by what is chosen now, where the list is of something chosen.
+                .when(current.is_some(), |row| {
+                    let tick = (Some(index) == current).then(|| {
+                        Icon::Check
+                            .element()
+                            .size_4()
+                            .text_color(rgb(theme::ACCENT))
+                    });
+                    row.child(div().flex_none().w(px(18.)).children(tick))
+                })
+                .child(div().min_w_0().truncate().child(name))
+                // Another part of the list begins here.
+                .when(parts.contains(&index), |row| {
+                    row.child(
+                        div()
+                            .absolute()
+                            .top(px(-1.))
+                            .left_2()
+                            .right_2()
+                            .h(px(1.))
+                            .bg(rgb(theme::LINE)),
+                    )
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(choice) = &mut this.choice {
                         choice.selected = index;
@@ -1986,16 +2124,30 @@ impl Browse {
         }
     }
 
-    /// Turns a mark of the selected item on or off. It shows at once; the server is told, and
-    /// what it answers replaces the guess, or the old marks come back if it refuses.
+    /// Turns a mark of the selected item on or off, after a question where that changes
+    /// more than the one item.
     fn toggle(&mut self, mark: Mark, cx: &mut Context<Self>) {
         let Some(item) = self.card_item(self.level().selected) else {
             return;
         };
-        // Nobody is watched.
-        if item.kind == ItemKind::Person {
-            return;
+        let (holds_others, watched) = (item.is_folder, item.user_data.played);
+        match (mark, item.kind) {
+            // Nobody is watched, or a favourite. And a library is not watched by one press:
+            // that would mark all there is in it.
+            (_, ItemKind::Person) | (Mark::Watched, ItemKind::Folder) => {}
+            // A series, a season, a collection: every item in it changes, and how each was
+            // before is not known afterwards. Asked first.
+            (Mark::Watched, _) if holds_others => self.choose(Pick::MarkAll(!watched), cx),
+            _ => self.mark(mark, cx),
         }
+    }
+
+    /// Turns a mark of the selected item on or off. It shows at once; the server is told, and
+    /// what it answers replaces the guess, or the old marks come back if it refuses.
+    fn mark(&mut self, mark: Mark, cx: &mut Context<Self>) {
+        let Some(item) = self.card_item(self.level().selected) else {
+            return;
+        };
         let (id, before) = (item.id.clone(), item.user_data);
         let on = match mark {
             Mark::Watched => !before.played,
@@ -2031,7 +2183,8 @@ impl Browse {
                         // What was asked after this builds on a mark that did not happen.
                         this.marks_to_send.retain(|(next, ..)| next != &id);
                         this.set_marks(&id, before);
-                        this.level_mut().problem = Some(format!("could not be marked: {problem}"));
+                        let said = format!("The mark was not kept. {}", plainly(&problem));
+                        this.level_mut().problem = Some(said);
                     }
                 }
                 cx.notify();
@@ -2149,6 +2302,24 @@ impl Browse {
         }
     }
 
+    /// Goes back to the level at `depth`, however many that is.
+    fn back_to(&mut self, depth: usize, cx: &mut Context<Self>) {
+        self.choice = None;
+        if self.levels.len() > depth + 1 {
+            self.levels.truncate(depth + 1);
+            self.keyboard = None;
+            self.reload(cx);
+        }
+        cx.notify();
+    }
+
+    /// Asks the server again for what would not load.
+    fn retry(&mut self, cx: &mut Context<Self>) {
+        self.level_mut().problem = None;
+        self.reload(cx);
+        cx.notify();
+    }
+
     /// Makes sure the picture for the card at `index` is there or on its way, and notes that
     /// it is on screen now. Returns which picture that is, if the item has one.
     fn want_picture(
@@ -2249,14 +2420,18 @@ impl Browse {
         let level = self.level();
         let away =
             self.at_home() || level.search.is_some() || level.about.is_some() || level.playlist;
-        let name = if level.about.as_ref() == Some(&item.id) {
+        let own = level.about.as_ref() == Some(&item.id);
+        let name = if own {
             String::new()
         } else {
             label(item, away)
         };
+        // What has a page gets a way to it for a pointer, which a click alone plays.
+        let has_page = !own && !matches!(item.kind, ItemKind::Folder | ItemKind::Person);
         let card = div()
             .id(("card", index))
             .debug_selector(|| format!("card-{index}"))
+            .group("card")
             .w(px(shape.width))
             .flex()
             .flex_col()
@@ -2281,6 +2456,12 @@ impl Browse {
                         rgb(theme::ACCENT)
                     } else {
                         rgb(theme::GROUND)
+                    })
+                    // The card under the pointer shows that it is.
+                    .when(!selected, |picture| {
+                        picture.group_hover("card", |style| {
+                            style.border_color(rgb(theme::LINE_STRONG))
+                        })
                     })
                     // The picture covers the blur once it is there.
                     .children(
@@ -2349,7 +2530,33 @@ impl Browse {
                             .h(px(4.))
                             .bg(rgba(theme::SHADE))
                             .child(div().h_full().w(relative(progress)).bg(rgb(theme::ACCENT)))
-                    })),
+                    }))
+                    // The way to its page: on the card the keys are on, and on the one
+                    // under the pointer.
+                    .when(has_page, |picture| {
+                        picture.child(
+                            div()
+                                .id(("about", index))
+                                .debug_selector(|| format!("about-{index}"))
+                                .absolute()
+                                .right_1()
+                                .bottom_2()
+                                .p_1()
+                                .rounded_full()
+                                .bg(rgba(theme::SHADE))
+                                .when(!selected, |mark| {
+                                    mark.invisible()
+                                        .group_hover("card", |style| style.visible())
+                                })
+                                .hover(|style| style.bg(rgb(theme::ACCENT_FILL)))
+                                .child(Icon::More.element().size_4().text_color(rgb(theme::WHITE)))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    // Not for the card as well, which would play it.
+                                    cx.stop_propagation();
+                                    this.about(index, cx);
+                                })),
+                        )
+                    }),
             )
             .child(
                 div()
@@ -2564,7 +2771,13 @@ impl Browse {
                     icon.map(|(icon, colour)| icon.element().size_4().text_color(rgb(colour))),
                 )
                 .child(says)
-                .children(press.filter(|_| on_own).map(legend::cap))
+                .children(press.filter(|_| on_own).map(|press| {
+                    if act == Act::Go {
+                        legend::cap_on_fill(press)
+                    } else {
+                        legend::cap(press)
+                    }
+                }))
                 .on_click(cx.listener(move |this, _, _, cx| match act {
                     Act::Go => this.open(0, false, cx),
                     Act::FromStart => this.open(0, true, cx),
@@ -2618,7 +2831,7 @@ impl Browse {
     fn status(&self) -> (String, bool) {
         let level = self.level();
         if let Some(problem) = level.problem.as_ref().or(self.trouble.as_ref()) {
-            return (problem.clone(), true);
+            return (plainly(problem), true);
         }
         let status = match level.total {
             None if level.search.as_ref().is_some_and(String::is_empty) => {
@@ -2657,7 +2870,8 @@ impl Browse {
             div()
                 .px_2()
                 .text_sm()
-                .text_color(rgb(theme::TEXT_SOFT))
+                // Quieter than what can be clicked beside it: it only says who.
+                .text_color(rgb(theme::TEXT_QUIET))
                 .debug_selector(|| "signed-in".to_owned())
                 .child(self.connection.who().1)
         });
@@ -2685,8 +2899,13 @@ impl Browse {
             tool("search", Icon::Search, "Search")
                 .on_click(cx.listener(|this, _, _, cx| this.search(cx)))
         });
+        // What a list that is open is of: what opened it is lit.
+        let open = self.choice.as_ref().map(|choice| choice.of);
         let more = (!searching).then(|| {
             tool("more", Icon::More, "More")
+                .when(open == Some(Pick::Options), |tool| {
+                    tool.bg(rgb(theme::RAISED))
+                })
                 .on_click(cx.listener(|this, _, _, cx| this.choose(Pick::Options, cx)))
         });
         // In a library, before those: which items, in what order, narrowed down by what.
@@ -2694,7 +2913,9 @@ impl Browse {
         // from. Not in a narrow window: they are all in the list of what else there is.
         let level = self.level();
         let choices = level.sortable && wide;
-        let choice = |id: &'static str, of: Pick, chosen: String| {
+        // `narrows` is whether what is chosen leaves some of the library out: that one
+        // stands out, so that a library that shows less than it has says why.
+        let choice = |id: &'static str, of: Pick, chosen: String, narrows: bool| {
             // The way to a letter is no choice that stays made: it says where it goes.
             let name = if of == Pick::Letter {
                 "Go to"
@@ -2712,35 +2933,79 @@ impl Browse {
                 .gap_1()
                 .rounded_md()
                 .border_1()
-                .border_color(rgb(theme::LINE))
+                .border_color(rgb(if narrows || open == Some(of) {
+                    theme::ACCENT
+                } else {
+                    theme::LINE
+                }))
+                .when(open == Some(of), |chip| chip.bg(rgb(theme::RAISED)))
                 .text_sm()
                 .cursor_pointer()
                 .hover(|style| style.bg(rgb(theme::RAISED)))
                 .child(div().text_color(rgb(theme::TEXT_QUIET)).child(name))
-                .child(div().text_color(rgb(theme::TEXT)).child(chosen))
+                .child(
+                    div()
+                        .text_color(rgb(if narrows { theme::ACCENT } else { theme::TEXT }))
+                        .child(chosen),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| this.choose(of, cx)))
         };
         let any = |by: Option<String>| by.unwrap_or_else(|| "any".to_owned());
+        let by_year = level.year.map(|year| year.to_string());
+        let only_some = self.only != Only::Everything;
         // While names give the order, the way to a letter.
         let letter = (choices && self.order == Order::Name)
-            .then(|| choice("letter", Pick::Letter, "A–Z".to_owned()));
-        let genre = choices.then(|| choice("genre", Pick::Genre, any(level.genre.clone())));
-        let year = choices.then(|| {
-            let by = level.year.map(|year| year.to_string());
-            choice("year", Pick::Year, any(by))
+            .then(|| choice("letter", Pick::Letter, "A–Z".to_owned(), false));
+        let genre = choices.then(|| {
+            let by = level.genre.clone();
+            choice("genre", Pick::Genre, any(by), level.genre.is_some())
         });
-        let shown =
-            choices.then(|| choice("shown", Pick::Shown, shown_label(self.only).to_owned()));
-        let order = choices.then(|| choice("order", Pick::Order, self.order.label().to_owned()));
-        let (status, wrong) = self.status();
-        // Something went wrong: a way to ask again, for whoever has no better idea.
-        let again = (wrong && level.problem.is_some()).then(|| {
-            tool("again", Icon::Again, "Try again").on_click(cx.listener(|this, _, _, cx| {
-                this.level_mut().problem = None;
-                this.reload(cx);
-                cx.notify();
-            }))
+        let year =
+            choices.then(|| choice("year", Pick::Year, any(by_year.clone()), by_year.is_some()));
+        let shown = choices.then(|| {
+            let which = shown_label(self.only).to_owned();
+            choice("shown", Pick::Shown, which, only_some)
         });
+        let order =
+            choices.then(|| choice("order", Pick::Order, self.order.label().to_owned(), false));
+        let (mut status, wrong) = self.status();
+        // What went wrong has a line of its own, under this one.
+        if wrong {
+            status.clear();
+        }
+        // Without room for the choices, the status says what they leave of the library.
+        if level.sortable && !wide && !wrong {
+            let only = only_some.then(|| shown_label(self.only).to_owned());
+            for part in [level.genre.clone(), by_year, only].into_iter().flatten() {
+                status = format!("{status}  ·  {part}");
+            }
+        }
+        // Where the user is, each level a way back to it.
+        let last = self.levels.len() - 1;
+        let crumbs = self.levels.iter().enumerate().flat_map(|(depth, level)| {
+            let crumb = div()
+                .id(("crumb", depth))
+                .flex_none()
+                .child(level.name.clone());
+            let crumb = if depth == last {
+                crumb
+            } else {
+                crumb
+                    .text_color(rgb(theme::TEXT_SOFT))
+                    .cursor_pointer()
+                    .hover(|style| style.text_color(rgb(theme::TEXT)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.back_to(depth, cx)))
+            };
+            let then = (depth < last).then(|| {
+                div()
+                    .flex_none()
+                    .text_color(rgb(theme::TEXT_QUIET))
+                    .child("›")
+                    .into_any_element()
+            });
+            std::iter::once(crumb.into_any_element()).chain(then)
+        });
+        let crumbs: Vec<AnyElement> = crumbs.collect();
         div()
             .flex_none()
             .h(px(52.))
@@ -2749,7 +3014,15 @@ impl Browse {
             .items_center()
             .gap_3()
             .children(back)
-            .child(div().child(self.path()))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_2()
+                    .debug_selector(|| "path".to_owned())
+                    .children(crumbs),
+            )
             // What is searched for, as it is typed.
             .children(self.level().search.as_ref().map(|term| {
                 div()
@@ -2771,14 +3044,9 @@ impl Browse {
                     .min_w_0()
                     .truncate()
                     .text_sm()
-                    .text_color(if wrong {
-                        rgb(theme::WRONG)
-                    } else {
-                        rgb(theme::TEXT_QUIET)
-                    })
+                    .text_color(rgb(theme::TEXT_QUIET))
                     .child(status),
             )
-            .children(again)
             .children(letter)
             .children(genre)
             .children(year)
@@ -2787,6 +3055,59 @@ impl Browse {
             .children(search)
             .children(more)
             .children(who)
+    }
+}
+
+impl Browse {
+    /// What went wrong, in a line of its own under the top one, whole; and beside it a way
+    /// to ask again where the level would not load.
+    fn trouble_line(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let (problem, true) = self.status() else {
+            return None;
+        };
+        let again = self.level().problem.is_some().then(|| {
+            // Enter asks again too where there is nothing else for it to do.
+            let press = (self.card_count() == 0)
+                .then(|| legend::cap(pad::press_name(pad::Button::Accept, "enter", cx)));
+            div()
+                .id("again")
+                .debug_selector(|| "again".to_owned())
+                .h(px(32.))
+                .px_2()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_2()
+                .rounded_md()
+                .border_1()
+                .border_color(rgb(theme::LINE_STRONG))
+                .text_sm()
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(theme::RAISED)))
+                .child(Icon::Again.element().size_4().text_color(rgb(theme::TEXT)))
+                .child("Try again")
+                .children(press)
+                .on_click(cx.listener(|this, _, _, cx| this.retry(cx)))
+        });
+        Some(
+            div()
+                .flex_none()
+                .px(px(EDGE))
+                .pb_3()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_sm()
+                        .text_color(rgb(theme::WRONG))
+                        .debug_selector(|| "problem".to_owned())
+                        .child(problem),
+                )
+                .children(again),
+        )
     }
 }
 
@@ -2876,6 +3197,10 @@ impl Render for Browse {
                 if this.choice.is_some() {
                     return this.choice_pick(cx);
                 }
+                // Nothing to open, and something went wrong: asked again.
+                if this.card_count() == 0 && this.level().problem.is_some() {
+                    return this.retry(cx);
+                }
                 this.open(this.level().selected, false, cx);
             }))
             .on_action(cx.listener(|this, _: &OpenFromStart, _, cx| {
@@ -2893,6 +3218,7 @@ impl Render for Browse {
                 this.toggle(Mark::Favourite, cx);
             }))
             .child(self.heading(wide, cx))
+            .children(self.trouble_line(cx))
             .child(cards)
             // What to press here: the keys, or a controller's buttons once one has been
             // used. The board of keys has a line of its own.
@@ -2904,7 +3230,10 @@ impl Render for Browse {
                     .flex()
                     .items_center()
                     .overflow_hidden()
-                    .child(legend::line(self.pad_says(), self.keys_say(), cx))
+                    .child({
+                        let (buttons, keys) = self.says();
+                        legend::line(&buttons, &keys, cx)
+                    })
             }))
             .children(self.keyboard.filter(|_| searching).map(|keyboard| {
                 let in_use = cx.try_global::<pad::InUse>();
@@ -3185,6 +3514,37 @@ pub(crate) mod tests {
             let play = play_among(listed, &stray);
             assert_eq!((names(&play), play.start), (vec!["four".to_owned()], 0));
         }
+    }
+
+    #[test]
+    fn the_line_of_keys_says_what_enter_does_to_the_card() {
+        let mut film = item(ItemKind::Movie, "film");
+        film.playable = Some(MediaKind::Video);
+        assert_eq!(go_word(&film), "play");
+        film.user_data.resume_position = Duration::from_secs(90);
+        assert_eq!(go_word(&film), "resume");
+        let mut series = item(ItemKind::Series, "series");
+        series.is_folder = true;
+        assert_eq!(go_word(&series), "open");
+        assert_eq!(go_word(&item(ItemKind::Person, "somebody")), "open");
+    }
+
+    #[test]
+    fn what_went_wrong_is_said_for_a_reader_not_for_a_log() {
+        let said = plainly("could not reach the server: connection refused");
+        assert!(said.starts_with("The server does not answer."), "{said}");
+        assert!(!said.contains("refused"));
+        assert!(plainly("the server answered with HTTP 500").contains("Try again"));
+        // What nothing is known about is said as it came.
+        assert_eq!(plainly("something else"), "something else");
+    }
+
+    #[test]
+    fn the_list_of_more_is_in_parts() {
+        let parts: Vec<u8> = Opt::ALL.into_iter().map(Opt::part).collect();
+        assert!(parts.is_sorted(), "{parts:?}");
+        assert_eq!(Opt::Search.part(), 0);
+        assert_eq!(Opt::SkipUnasked.part(), Opt::SkipAsked.part());
     }
 
     #[test]

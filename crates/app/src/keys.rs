@@ -58,6 +58,23 @@ pub(crate) const PAD_SKIP_LEGEND: [(crate::pad::Button, &str); 2] = [
     (crate::pad::Button::Start, "pause"),
 ];
 
+/// What the keys do while something plays, for the line that says so to somebody at them:
+/// what has no button on the bar first.
+pub(crate) const KEYS_LEGEND: [(&str, &str); 8] = [
+    ("space", "pause"),
+    ("left right", "seek"),
+    ("up down", "volume"),
+    ("shift-s", "subtitles"),
+    ("shift-a", "audio"),
+    ("f", "full screen"),
+    ("m", "mute"),
+    ("esc", "back"),
+];
+
+/// And while a list is open, and while a stretch can be skipped.
+pub(crate) const KEYS_LIST_LEGEND: [(&str, &str); 2] = [("enter", "pick"), ("esc", "close")];
+pub(crate) const KEYS_SKIP_LEGEND: [(&str, &str); 2] = [("enter", "skip"), ("space", "pause")];
+
 /// The key context of the player window's root.
 pub(crate) const CONTEXT: &str = "Player";
 /// And while a list (audio, subtitles, quality) is open over it: the ways to move go through
@@ -70,6 +87,8 @@ pub(crate) fn bind(cx: &mut App) {
     let context = Some(CONTEXT);
     cx.bind_keys([
         KeyBinding::new("space", TogglePause, context),
+        // As a controller's accept does: enter is what plays everywhere else.
+        KeyBinding::new("enter", TogglePause, context),
         KeyBinding::new("left", StepBack, context),
         KeyBinding::new("right", StepForward, context),
         KeyBinding::new("up", VolumeUp, context),

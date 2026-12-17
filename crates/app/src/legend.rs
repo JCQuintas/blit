@@ -1,7 +1,7 @@
 //! The line that says what to press where the user is: a controller's buttons, in the words
 //! of the one last used, or the keys while none is in use (docs/decisions/0057).
 
-use gpui::{App, Div, div, prelude::*, rgb};
+use gpui::{App, Div, div, prelude::*, rgb, rgba};
 
 use crate::{pad, theme};
 
@@ -37,15 +37,22 @@ pub fn line(buttons: &[(pad::Button, &str)], keys: &[(&str, &str)], cx: &App) ->
         .items_center()
         .gap_3()
         .text_sm()
-        .children(pairs(buttons, keys, cx).into_iter().map(|(press, what)| {
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap_1()
-                .child(cap(press))
-                .child(div().text_color(rgb(theme::TEXT_QUIET)).child(what))
-        }))
+        .children(
+            pairs(buttons, keys, cx)
+                .into_iter()
+                .map(|(press, what)| pair(press, what)),
+        )
+}
+
+/// One of them: what is pressed, as a cap, and beside it what that does.
+pub fn pair(press: impl Into<gpui::SharedString>, what: impl Into<gpui::SharedString>) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .child(cap(press))
+        .child(div().text_color(rgb(theme::TEXT_QUIET)).child(what.into()))
 }
 
 /// A key or a button by its name, drawn as one.
@@ -57,6 +64,13 @@ pub fn cap(press: impl Into<gpui::SharedString>) -> Div {
         .border_color(rgb(theme::LINE_STRONG))
         .text_color(rgb(theme::TEXT_SOFT))
         .child(press.into())
+}
+
+/// The same on a button filled with the accent, where a grey cap is hard to read.
+pub fn cap_on_fill(press: impl Into<gpui::SharedString>) -> Div {
+    cap(press)
+        .border_color(rgba(theme::ON_FILL_LINE))
+        .text_color(rgb(theme::WHITE))
 }
 
 #[cfg(test)]

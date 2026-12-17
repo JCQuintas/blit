@@ -75,8 +75,8 @@ Jellyfin client on GPUI (desktop + web).
   `crates/app/src/pad.rs`), `close` and `quit` can stand among them.
   The player's keys are in `crates/app/src/keys.rs`
   (docs/decisions/0018, 0032), the grid's in `crates/blitfin/src/browse.rs`. There `m` opens
-  the list of more, and `ctrl-shift-o` asks before it signs out: `down enter` after it
-  (docs/decisions/0057). How many times
+  the list of more, and `ctrl-shift-o` asks before it signs out, as `w` does on a series
+  before it marks all of it: `down enter` after either (docs/decisions/0057). How many times
   `down` it is from the top of home to the libraries depends on the window's width; `end` is
   the last card there, the server's folder for playlists, so `end left enter` opens the last
   library ("Stacks" on the test server) and `end left left left enter` the first, Movies;
