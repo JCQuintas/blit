@@ -373,8 +373,8 @@ compositor without a screen; nobody ever installed one on a desktop.
 
 - [ ] `flatpak install --user` the file on GNOME and on KDE, where the runtime is not yet:
   it is fetched from Flathub. The program is then among the desktop's programs under its
-  name (it has no icon), and its window goes with that entry in the dock or the task bar
-  and is not a second, nameless one.
+  name and with its icon (0059; never built with it), and its window goes with that
+  entry in the dock or the task bar and is not a second, nameless one.
 - [ ] Blitfin: sign in, quit, log out of the desktop and in again, start it: the server of
   last time without a password. The desktop's keyring holds one item for it.
 - [ ] Sound is heard, and follows the desktop's volume and its choice of output. With
@@ -437,6 +437,23 @@ signing out and of one button's name. Not on Linux.
   keyboard with a mouse (seen in the page), and with a finger (never).
 - [ ] Start with `--item` and a name nothing has: the words, and "Go to home" by click, by
   enter and by a controller's buttons.
+
+## The icons (0059)
+
+Seen as pictures at 16 to 128 pixels, and inside the macOS applications as files. Never
+where an icon shows.
+
+- [ ] `python3 tools/package/macos.py`, then the two applications in the Finder (as
+  icons and as a list), in the Dock while they run, and in the window that switches
+  between programs: Blit's is a triangle of blocks, Blitfin's a fin of them. If the
+  Finder shows the plain one of before, it remembers: move the application and back.
+- [ ] Are the two told apart at a glance in the Dock, side by side? Does Blitfin's say
+  anything at 16 pixels, in a list, or is it a chart of bars there?
+- [ ] On a light Dock or desktop: the dark tile holds, and its edge is not lost.
+- [ ] A Flatpak of each, built anew, installed: the icon in the desktop's list of
+  programs and by the window, on GNOME and on KDE.
+- [ ] The page in a browser: the icon in the tab, among the bookmarks, and on a
+  tablet's home screen after "Add to Home Screen".
 
 ## How big everything is (0058)
 

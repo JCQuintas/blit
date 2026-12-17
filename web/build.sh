@@ -16,6 +16,9 @@ rm -rf "$out"
 mkdir -p "$out"
 wasm-bindgen --target web --no-typescript --out-dir "$out" "$built/blitfin.wasm"
 cp web/index.html web/node_modules/hls.js/dist/hls.min.js "$out/"
+# The icon (docs/decisions/0059): not counted below, the page runs without it.
+cp tools/package/icons/blitfin.svg "$out/icon.svg"
+cp tools/package/icons/blitfin.png "$out/icon.png"
 
 size() { wc -c < "$1" | tr -d ' '; }
 zipped() { gzip -9 -c "$1" | wc -c | tr -d ' '; }

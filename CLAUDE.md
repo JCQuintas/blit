@@ -29,6 +29,9 @@ Jellyfin client on GPUI (desktop + web).
 - `tools/package/macos.py`: makes `Blit.app` and `Blitfin.app` and a disk image of each
   under `target/package/`, libmpv inside (docs/decisions/0052). `--debug` takes the debug
   build, `--only blit` or `--only blitfin` makes one.
+- `tools/package/icons/`: each program's icon, the drawing (`.svg`) and a picture of it
+  of 1024 by 1024 (`.png`), which the packages and the page take theirs from
+  (docs/decisions/0059). Change both together.
 - `tools/package/flatpak.sh blit|blitfin`: makes a Flatpak of one, a file to install under
   `target/package/`, libmpv inside, from the manifests in `tools/package/flatpak/`
   (docs/decisions/0056; Linux, with `flatpak-builder`). `rust.yml` there names the Rust it

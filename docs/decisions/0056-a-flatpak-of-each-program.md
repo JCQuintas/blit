@@ -111,7 +111,7 @@ against the Mac's test server through a tunnel. `docs/linux-runs.md` has the tab
 
 - **Not on Flathub, and these manifests never can be** (above): written by an AI, built
   with the network, no description of the program, no icon. A software centre shows a name
-  and little else.
+  and little else. (Since then each has an icon: ADR 0059.)
 - **Never on a desktop, never by a person**: no double click, no "Open With", no keyring
   that asks, no sound heard, no game controller (the container could not read the
   machine's), no NVIDIA card. `docs/qa-checklist.md`.

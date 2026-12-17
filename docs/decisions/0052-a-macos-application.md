@@ -99,7 +99,7 @@ Later the same day, both applications, the screen unlocked:
   forget the application after it was asked.
 - `hdiutil create`, which makes the image, is marked as deprecated on macOS 27 in favour of
   `diskutil image create`. It works, and older systems have nothing else.
-- **No icon.**
+- **No icon.** (Since then each has one: ADR 0059.)
 - Never started by a double click, never opened from a downloaded copy, never run on a
   second Mac: `docs/qa-checklist.md`.
 - Windows packages: not begun. Linux has a Flatpak of each (ADR 0056).

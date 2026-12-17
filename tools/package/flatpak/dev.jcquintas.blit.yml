@@ -47,6 +47,7 @@ modules:
       - cargo build --release --locked -p blit
       - install -Dm755 target/release/blit /app/bin/blit
       - install -Dm644 tools/package/flatpak/dev.jcquintas.blit.desktop /app/share/applications/dev.jcquintas.blit.desktop
+      - install -Dm644 tools/package/icons/blit.svg /app/share/icons/hicolor/scalable/apps/dev.jcquintas.blit.svg
     sources:
       - type: dir
         path: ../../..

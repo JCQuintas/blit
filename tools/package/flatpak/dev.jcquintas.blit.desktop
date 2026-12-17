@@ -4,6 +4,7 @@ Name=Blit
 GenericName=Media Player
 Comment=Play video and sound files
 Exec=blit %f
+Icon=dev.jcquintas.blit
 Terminal=false
 Categories=AudioVideo;Audio;Video;Player;
 Keywords=Video;Player;Film;Music;

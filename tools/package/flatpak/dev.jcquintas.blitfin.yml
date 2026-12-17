@@ -46,6 +46,7 @@ modules:
       - cargo build --release --locked -p blitfin
       - install -Dm755 target/release/blitfin /app/bin/blitfin
       - install -Dm644 tools/package/flatpak/dev.jcquintas.blitfin.desktop /app/share/applications/dev.jcquintas.blitfin.desktop
+      - install -Dm644 tools/package/icons/blitfin.svg /app/share/icons/hicolor/scalable/apps/dev.jcquintas.blitfin.svg
     sources:
       - type: dir
         path: ../../..

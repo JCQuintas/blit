@@ -15,13 +15,14 @@ That needs the `wasm32-unknown-unknown` target, which `rust-toolchain.toml` name
 `wasm-bindgen-cli` of the very version `Cargo.lock` has for `wasm-bindgen` (0.2.129:
 `cargo install wasm-bindgen-cli --version 0.2.129 --locked`).
 
-`target/web` is the page, four files:
+`target/web` is the page, four files and its icon:
 
 | file | what |
 | --- | --- |
 | `index.html` | the page: keeps the window's canvas over the video, loads the two below |
 | `blitfin.js`, `blitfin_bg.wasm` | the program, and what `wasm-bindgen` wrote to start it |
 | `hls.min.js` | hls.js, for browsers that read no HLS themselves (Firefox) |
+| `icon.svg`, `icon.png` | the icon, as a drawing and as a picture (docs/decisions/0059); not counted below |
 
 The build script says how big each is, as it is and gzipped. Hand them out compressed: the
 program is 14 MB, and 4.4 MB gzipped (4.6 MB the whole page, 2026-12-16).

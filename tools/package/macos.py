@@ -23,8 +23,11 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 INSIDE = "@executable_path/../Frameworks/"
+# Each program's icon, drawn and as a picture of 1024 by 1024 (docs/decisions/0059).
+ICONS = pathlib.Path("tools", "package", "icons")
 SYSTEM = ("/usr/lib/", "/System/")
 
 
@@ -180,6 +183,19 @@ def said_of(program, files):
     return "\n".join(lines) + "\n"
 
 
+def icon(crate, resources):
+    """Puts the program's icon there, in every size the system asks for one in."""
+    with tempfile.TemporaryDirectory() as scratch:
+        sizes = pathlib.Path(scratch, "icon.iconset")
+        sizes.mkdir()
+        for points in (16, 32, 128, 256, 512):
+            for dots, mark in ((points, ""), (points * 2, "@2x")):
+                name = "icon_%dx%d%s.png" % (points, points, mark)
+                drawn = str(ICONS / (crate + ".png"))
+                run("sips", "-z", str(dots), str(dots), drawn, "--out", str(sizes / name), quiet=True)
+        run("iconutil", "-c", "icns", str(sizes), "-o", str(resources / (crate + ".icns")), quiet=True)
+
+
 def package(crate, built, version, sign):
     """Makes the application of one program, from what cargo built, and its disk image."""
     title, identifier, says = APPS[crate]
@@ -218,6 +234,7 @@ def package(crate, built, version, sign):
         "CFBundleName": title,
         "CFBundleDisplayName": title,
         "CFBundleExecutable": crate,
+        "CFBundleIconFile": crate,
         "CFBundleIdentifier": identifier,
         "CFBundlePackageType": "APPL",
         "CFBundleInfoDictionaryVersion": "6.0",
@@ -231,6 +248,7 @@ def package(crate, built, version, sign):
     }
     with open(app / "Contents" / "Info.plist", "wb") as file:
         plistlib.dump(info, file)
+    icon(crate, app / "Contents" / "Resources")
     (app / "Contents" / "Resources" / "LIBRARIES.txt").write_text(said_of(title, files))
     shutil.copyfile("LICENSE", app / "Contents" / "Resources" / "LICENSE")
 

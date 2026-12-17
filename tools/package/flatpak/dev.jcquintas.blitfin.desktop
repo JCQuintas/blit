@@ -4,6 +4,7 @@ Name=Blitfin
 GenericName=Jellyfin Client
 Comment=Watch what a Jellyfin server has
 Exec=blitfin
+Icon=dev.jcquintas.blitfin
 Terminal=false
 Categories=AudioVideo;Video;Player;
 Keywords=Jellyfin;Video;Film;Series;
