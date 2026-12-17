@@ -11,7 +11,8 @@ use crate::{
     nearby,
     server::Kept,
 };
-use app::pad;
+use app::theme;
+use app::{legend, pad};
 use futures::StreamExt as _;
 use gpui::{
     App, Context, Div, EventEmitter, FocusHandle, KeyBinding, KeyDownEvent, Stateful, Task, Window,
@@ -106,6 +107,42 @@ const ADDRESS: usize = 0;
 const USER: usize = 1;
 const PASSWORD: usize = 2;
 const LABELS: [&str; 3] = ["Server address", "User name", "Password"];
+
+/// What an empty address field shows: how one is written.
+const ADDRESS_LIKE: &str = "http://192.168.1.10:8096";
+
+/// What went wrong, for whoever is signing in: which field it is about, if one, and in
+/// place of the line a log has of it, what happened and what to try. `problem` is what the
+/// rest of the program said, `address` what was tried.
+fn plainly(problem: &str, address: &str) -> (Option<usize>, String) {
+    let about = |words: &str| problem.contains(words);
+    let missing =
+        (0..LABELS.len()).find(|field| problem == format!("{} is missing", LABELS[*field]));
+    if missing.is_some() {
+        (missing, problem.to_owned())
+    } else if about("could not reach the server") {
+        let said = format!(
+            "No server answered at {address}. Check the address and its port, and that the \
+             server is running."
+        );
+        (Some(ADDRESS), said)
+    } else if about("server address") {
+        let said = format!("An address starts with http:// or https://, as in {ADDRESS_LIKE}.");
+        (Some(ADDRESS), said)
+    } else if about("rejected the credentials") {
+        let said = "The server did not take this name and password. Check the name, and type \
+                    the password again.";
+        (Some(PASSWORD), said.to_owned())
+    } else if about("could not read the server's answer")
+        || about("answered with HTTP")
+        || about("not found on the server")
+    {
+        let said = format!("What answers at {address} is not a Jellyfin server this can talk to.");
+        (Some(ADDRESS), said)
+    } else {
+        (None, problem.to_owned())
+    }
+}
 
 /// What the user filled in and sent off.
 pub(crate) struct Filled {
@@ -290,9 +327,11 @@ impl SignInForm {
 
     /// The server said no, or could not be reached: the form is the user's again.
     pub(crate) fn refused(&mut self, problem: String, cx: &mut Context<Self>) {
+        // The password went with the attempt and has to be typed again; the keys go to
+        // what the refusal is about, which may be the address.
+        let about = plainly(&problem, &self.fields[ADDRESS]).0;
         (self.busy, self.problem, self.code) = (false, Some(problem), None);
-        // The password went with the attempt; it is what has to be typed again.
-        (self.current, self.picking) = (PASSWORD, None);
+        (self.current, self.picking) = (about.unwrap_or(PASSWORD), None);
         cx.notify();
     }
 
@@ -420,6 +459,20 @@ impl SignInForm {
         cx.notify();
     }
 
+    /// A click on a key of the board.
+    fn board_click(&mut self, row: usize, column: usize, cx: &mut Context<Self>) {
+        let Some(board) = &mut self.keyboard else {
+            return;
+        };
+        match board.click(row, column) {
+            Typed::Text(character) => self.insert(&character.to_string(), cx),
+            Typed::Erase => self.erase(),
+            Typed::Done => self.keyboard = None,
+            Typed::Nothing | Typed::NextField | Typed::PreviousField => {}
+        }
+        cx.notify();
+    }
+
     /// Takes the last character of the current field. From the row of what is offered it
     /// only goes back to the field: nothing there was looked at.
     fn erase(&mut self) {
@@ -485,6 +538,15 @@ impl SignInForm {
         } else {
             text.clone()
         };
+        let like = (index == ADDRESS && text.is_empty()).then_some(ADDRESS_LIKE);
+        // What went wrong is said under the field it is about.
+        let said = self
+            .problem
+            .as_ref()
+            .map(|problem| plainly(problem, &self.fields[ADDRESS]));
+        let wrong = said
+            .filter(|(about, _)| *about == Some(index))
+            .map(|(_, said)| said);
         div()
             .id(("field", index))
             .debug_selector(|| format!("field-{index}"))
@@ -498,7 +560,7 @@ impl SignInForm {
             .child(
                 div()
                     .text_sm()
-                    .text_color(rgb(0x9ca3af))
+                    .text_color(rgb(theme::TEXT_QUIET))
                     .child(LABELS[index]),
             )
             .child(
@@ -508,15 +570,33 @@ impl SignInForm {
                     .flex()
                     .items_center()
                     .rounded_md()
-                    .bg(rgb(0x111827))
+                    .bg(rgb(theme::SURFACE))
                     .border_1()
-                    .border_color(if ringed { rgb(0x60a5fa) } else { rgb(0x374151) })
+                    .border_color(rgb(if ringed {
+                        theme::ACCENT
+                    } else if wrong.is_some() {
+                        theme::WRONG
+                    } else {
+                        theme::LINE_STRONG
+                    }))
                     .child(shown)
                     // Where the next character goes.
                     .when(current, |field| {
-                        field.child(div().w(px(1.)).h(px(18.)).bg(rgb(0xf9fafb)))
-                    }),
+                        field.child(div().w(px(1.)).h(px(18.)).bg(rgb(theme::TEXT)))
+                    })
+                    .children(
+                        like.map(|like| {
+                            div().pl_1().text_color(rgb(theme::TEXT_QUIET)).child(like)
+                        }),
+                    ),
             )
+            .children(wrong.map(|said| {
+                div()
+                    .debug_selector(|| "wrong".to_owned())
+                    .text_sm()
+                    .text_color(rgb(theme::WRONG))
+                    .child(said)
+            }))
     }
 
     /// One of what is offered, to click, or to be on with the keys and lit.
@@ -530,9 +610,9 @@ impl SignInForm {
             .rounded_md()
             .border_1()
             .border_color(if self.picking == Some(index) {
-                rgb(0x60a5fa)
+                rgb(theme::ACCENT)
             } else {
-                rgb(0x374151)
+                rgb(theme::LINE)
             })
             .cursor_pointer()
             .child(label)
@@ -545,8 +625,14 @@ impl Render for SignInForm {
         let fields: Vec<_> = (0..self.fields.len())
             .map(|index| self.field(index, cx))
             .collect();
-        let (note, wrong) = match (&self.problem, self.busy) {
-            (Some(problem), _) => (problem.clone(), true),
+        let unplaced = self.problem.as_ref().and_then(|problem| {
+            let (about, said) = plainly(problem, &self.fields[ADDRESS]);
+            about.is_none().then_some(said)
+        });
+        let (note, wrong) = match (unplaced, self.busy) {
+            (Some(problem), _) => (problem, true),
+            // Said under its field.
+            (None, _) if self.problem.is_some() => (String::new(), false),
             // The code says what is waited for.
             (None, true) if self.code.is_none() => ("signing in".to_owned(), false),
             (None, _) => (String::new(), false),
@@ -565,21 +651,21 @@ impl Render for SignInForm {
             .rounded_md()
             // Dimmer while enter would take what is offered and lit instead.
             .bg(if self.busy {
-                rgb(0x374151)
+                rgb(theme::LINE)
             } else if self.picking.is_some() {
-                rgb(0x1e3a8a)
+                rgb(theme::ACCENT_DIM)
             } else {
-                rgb(0x2563eb)
+                rgb(theme::ACCENT_FILL)
             })
             .cursor_pointer()
             .child("Sign in")
             .on_click(cx.listener(|this, _, _, cx| this.submit(cx)));
-        let quiet = rgb(0x9ca3af);
+        let quiet = rgb(theme::TEXT_QUIET);
         let with_code = div()
             .id("with-code")
             .debug_selector(|| "with-code".to_owned())
             .text_sm()
-            .text_color(rgb(0x60a5fa))
+            .text_color(rgb(theme::ACCENT))
             .cursor_pointer()
             .child("Or with a code (Quick Connect)")
             .on_click(cx.listener(|this, _, _, cx| this.by_code(cx)));
@@ -595,9 +681,31 @@ impl Render for SignInForm {
                     .text_3xl()
                     .child(code),
                 div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
                     .text_sm()
                     .text_color(quiet)
-                    .child("Waiting to be let in. Escape gives it up."),
+                    .child("Waiting to be let in.")
+                    .child(
+                        div()
+                            .id("give-up")
+                            .debug_selector(|| "give-up".to_owned())
+                            .h(px(32.))
+                            .px_3()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(rgb(theme::LINE_STRONG))
+                            .text_color(rgb(theme::TEXT))
+                            .cursor_pointer()
+                            .hover(|style| style.bg(rgb(theme::RAISED)))
+                            .child("Give up")
+                            .child(legend::cap(pad::press_name(pad::Button::Back, "esc", cx)))
+                            .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
+                    ),
             ]
         });
         let coded = waiting.is_some();
@@ -648,26 +756,28 @@ impl Render for SignInForm {
             })
             .children(waiting.into_iter().flatten())
             // What a controller's buttons do here, once one has been used.
-            .children(pad::legend(says, cx).filter(|_| !typing).map(|legend| {
-                div()
-                    .text_xs()
-                    .text_color(rgb(0x9ca3af))
-                    .debug_selector(|| "pad-legend".to_owned())
-                    .child(legend)
-            }))
+            // The keys need no line: the form says what it takes.
+            .children(
+                (cx.has_global::<pad::InUse>() && !typing && !coded)
+                    .then(|| legend::line(says, &[], cx).flex_wrap()),
+            )
             .child(
                 div()
                     .h(px(40.))
                     .text_sm()
-                    .text_color(if wrong { rgb(0xfca5a5) } else { rgb(0x9ca3af) })
+                    .text_color(if wrong {
+                        rgb(theme::WRONG)
+                    } else {
+                        rgb(theme::TEXT_QUIET)
+                    })
                     .child(note),
             );
         div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(0x0b0f19))
-            .text_color(rgb(0xf9fafb))
+            .bg(rgb(theme::GROUND))
+            .text_color(rgb(theme::TEXT))
             .track_focus(&self.focus)
             .key_context(if coded {
                 WAITING
@@ -698,7 +808,13 @@ impl Render for SignInForm {
                     .justify_center()
                     .child(form),
             )
-            .children(self.keyboard.map(|keyboard| keyboard.render(kind, true)))
+            .children(self.keyboard.map(|keyboard| {
+                keyboard.render(kind, true, |row, column| {
+                    Box::new(cx.listener(move |this, _, _, cx| {
+                        this.board_click(row, column, cx);
+                    }))
+                })
+            }))
     }
 }
 
@@ -1014,5 +1130,43 @@ mod tests {
         assert_eq!(sent.borrow()[0].1, "ana");
         // No password is a password too.
         assert_eq!(sent.borrow()[0].2, "");
+    }
+
+    #[test]
+    fn what_went_wrong_is_said_plainly_by_the_field_it_is_about() {
+        use jellyfin::Error;
+        // As the rest of the program words them: what was being done, then the cause.
+        let said = |cause: Error| {
+            plainly(
+                &format!("asking the server who it is: {cause}"),
+                "http://there:1",
+            )
+        };
+        let (about, words) = said(Error::Network("error sending request".to_owned()));
+        assert_eq!(about, Some(ADDRESS));
+        assert!(
+            words.starts_with("No server answered at http://there:1."),
+            "{words}"
+        );
+        // Nothing of how the request failed inside.
+        assert!(!words.contains("error sending request"));
+        for cause in [
+            Error::Decode("eof".to_owned()),
+            Error::Status(502),
+            Error::NotFound,
+        ] {
+            assert_eq!(said(cause).0, Some(ADDRESS));
+        }
+        // An address without how to reach it, as the client refuses it.
+        let unwritten = Error::Invalid("server address: relative URL without a base".to_owned());
+        let (about, words) = plainly(&unwritten.to_string(), "there:1");
+        assert_eq!(about, Some(ADDRESS));
+        assert!(words.contains("http://"), "{words}");
+        let (about, _) = plainly(&format!("signing in: {}", Error::Unauthorized), "");
+        assert_eq!(about, Some(PASSWORD));
+        assert_eq!(plainly("User name is missing", "").0, Some(USER));
+        // What is about no field is said as it came.
+        let odd = "this server gives out no codes to sign in with";
+        assert_eq!(plainly(odd, ""), (None, odd.to_owned()));
     }
 }

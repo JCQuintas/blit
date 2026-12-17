@@ -7,7 +7,8 @@ use crate::{
     keyboard::{Keyboard, Typed},
     server::{Connection, Mark},
 };
-use app::{Icon, pad};
+use app::theme;
+use app::{Icon, legend, pad};
 use domain::{
     Details, ImageKind, ItemId, ItemImage, ItemKind, MediaItem, MediaKind, Person, PersonKind,
     UserData,
@@ -113,6 +114,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("padrs", ChooseLetter, context),
         KeyBinding::new("padselect", Search, context),
         KeyBinding::new("padstart", Options, context),
+        KeyBinding::new("m", Options, context),
         KeyBinding::new("padlb", PageUp, context),
         KeyBinding::new("padrb", PageDown, context),
         KeyBinding::new("padlt", First, context),
@@ -202,10 +204,14 @@ impl Shape {
     }
 }
 
-/// Room for two lines of a name.
-const NAME_HEIGHT: f32 = 40.;
+/// Room for two lines of a name, each this high.
+const NAME_HEIGHT: f32 = 2. * NAME_LINE;
+const NAME_LINE: f32 = 20.;
 const GAP: f32 = 16.;
 const EDGE: f32 = 24.;
+
+/// A window less wide than this has no room at the top for a library's choices.
+const NARROW: f32 = 900.;
 
 /// How many items are asked for at a time.
 const PAGE: usize = 100;
@@ -511,32 +517,61 @@ fn credits(people: &[Person]) -> Vec<String> {
     .collect()
 }
 
-/// What enter does on a page's own card, and where the user stands with it. With a
-/// controller in use, in the words of its buttons.
-fn page_hint(item: &MediaItem, pad: Option<pad::Kind>) -> String {
-    let left = item.user_data.resume_position.as_secs();
-    let (enter, over) = match pad {
-        Some(kind) => (
-            kind.label(pad::Button::Accept),
-            format!("{} has starting over", kind.label(pad::Button::Start)),
-        ),
-        None => ("enter", "shift-enter starts it over".to_owned()),
-    };
-    if item.is_folder {
-        format!("{enter} opens it")
-    } else if item.playable != Some(MediaKind::Video) {
-        "this does not play here".to_owned()
-    } else if left > 0 {
-        format!(
-            "left off at {}:{:02} · {enter} goes on from there · {over}",
-            left / 60,
-            left % 60
-        )
-    } else if item.user_data.played {
-        format!("watched · {enter} plays it again")
-    } else {
-        format!("{enter} plays it")
+/// One of the things to do with what a page is about: a button there, for a pointer, which
+/// has no keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Act {
+    /// What enter does on the page's own card: play, go on, or go in.
+    Go,
+    FromStart,
+    Watched,
+    Favourite,
+}
+
+impl Act {
+    /// The key that does the same while the selection is on the page's own card, and the
+    /// controller's button; starting over has none of its own on a controller.
+    fn press(self) -> (&'static str, Option<pad::Button>) {
+        match self {
+            Self::Go => ("enter", Some(pad::Button::Accept)),
+            Self::FromStart => ("shift-enter", None),
+            Self::Watched => ("w", Some(pad::Button::West)),
+            Self::Favourite => ("f", Some(pad::Button::LeftStick)),
+        }
     }
+}
+
+/// The buttons of a page about `item`, each with what it says: first the one enter is for,
+/// which says where the user stands with the item. Something that neither opens nor plays
+/// here has none for that.
+fn page_acts(item: &MediaItem) -> Vec<(Act, String)> {
+    let left = item.user_data.resume_position.as_secs();
+    let mut acts = Vec::new();
+    let plays = item.playable == Some(MediaKind::Video);
+    if item.is_folder {
+        acts.push((Act::Go, "Open".to_owned()));
+    } else if plays && left > 0 {
+        let from = format!("Resume from {}:{:02}", left / 60, left % 60);
+        acts.push((Act::Go, from));
+        acts.push((Act::FromStart, "Play from the start".to_owned()));
+    } else if plays && item.user_data.played {
+        acts.push((Act::Go, "Play again".to_owned()));
+    } else if plays {
+        acts.push((Act::Go, "Play".to_owned()));
+    }
+    let watched = if item.user_data.played {
+        "Watched"
+    } else {
+        "Mark watched"
+    };
+    let favourite = if item.user_data.favorite {
+        "Favourite"
+    } else {
+        "Add to favourites"
+    };
+    acts.push((Act::Watched, watched.to_owned()));
+    acts.push((Act::Favourite, favourite.to_owned()));
+    acts
 }
 
 /// What the user reads for which of a library's items are shown, and what a check prints.
@@ -556,6 +591,11 @@ enum Pick {
     Year,
     Letter,
     Options,
+    /// Which of a library's items are shown, and in what order.
+    Shown,
+    Order,
+    /// Whether to sign out after all: it costs the password to come back.
+    SignOut,
 }
 
 /// The things there is to do where the user is that a controller has no button for.
@@ -623,6 +663,23 @@ impl Pick {
             Self::Letter => "0–9",
             // Always the first of them.
             Self::Options => Opt::Search.label(),
+            Self::Shown => "everything",
+            Self::Order => "by name",
+            // The first row, where enter is: nothing happens.
+            Self::SignOut => "Stay signed in",
+        }
+    }
+
+    /// What the list is of, said above its rows.
+    fn title(self) -> &'static str {
+        match self {
+            Self::Genre => "Genre",
+            Self::Year => "Year",
+            Self::Letter => "Go to a letter",
+            Self::Options => "More",
+            Self::Shown => "Show",
+            Self::Order => "Order",
+            Self::SignOut => "Sign out? Coming back takes the password again.",
         }
     }
 }
@@ -941,14 +998,20 @@ impl Browse {
     /// Shows the next choice of a library's items, from the top: everything, what is still to
     /// watch, the favourites. Keeps that for next time.
     fn change_shown(&mut self, cx: &mut Context<Self>) {
-        if !self.level().sortable {
-            return;
-        }
-        self.only = match self.only {
+        let next = match self.only {
             Only::Everything => Only::Unplayed,
             Only::Unplayed => Only::Favorites,
             Only::Favorites => Only::Everything,
         };
+        self.set_shown(next, cx);
+    }
+
+    fn set_shown(&mut self, only: Only, cx: &mut Context<Self>) {
+        cx.notify();
+        if !self.level().sortable || only == self.only {
+            return;
+        }
+        self.only = only;
         let level = self.level_mut();
         (level.selected, level.moved) = (0, false);
         level.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -960,10 +1023,15 @@ impl Browse {
 
     /// Shows libraries in the next order, from the top, and keeps that for next time.
     fn change_order(&mut self, cx: &mut Context<Self>) {
-        if !self.level().sortable {
+        self.set_order(self.order.next(), cx);
+    }
+
+    fn set_order(&mut self, order: Order, cx: &mut Context<Self>) {
+        cx.notify();
+        if !self.level().sortable || order == self.order {
             return;
         }
-        self.order = self.order.next();
+        self.order = order;
         let level = self.level_mut();
         (level.selected, level.moved) = (0, false);
         level.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -976,8 +1044,10 @@ impl Browse {
     /// Opens the list of what the library shown can be narrowed down by, and asks the server
     /// what that is.
     fn choose(&mut self, of: Pick, cx: &mut Context<Self>) {
-        if of == Pick::Options {
-            return self.choose_option(cx);
+        match of {
+            Pick::Options => return self.choose_option(cx),
+            Pick::SignOut => return self.list(of, vec!["Sign out".to_owned()], None, cx),
+            _ => {}
         }
         let level = self.level();
         let (true, Some(parent)) = (level.sortable, level.parent.clone()) else {
@@ -987,7 +1057,20 @@ impl Browse {
             Pick::Genre => level.genre.clone(),
             Pick::Year => level.year.map(|year| year.to_string()),
             Pick::Letter => return self.choose_letter(cx),
-            Pick::Options => return,
+            Pick::Shown => {
+                let rows = [Only::Unplayed, Only::Favorites].map(shown_label);
+                return self.list(
+                    of,
+                    rows.map(str::to_owned).into(),
+                    Some(shown_label(self.only)),
+                    cx,
+                );
+            }
+            Pick::Order => {
+                let rows = Order::ALL[1..].iter().map(|order| order.label().to_owned());
+                return self.list(of, rows.collect(), Some(self.order.label()), cx);
+            }
+            Pick::Options | Pick::SignOut => return,
         };
         let asking = self.connection.filters(parent);
         let loading = cx.spawn(async move |this, cx| {
@@ -1002,7 +1085,7 @@ impl Browse {
                             Pick::Genre => filters.genres,
                             Pick::Year => filters.years.iter().map(i32::to_string).collect(),
                             // Not asked of the server.
-                            Pick::Letter | Pick::Options => return,
+                            _ => return,
                         };
                         choice.selected = row_of(&rows, chosen.as_deref());
                         choice
@@ -1023,6 +1106,19 @@ impl Browse {
             selected: 0,
             scroll: UniformListScrollHandle::default(),
             _loading: loading,
+        });
+        cx.notify();
+    }
+
+    /// Opens a list whose rows are known, on the row that says `chosen`, or on the first.
+    fn list(&mut self, of: Pick, rows: Vec<String>, chosen: Option<&str>, cx: &mut Context<Self>) {
+        self.choice = Some(Choice {
+            of,
+            selected: row_of(&rows, chosen),
+            rows: Some(rows),
+            problem: None,
+            scroll: UniformListScrollHandle::default(),
+            _loading: Task::ready(()),
         });
         cx.notify();
     }
@@ -1071,13 +1167,13 @@ impl Browse {
             Opt::Letter => self.choose(Pick::Letter, cx),
             Opt::Genre => self.choose(Pick::Genre, cx),
             Opt::Year => self.choose(Pick::Year, cx),
-            Opt::Shown => self.change_shown(cx),
-            Opt::Order => self.change_order(cx),
+            Opt::Shown => self.choose(Pick::Shown, cx),
+            Opt::Order => self.choose(Pick::Order, cx),
             Opt::FromStart => self.open(self.level().selected, true, cx),
             Opt::SkipUnasked => self.connection.set_skips(true),
             Opt::SkipAsked => self.connection.set_skips(false),
             Opt::Switch => cx.emit(Leave::Switch),
-            Opt::SignOut => cx.emit(Leave::SignOut),
+            Opt::SignOut => self.choose(Pick::SignOut, cx),
         }
     }
 
@@ -1105,6 +1201,30 @@ impl Browse {
                 (B::Select, "search"),
                 (B::Start, "more"),
                 (B::Back, "back"),
+            ];
+            // From home there is no way back.
+            if self.at_home() { &GRID[..6] } else { &GRID }
+        }
+    }
+
+    /// And what the keys do there, while no controller is in use.
+    fn keys_say(&self) -> &'static [(&'static str, &'static str)] {
+        let level = self.level();
+        if self.choice.is_some() {
+            &[("enter", "pick"), ("esc", "close")]
+        } else if level.search.is_some() {
+            &[("enter", "open"), ("alt-enter", "about"), ("esc", "back")]
+        } else if level.about.is_some() {
+            &[("enter", "open"), ("m", "more"), ("esc", "back")]
+        } else {
+            const GRID: [(&str, &str); 7] = [
+                ("enter", "open"),
+                ("w", "watched"),
+                ("i", "about"),
+                ("f", "favourite"),
+                ("/", "search"),
+                ("m", "more"),
+                ("esc", "back"),
             ];
             // From home there is no way back.
             if self.at_home() { &GRID[..6] } else { &GRID }
@@ -1233,6 +1353,22 @@ impl Browse {
             Pick::Year => level.year = picked.and_then(|year| year.parse().ok()),
             Pick::Letter => return self.jump(picked, cx),
             Pick::Options => return self.option(picked, cx),
+            Pick::Shown => {
+                let only = picked.as_deref().and_then(shown_from);
+                return self.set_shown(only.unwrap_or(Only::Everything), cx);
+            }
+            Pick::Order => {
+                let order = Order::ALL
+                    .into_iter()
+                    .find(|order| Some(order.label()) == picked.as_deref());
+                return self.set_order(order.unwrap_or(Order::Name), cx);
+            }
+            Pick::SignOut => {
+                if picked.is_some() {
+                    cx.emit(Leave::SignOut);
+                }
+                return cx.notify();
+            }
         }
         (level.selected, level.moved) = (0, false);
         level.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -1258,7 +1394,11 @@ impl Browse {
             div()
                 .p_2()
                 .text_sm()
-                .text_color(if wrong { rgb(0xfca5a5) } else { rgb(0x9ca3af) })
+                .text_color(if wrong {
+                    rgb(theme::WRONG)
+                } else {
+                    rgb(theme::TEXT_QUIET)
+                })
                 .child(words)
                 .into_any_element()
         };
@@ -1287,12 +1427,20 @@ impl Browse {
                 .w(px(260.))
                 .p_1()
                 .rounded_lg()
-                .bg(rgb(0x111827))
+                .bg(rgb(theme::SURFACE))
                 .border_1()
-                .border_color(rgb(0x374151))
+                .border_color(rgb(theme::LINE))
                 // A click here is for the list, not for the cards behind it.
                 .occlude()
                 .debug_selector(|| "choice".to_owned())
+                .child(
+                    div()
+                        .px_2()
+                        .py_1()
+                        .text_xs()
+                        .text_color(rgb(theme::TEXT_QUIET))
+                        .child(choice.of.title()),
+                )
                 .child(body),
         )
     }
@@ -1320,12 +1468,12 @@ impl Browse {
                 // The row the keys are on has a ring; the pointer's only the shade.
                 .border_1()
                 .border_color(if Some(index) == selected {
-                    rgb(0x60a5fa).into()
+                    rgb(theme::ACCENT).into()
                 } else {
                     gpui::transparent_black()
                 })
-                .when(Some(index) == selected, |row| row.bg(rgb(0x1f2937)))
-                .hover(|style| style.bg(rgb(0x1f2937)))
+                .when(Some(index) == selected, |row| row.bg(rgb(theme::RAISED)))
+                .hover(|style| style.bg(rgb(theme::RAISED)))
                 .child(name)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(choice) = &mut this.choice {
@@ -1640,14 +1788,13 @@ impl Browse {
         };
         let page = level.details.as_ref().map_or_else(String::new, |details| {
             format!(
-                " page={:?} credits={:?} hint={:?}",
+                " page={:?} credits={:?} buttons={:?}",
                 facts(details),
                 credits(&details.people),
-                level
-                    .items
-                    .first()
-                    .map(|item| page_hint(item, None))
-                    .unwrap_or_default()
+                level.items.first().map_or_else(Vec::new, |item| {
+                    let acts = page_acts(item);
+                    acts.into_iter().map(|(_, says)| says).collect()
+                })
             )
         });
         println!(
@@ -1952,11 +2099,39 @@ impl Browse {
                 None => return,
             },
         }
+        self.search_soon(cx);
+    }
+
+    /// Asks the server for what is searched for once the typing has paused.
+    fn search_soon(&mut self, cx: &mut Context<Self>) {
         // Replacing the task drops the wait that was running.
         self.level_mut().loading = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SEARCH_PAUSE).await;
             this.update(cx, |this, cx| this.reload(cx)).ok();
         });
+    }
+
+    /// A click on a key of the board.
+    fn board_click(&mut self, row: usize, column: usize, cx: &mut Context<Self>) {
+        let Some(board) = &mut self.keyboard else {
+            return;
+        };
+        let typed = board.click(row, column);
+        if typed == Typed::Done {
+            self.keyboard = None;
+        }
+        cx.notify();
+        let Some(term) = &mut self.level_mut().search else {
+            return;
+        };
+        match typed {
+            Typed::Text(character) => term.push(character),
+            Typed::Erase => {
+                term.pop();
+            }
+            _ => return,
+        }
+        self.search_soon(cx);
     }
 
     /// Back up one level, unless this is home.
@@ -2066,6 +2241,7 @@ impl Browse {
         let blur = picture.and_then(|picture| picture.blur.clone());
         let loaded = picture.and_then(|picture| picture.loaded.clone());
         let item = self.card_item(index)?;
+        let pictureless = picture.is_none();
         let selected = index == self.level().selected;
         let (progress, played) = (progress(item), item.user_data.played);
         let favourite = item.user_data.favorite;
@@ -2099,12 +2275,12 @@ impl Browse {
                     .h(px(shape.height))
                     .rounded_md()
                     .overflow_hidden()
-                    .bg(rgb(0x1f2937))
+                    .bg(rgb(theme::RAISED))
                     .border_2()
                     .border_color(if selected {
-                        rgb(0x60a5fa)
+                        rgb(theme::ACCENT)
                     } else {
-                        rgb(0x0b0f19)
+                        rgb(theme::GROUND)
                     })
                     // The picture covers the blur once it is there.
                     .children(
@@ -2118,6 +2294,21 @@ impl Browse {
                             .size_full()
                             .object_fit(ObjectFit::Cover)
                     }))
+                    // Nothing to show, and nothing on its way: the name, large and quiet.
+                    .when(pictureless, |picture| {
+                        picture.child(
+                            div()
+                                .size_full()
+                                .p_3()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_center()
+                                .text_color(rgb(theme::TEXT_QUIET))
+                                .line_clamp(3)
+                                .child(item.name.clone()),
+                        )
+                    })
                     // Seen to the end: a mark in the corner.
                     .when(played, |picture| {
                         picture.child(
@@ -2127,8 +2318,10 @@ impl Browse {
                                 .right_1()
                                 .p(px(2.))
                                 .rounded_full()
-                                .bg(rgb(0x2563eb))
-                                .child(Icon::Check.element().size_3().text_color(rgb(0xffffff))),
+                                .bg(rgb(theme::ACCENT_FILL))
+                                .child(
+                                    Icon::Check.element().size_3().text_color(rgb(theme::WHITE)),
+                                ),
                         )
                     })
                     // A favourite: a heart in the other corner.
@@ -2140,8 +2333,10 @@ impl Browse {
                                 .left_1()
                                 .p(px(2.))
                                 .rounded_full()
-                                .bg(rgba(0x00000099))
-                                .child(Icon::Heart.element().size_3().text_color(rgb(0xf87171))),
+                                .bg(rgba(theme::SHADE))
+                                .child(
+                                    Icon::Heart.element().size_3().text_color(rgb(theme::HEART)),
+                                ),
                         )
                     })
                     // Left in the middle: how far, along the bottom.
@@ -2152,19 +2347,21 @@ impl Browse {
                             .right_0()
                             .bottom_0()
                             .h(px(4.))
-                            .bg(rgba(0x00000099))
-                            .child(div().h_full().w(relative(progress)).bg(rgb(0x60a5fa)))
+                            .bg(rgba(theme::SHADE))
+                            .child(div().h_full().w(relative(progress)).bg(rgb(theme::ACCENT)))
                     })),
             )
             .child(
                 div()
                     .h(px(NAME_HEIGHT))
                     .overflow_hidden()
+                    .line_height(px(NAME_LINE))
+                    .line_clamp(2)
                     .text_sm()
                     .text_color(if selected {
-                        rgb(0xf9fafb)
+                        rgb(theme::TEXT)
                     } else {
-                        rgb(0xd1d5db)
+                        rgb(theme::TEXT_SOFT)
                     })
                     .child(name),
             );
@@ -2219,7 +2416,7 @@ impl Browse {
                         .px(px(EDGE))
                         .pb_2()
                         .text_sm()
-                        .text_color(rgb(0x9ca3af))
+                        .text_color(rgb(theme::TEXT_QUIET))
                         .child(name),
                 )
                 .child(
@@ -2255,7 +2452,7 @@ impl Browse {
             }
         }
         let level = self.level();
-        let quiet = rgb(0x9ca3af);
+        let quiet = rgb(theme::TEXT_QUIET);
         let mut words = div().flex_1().min_w_0().flex().flex_col().gap_3();
         if let Some(item) = level.items.first() {
             words = words.child(div().text_2xl().child(label(item, true)));
@@ -2277,10 +2474,7 @@ impl Browse {
                 );
         }
         if let Some(item) = level.items.first() {
-            words = words.child(div().text_sm().text_color(rgb(0x60a5fa)).child(page_hint(
-                item,
-                cx.try_global::<pad::InUse>().map(|in_use| in_use.0),
-            )));
+            words = words.child(self.page_buttons(item, cx));
         }
         let mut page = div()
             .id("page")
@@ -2322,6 +2516,104 @@ impl Browse {
         page
     }
 
+    /// The buttons of a page about `item`: what the keys do with the page's own card, to
+    /// click. Each names its key, or a controller's button, while the selection is on that
+    /// card and the key would do the same.
+    fn page_buttons(&self, item: &MediaItem, cx: &mut Context<Self>) -> Div {
+        let on_own = self.level().selected == 0;
+        let kind = cx.try_global::<pad::InUse>().map(|in_use| in_use.0);
+        let acts = page_acts(item);
+        let plays = acts.first().is_some_and(|(act, _)| *act == Act::Go);
+        let buttons = acts.into_iter().map(|(act, says)| {
+            let (key, button) = act.press();
+            let press = match kind {
+                Some(kind) => button.map(|button| kind.label(button)),
+                None => Some(key),
+            };
+            let lit = match act {
+                Act::Watched => item.user_data.played,
+                Act::Favourite => item.user_data.favorite,
+                Act::Go | Act::FromStart => false,
+            };
+            let icon = match act {
+                Act::Go if !item.is_folder => Some((Icon::Play, theme::WHITE)),
+                Act::Watched if lit => Some((Icon::Check, theme::ACCENT)),
+                Act::Favourite if lit => Some((Icon::Heart, theme::HEART)),
+                _ => None,
+            };
+            let name = match act {
+                Act::Go => "act-go",
+                Act::FromStart => "act-from-start",
+                Act::Watched => "act-watched",
+                Act::Favourite => "act-favourite",
+            };
+            let button = div()
+                .id(name)
+                .debug_selector(|| name.to_owned())
+                .h(px(36.))
+                .px_3()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_2()
+                .rounded_md()
+                .border_1()
+                .text_sm()
+                .cursor_pointer()
+                .children(
+                    icon.map(|(icon, colour)| icon.element().size_4().text_color(rgb(colour))),
+                )
+                .child(says)
+                .children(press.filter(|_| on_own).map(legend::cap))
+                .on_click(cx.listener(move |this, _, _, cx| match act {
+                    Act::Go => this.open(0, false, cx),
+                    Act::FromStart => this.open(0, true, cx),
+                    Act::Watched | Act::Favourite => {
+                        // The page's own item, wherever the selection is.
+                        this.level_mut().selected = 0;
+                        let mark = if act == Act::Watched {
+                            Mark::Watched
+                        } else {
+                            Mark::Favourite
+                        };
+                        this.toggle(mark, cx);
+                    }
+                }));
+            // One of them leads: the one enter is for.
+            if act == Act::Go {
+                button
+                    .bg(rgb(theme::ACCENT_FILL))
+                    .border_color(rgb(theme::ACCENT_FILL))
+                    .text_color(rgb(theme::WHITE))
+                    .hover(|style| style.bg(rgb(theme::ACCENT_FILL_OVER)))
+            } else {
+                button
+                    .bg(rgb(theme::SURFACE))
+                    .border_color(rgb(if lit {
+                        theme::ACCENT
+                    } else {
+                        theme::LINE_STRONG
+                    }))
+                    .hover(|style| style.bg(rgb(theme::RAISED)))
+            }
+        });
+        div()
+            .pt_1()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .children(buttons)
+            .when(!plays, |row| {
+                row.child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(theme::TEXT_QUIET))
+                        .child("This does not play here."),
+                )
+            })
+    }
+
     /// What is said about where the user is: a problem (`true`), or how much there is.
     fn status(&self) -> (String, bool) {
         let level = self.level();
@@ -2347,7 +2639,7 @@ impl Browse {
     }
 
     /// The line at the top: the way back if there is one, where the user is, and the status.
-    fn heading(&self, cx: &mut Context<Self>) -> Div {
+    fn heading(&self, wide: bool, cx: &mut Context<Self>) -> Div {
         let back = (!self.at_home()).then(|| {
             div()
                 .id("back")
@@ -2355,80 +2647,100 @@ impl Browse {
                 .p_1()
                 .rounded_md()
                 .cursor_pointer()
-                .hover(|style| style.bg(rgb(0x1f2937)))
-                .child(Icon::Back.element().size_5().text_color(rgb(0xf9fafb)))
+                .hover(|style| style.bg(rgb(theme::RAISED)))
+                .child(Icon::Back.element().size_5().text_color(rgb(theme::TEXT)))
                 .on_click(cx.listener(|this, _, _, cx| this.back(cx)))
         });
-        // At home, at the far end of the line: who is signed in, and the ways out.
-        let way_out = |id: &'static str, label: &'static str, how: Leave| {
+        // At home, at the far end of the line: who is signed in. The ways out are in the
+        // list of what else there is, where a stray click does not find them.
+        let who = self.at_home().then(|| {
+            div()
+                .px_2()
+                .text_sm()
+                .text_color(rgb(theme::TEXT_SOFT))
+                .debug_selector(|| "signed-in".to_owned())
+                .child(self.connection.who().1)
+        });
+        // What the keys reach that a pointer has to find: the search, and what else there is.
+        let tool = |id: &'static str, icon: Icon, label: &'static str| {
             div()
                 .id(id)
                 .debug_selector(move || id.to_owned())
+                .h(px(32.))
                 .px_2()
-                .py_1()
-                .rounded_md()
-                .text_sm()
-                .text_color(rgb(0x9ca3af))
-                .cursor_pointer()
-                .hover(|style| style.bg(rgb(0x1f2937)))
-                .child(label)
-                .on_click(cx.listener(move |_, _, _, cx| cx.emit(how)))
-        };
-        let leave = self.at_home().then(|| {
-            div()
                 .flex()
+                .flex_none()
                 .items_center()
-                .child(
-                    div()
-                        .px_2()
-                        .text_sm()
-                        .debug_selector(|| "signed-in".to_owned())
-                        .child(self.connection.who().1),
-                )
-                .child(way_out("switch-user", "Switch user", Leave::Switch))
-                .child(way_out("sign-out", "Sign out", Leave::SignOut))
+                .gap_1()
+                .rounded_md()
+                .text_sm()
+                .text_color(rgb(theme::TEXT_SOFT))
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(theme::RAISED)))
+                .child(icon.element().size_4().text_color(rgb(theme::TEXT_SOFT)))
+                .child(label)
+        };
+        let searching = self.level().search.is_some();
+        let search = (!searching).then(|| {
+            tool("search", Icon::Search, "Search")
+                .on_click(cx.listener(|this, _, _, cx| this.search(cx)))
         });
-        // In a library, at the far end of the line: which items and in what order. A click
-        // on either changes it.
-        let choice = |id: &'static str, label: String| {
+        let more = (!searching).then(|| {
+            tool("more", Icon::More, "More")
+                .on_click(cx.listener(|this, _, _, cx| this.choose(Pick::Options, cx)))
+        });
+        // In a library, before those: which items, in what order, narrowed down by what.
+        // Each says what it is of and what is chosen, and a click opens the list to pick
+        // from. Not in a narrow window: they are all in the list of what else there is.
+        let level = self.level();
+        let choices = level.sortable && wide;
+        let choice = |id: &'static str, of: Pick, chosen: String| {
+            // The way to a letter is no choice that stays made: it says where it goes.
+            let name = if of == Pick::Letter {
+                "Go to"
+            } else {
+                of.title()
+            };
             div()
                 .id(id)
                 .debug_selector(move || id.to_owned())
+                .h(px(28.))
                 .px_2()
-                .py_1()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_1()
                 .rounded_md()
+                .border_1()
+                .border_color(rgb(theme::LINE))
                 .text_sm()
-                .text_color(rgb(0x9ca3af))
                 .cursor_pointer()
-                .hover(|style| style.bg(rgb(0x1f2937)))
-                .child(label)
+                .hover(|style| style.bg(rgb(theme::RAISED)))
+                .child(div().text_color(rgb(theme::TEXT_QUIET)).child(name))
+                .child(div().text_color(rgb(theme::TEXT)).child(chosen))
+                .on_click(cx.listener(move |this, _, _, cx| this.choose(of, cx)))
         };
-        let shown = self.level().sortable.then(|| {
-            choice("shown", shown_label(self.only).to_owned())
-                .on_click(cx.listener(|this, _, _, cx| this.change_shown(cx)))
-        });
-        let order = self.level().sortable.then(|| {
-            choice("order", self.order.label().to_owned())
-                .on_click(cx.listener(|this, _, _, cx| this.change_order(cx)))
-        });
-        // And what they are narrowed down by. A click opens the list to pick from.
-        let level = self.level();
-        let narrowed = |of: Pick, by: Option<String>| by.unwrap_or_else(|| of.first().to_owned());
-        // And, while names give the order, the way to a letter.
-        let letter = (level.sortable && self.order == Order::Name).then(|| {
-            choice("letter", "A–Z".to_owned())
-                .on_click(cx.listener(|this, _, _, cx| this.choose(Pick::Letter, cx)))
-        });
-        let genre = level.sortable.then(|| {
-            choice("genre", narrowed(Pick::Genre, level.genre.clone()))
-                .on_click(cx.listener(|this, _, _, cx| this.choose(Pick::Genre, cx)))
-        });
-        let year = level.sortable.then(|| {
+        let any = |by: Option<String>| by.unwrap_or_else(|| "any".to_owned());
+        // While names give the order, the way to a letter.
+        let letter = (choices && self.order == Order::Name)
+            .then(|| choice("letter", Pick::Letter, "A–Z".to_owned()));
+        let genre = choices.then(|| choice("genre", Pick::Genre, any(level.genre.clone())));
+        let year = choices.then(|| {
             let by = level.year.map(|year| year.to_string());
-            choice("year", narrowed(Pick::Year, by))
-                .on_click(cx.listener(|this, _, _, cx| this.choose(Pick::Year, cx)))
+            choice("year", Pick::Year, any(by))
         });
+        let shown =
+            choices.then(|| choice("shown", Pick::Shown, shown_label(self.only).to_owned()));
+        let order = choices.then(|| choice("order", Pick::Order, self.order.label().to_owned()));
         let (status, wrong) = self.status();
+        // Something went wrong: a way to ask again, for whoever has no better idea.
+        let again = (wrong && level.problem.is_some()).then(|| {
+            tool("again", Icon::Again, "Try again").on_click(cx.listener(|this, _, _, cx| {
+                this.level_mut().problem = None;
+                this.reload(cx);
+                cx.notify();
+            }))
+        });
         div()
             .flex_none()
             .h(px(52.))
@@ -2447,25 +2759,34 @@ impl Browse {
                     .flex()
                     .items_center()
                     .rounded_md()
-                    .bg(rgb(0x111827))
+                    .bg(rgb(theme::SURFACE))
                     .border_1()
-                    .border_color(rgb(0x60a5fa))
+                    .border_color(rgb(theme::ACCENT))
                     .child(term.clone())
-                    .child(div().w(px(1.)).h(px(18.)).bg(rgb(0xf9fafb)))
+                    .child(div().w(px(1.)).h(px(18.)).bg(rgb(theme::TEXT)))
             }))
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
+                    .truncate()
                     .text_sm()
-                    .text_color(if wrong { rgb(0xfca5a5) } else { rgb(0x9ca3af) })
+                    .text_color(if wrong {
+                        rgb(theme::WRONG)
+                    } else {
+                        rgb(theme::TEXT_QUIET)
+                    })
                     .child(status),
             )
+            .children(again)
             .children(letter)
             .children(genre)
             .children(year)
             .children(shown)
             .children(order)
-            .children(leave)
+            .children(search)
+            .children(more)
+            .children(who)
     }
 }
 
@@ -2481,7 +2802,9 @@ impl Render for Browse {
         } else {
             Shape::of(&self.level().items)
         };
-        self.columns = shape.columns(f32::from(window.viewport_size().width));
+        let width = f32::from(window.viewport_size().width);
+        self.columns = shape.columns(width);
+        let wide = width >= NARROW;
         let cards: AnyElement = if self.at_home() {
             self.home(window, cx).into_any_element()
         } else if self.level().about.is_some() {
@@ -2505,8 +2828,8 @@ impl Render for Browse {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(0x0b0f19))
-            .text_color(rgb(0xf9fafb))
+            .bg(rgb(theme::GROUND))
+            .text_color(rgb(theme::TEXT))
             .track_focus(&self.focus)
             .relative()
             .key_context(if searching && self.keyboard.is_some() {
@@ -2559,7 +2882,9 @@ impl Render for Browse {
                 this.open(this.level().selected, true, cx);
             }))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
-            .on_action(cx.listener(|_, _: &SignOut, _, cx| cx.emit(Leave::SignOut)))
+            .on_action(cx.listener(|this, _: &SignOut, _, cx| {
+                this.choose(Pick::SignOut, cx);
+            }))
             .on_action(cx.listener(|_, _: &SwitchUser, _, cx| cx.emit(Leave::Switch)))
             .on_action(cx.listener(|this, _: &ToggleWatched, _, cx| {
                 this.toggle(Mark::Watched, cx);
@@ -2567,32 +2892,43 @@ impl Render for Browse {
             .on_action(cx.listener(|this, _: &ToggleFavourite, _, cx| {
                 this.toggle(Mark::Favourite, cx);
             }))
-            .child(self.heading(cx))
+            .child(self.heading(wide, cx))
             .child(cards)
-            // What a controller's buttons do, once one has been used; the board of keys
-            // has a line of its own.
-            .children(
-                pad::legend(self.pad_says(), cx)
-                    .filter(|_| self.keyboard.is_none())
-                    .map(|legend| {
-                        div()
-                            .flex_none()
-                            .h(px(26.))
-                            .px(px(EDGE))
-                            .flex()
-                            .items_center()
-                            .text_xs()
-                            .text_color(rgb(0x9ca3af))
-                            .debug_selector(|| "pad-legend".to_owned())
-                            .child(legend)
-                    }),
-            )
+            // What to press here: the keys, or a controller's buttons once one has been
+            // used. The board of keys has a line of its own.
+            .children(self.keyboard.is_none().then(|| {
+                div()
+                    .flex_none()
+                    .h(px(32.))
+                    .px(px(EDGE))
+                    .flex()
+                    .items_center()
+                    .overflow_hidden()
+                    .child(legend::line(self.pad_says(), self.keys_say(), cx))
+            }))
             .children(self.keyboard.filter(|_| searching).map(|keyboard| {
                 let in_use = cx.try_global::<pad::InUse>();
                 keyboard.render(
                     in_use.map_or(pad::Kind::default(), |in_use| in_use.0),
                     false,
+                    |row, column| {
+                        Box::new(cx.listener(move |this, _, _, cx| {
+                            this.board_click(row, column, cx);
+                        }))
+                    },
                 )
+            }))
+            // A click beside a list that is open closes it, and is for nothing under it.
+            .children(self.choice.is_some().then(|| {
+                div()
+                    .id("beside-choice")
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.choice = None;
+                        cx.notify();
+                    }))
             }))
             .children(self.choice_list(cx))
     }
@@ -2852,28 +3188,31 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_page_says_what_enter_will_do() {
+    fn a_page_has_a_button_for_what_enter_will_do() {
+        let said = |item: &MediaItem| -> Vec<String> {
+            let acts = page_acts(item);
+            acts.into_iter().map(|(_, says)| says).collect()
+        };
         let mut movie = item(ItemKind::Movie, "A film");
         movie.playable = Some(MediaKind::Video);
-        assert_eq!(page_hint(&movie, None), "enter plays it");
-        assert_eq!(
-            page_hint(&movie, Some(pad::Kind::PlayStation)),
-            "✕ plays it"
-        );
+        assert_eq!(said(&movie), ["Play", "Mark watched", "Add to favourites"]);
         movie.user_data.played = true;
-        assert_eq!(page_hint(&movie, None), "watched · enter plays it again");
+        movie.user_data.favorite = true;
+        assert_eq!(said(&movie), ["Play again", "Watched", "Favourite"]);
+        // Left in the middle: going on leads, and starting over is offered beside it.
         movie.user_data.resume_position = Duration::from_secs(93);
-        assert_eq!(
-            page_hint(&movie, None),
-            "left off at 1:33 · enter goes on from there · shift-enter starts it over"
-        );
-        assert_eq!(
-            page_hint(&movie, Some(pad::Kind::Xbox)),
-            "left off at 1:33 · A goes on from there · Menu has starting over"
-        );
+        let acts = page_acts(&movie);
+        assert_eq!(acts[0], (Act::Go, "Resume from 1:33".to_owned()));
+        assert_eq!(acts[1], (Act::FromStart, "Play from the start".to_owned()));
         let mut series = item(ItemKind::Series, "A show");
         series.is_folder = true;
-        assert_eq!(page_hint(&series, None), "enter opens it");
+        assert_eq!(said(&series)[0], "Open");
+        // What does not play here has the marks only.
+        let book = item(ItemKind::Movie, "Not a film");
+        assert_eq!(said(&book), ["Mark watched", "Add to favourites"]);
+        // Every button has a key, and all but starting over a controller's button.
+        assert_eq!(Act::FromStart.press(), ("shift-enter", None));
+        assert_eq!(Act::Watched.press(), ("w", Some(pad::Button::West)));
     }
 
     #[test]

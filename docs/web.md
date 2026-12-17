@@ -82,7 +82,7 @@ at the machine with the browser's own tools. So:
   what is trusted as much as the server itself. Under a path of the Jellyfin server's own
   address the server's web client and its plugins are such scripts: they hold a token of
   their own there already;
-- on a machine that is shared, sign out when done ("Sign out" at home): that takes the token
+- on a machine that is shared, sign out when done ("More" at home, then "Sign out"): that takes the token
   out of the page's storage and ends it on the server.
 
 The token also goes into two kinds of address, because a page cannot send it otherwise: the

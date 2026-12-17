@@ -18,7 +18,8 @@ Jellyfin client on GPUI (desktop + web).
   `target/web` (`dev` after it: quick, not optimized), `node web/smoke.mjs` signs in to the test
   server from a browser without a window and plays (`--engine=firefox`, `webkit`), and
   `node web/look.mjs <folder for pictures> [steps]` does what it is told there and saves
-  pictures of the page: `key:`, `type:`, `click:`, `pad:` and the rest are in its head.
+  pictures of the page: `key:`, `type:`, `click:`, `pad:` and the rest are in its head
+  (`--size=760x600` for a narrow one).
   `node web/bench.mjs` measures the page beside the server's own web client and prints a
   table for `docs/bench/`. The page takes in its address what the program takes on its
   command line (`?item=S02E02`).
@@ -73,7 +74,9 @@ Jellyfin client on GPUI (desktop + web).
   controller: `accept`, `back`, `start`, `lb` and the rest of `Button::name` in
   `crates/app/src/pad.rs`), `close` and `quit` can stand among them.
   The player's keys are in `crates/app/src/keys.rs`
-  (docs/decisions/0018, 0032), the grid's in `crates/blitfin/src/browse.rs`. How many times
+  (docs/decisions/0018, 0032), the grid's in `crates/blitfin/src/browse.rs`. There `m` opens
+  the list of more, and `ctrl-shift-o` asks before it signs out: `down enter` after it
+  (docs/decisions/0057). How many times
   `down` it is from the top of home to the libraries depends on the window's width; `end` is
   the last card there, the server's folder for playlists, so `end left enter` opens the last
   library ("Stacks" on the test server) and `end left left left enter` the first, Movies;
@@ -132,5 +135,8 @@ Jellyfin client on GPUI (desktop + web).
   `spikes/fixtures/jellyfin_setup.py` makes the server pick up what was added, make the
   small pictures a seek bar shows (docs/decisions/0033), puts together a playlist
   ("Spike Mix") and a collection ("Spike Pair"), and makes a second user, `guest`.
+- A screen writes out no colour: they have names in `crates/app/src/theme.rs`. What the keys
+  or a controller's buttons do on a screen is said by `legend::line` (`crates/app/src/legend.rs`),
+  and whatever a key does there has something to click as well (docs/decisions/0057).
 - Logging goes through the `log` crate. Never log an address with its query or a header: both
   can carry an access token.

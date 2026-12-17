@@ -1,3 +1,4 @@
+use crate::theme;
 use crate::{
     icons::{Icon, Icons},
     keys, pad,
@@ -300,6 +301,47 @@ enum Menu {
     /// Audio tracks, or subtitles.
     Tracks(TrackKind),
     Quality,
+}
+
+impl Menu {
+    /// What the list is of, said above its rows.
+    fn title(self) -> &'static str {
+        match self {
+            Self::Tracks(TrackKind::Audio) => "Audio",
+            Self::Tracks(_) => "Subtitles",
+            Self::Quality => "Quality",
+        }
+    }
+}
+
+/// What a button that is only a picture is for, and its key: shown by the pointer that
+/// rests on it. The last says whether the button is in the bar along the bottom.
+struct Tip(&'static str, &'static str, bool);
+
+/// How much nothing hangs under the name of a button of the bar. GPUI puts what it shows at
+/// the pointer, to its lower right, and over it only where the window ends: with this much
+/// more to it, it ends there from anywhere in the bar, and the name stands clear over the
+/// bar, not on the buttons beside.
+const TIP_LIFT: f32 = 44.;
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let name = div()
+            .px_2()
+            .py_1()
+            .flex()
+            .items_center()
+            .gap_2()
+            .rounded_md()
+            .bg(rgba(theme::OVER))
+            .border_1()
+            .border_color(rgb(theme::LINE))
+            .text_sm()
+            .text_color(rgb(theme::TEXT))
+            .child(self.0)
+            .child(crate::legend::cap(self.1));
+        div().when(self.2, |tip| tip.pb(px(TIP_LIFT))).child(name)
+    }
 }
 
 /// What a row of an open list does when it is picked.
@@ -920,9 +962,9 @@ impl PlayerView {
             .py_2()
             .rounded_lg()
             .cursor_pointer()
-            .bg(rgba(0x111827f2))
-            .hover(|style| style.bg(rgb(0x374151)))
-            .text_color(rgb(0xf9fafb))
+            .bg(rgba(theme::OVER))
+            .hover(|style| style.bg(rgb(theme::LINE)))
+            .text_color(rgb(theme::TEXT))
             .text_sm()
             // A click here is for the card, not for the picture behind it.
             .occlude()
@@ -970,8 +1012,8 @@ impl PlayerView {
                 .py_1()
                 .rounded_md()
                 .cursor_pointer()
-                .bg(rgba(0xffffff1a))
-                .hover(|style| style.bg(rgba(0xffffff33)))
+                .bg(rgba(theme::ON_PICTURE))
+                .hover(|style| style.bg(rgba(theme::ON_PICTURE_HOVER)))
                 .child(label)
         };
         div()
@@ -985,15 +1027,15 @@ impl PlayerView {
             .gap_2()
             .p_3()
             .rounded_lg()
-            .bg(rgba(0x111827f2))
-            .text_color(rgb(0xf9fafb))
+            .bg(rgba(theme::OVER))
+            .text_color(rgb(theme::TEXT))
             .text_sm()
             // A click here is for the card, not for the picture behind it.
             .occlude()
             .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
             .child(
                 div()
-                    .text_color(rgb(0x9ca3af))
+                    .text_color(rgb(theme::TEXT_QUIET))
                     .child(format!("Next in {seconds} s")),
             )
             .child(title)
@@ -1310,7 +1352,7 @@ impl PlayerView {
             let mark = Icon::Check
                 .element()
                 .size_4()
-                .text_color(rgb(0x60a5fa))
+                .text_color(rgb(theme::ACCENT))
                 .when(!row.on, |mark| mark.invisible());
             let (selector, pick) = (row.selector, row.pick);
             div()
@@ -1328,12 +1370,12 @@ impl PlayerView {
                 // The row the keys are on has a ring; the pointer's only the shade.
                 .border_1()
                 .border_color(if index == self.menu_row {
-                    rgb(0x60a5fa).into()
+                    rgb(theme::ACCENT).into()
                 } else {
                     gpui::transparent_black()
                 })
-                .when(index == self.menu_row, |row| row.bg(rgba(0xffffff26)))
-                .hover(|style| style.bg(rgba(0xffffff26)))
+                .when(index == self.menu_row, |row| row.bg(rgba(theme::ROW_LIT)))
+                .hover(|style| style.bg(rgba(theme::ROW_LIT)))
                 .child(mark)
                 .child(row.name)
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -1348,20 +1390,38 @@ impl PlayerView {
             .right_3()
             .bottom(px(68.))
             .max_h(window.viewport_size().height - px(80.))
-            .overflow_y_scroll()
-            .track_scroll(&self.menu_scroll)
             .min_w(px(200.))
             .flex()
             .flex_col()
             .p_1()
             .rounded_lg()
-            .bg(rgba(0x111827f2))
-            .text_color(rgb(0xf9fafb))
+            .bg(rgba(theme::OVER))
+            .text_color(rgb(theme::TEXT))
             .text_sm()
             // A click here is for the list, not for what is behind it.
             .occlude()
             .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
-            .children(rows)
+            // What the list is of stays in place over the rows, which scroll under it.
+            .child(
+                div()
+                    .flex_none()
+                    .px_3()
+                    .py_1()
+                    .text_xs()
+                    .text_color(rgb(theme::TEXT_QUIET))
+                    .child(menu.title()),
+            )
+            .child(
+                div()
+                    .id("menu-rows")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.menu_scroll)
+                    .flex()
+                    .flex_col()
+                    .children(rows),
+            )
     }
 
     /// Answers what the session asks for until it asks for nothing more, then tells the source
@@ -1559,12 +1619,13 @@ impl PlayerView {
                 .debug_selector(|| "back".to_owned())
                 .p_1()
                 .rounded_md()
-                .bg(rgba(0x111827d9))
+                .bg(rgba(theme::OVER_THIN))
                 .cursor_pointer()
-                .hover(|style| style.bg(rgb(0x374151)))
+                .hover(|style| style.bg(rgb(theme::LINE)))
                 // A click here is for the button, not for the picture behind it.
                 .occlude()
-                .child(Icon::Back.element().size_5().text_color(rgb(0xf9fafb)))
+                .child(Icon::Back.element().size_5().text_color(rgb(theme::TEXT)))
+                .tooltip(|_, cx| cx.new(|_| Tip("Back", "esc", false)).into())
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(Back)))
         });
         let plate = || {
@@ -1572,8 +1633,8 @@ impl PlayerView {
                 .px_2()
                 .py_1()
                 .rounded_md()
-                .bg(rgba(0x111827d9))
-                .text_color(rgb(0xf9fafb))
+                .bg(rgba(theme::OVER_THIN))
+                .text_color(rgb(theme::TEXT))
                 .text_sm()
         };
         div()
@@ -1596,7 +1657,7 @@ impl PlayerView {
             .children(
                 self.problem
                     .clone()
-                    .map(|problem| plate().text_color(rgb(0xfca5a5)).child(problem)),
+                    .map(|problem| plate().text_color(rgb(theme::WRONG)).child(problem)),
             )
             // What a controller's buttons do, once one has been used.
             .children(pad::legend(says, cx).map(|legend| {
@@ -1617,16 +1678,27 @@ impl PlayerView {
             .as_ref()
             .is_some_and(|session| session.queue().len() > 1);
         let wide = window.viewport_size().width >= px(NARROW);
-        let button = |name: &'static str, icon: Icon| {
+        // Each says what it is for and its key to the pointer that rests on it. The one
+        // whose list is open is lit.
+        let open = self.menu;
+        let button = |name: &'static str, icon: Icon, says: &'static str, key: &'static str| {
+            let lit = match name {
+                "audio" => open == Some(Menu::Tracks(TrackKind::Audio)),
+                "subtitles" => open == Some(Menu::Tracks(TrackKind::Subtitle)),
+                "quality" => open == Some(Menu::Quality),
+                _ => false,
+            };
             div()
                 .id(name)
                 .debug_selector(|| name.to_owned())
                 .flex_none()
-                .p_1()
+                .p_2()
                 .rounded_md()
                 .cursor_pointer()
-                .hover(|style| style.bg(rgba(0xffffff26)))
-                .child(icon.element().size_5().text_color(rgb(0xf9fafb)))
+                .when(lit, |button| button.bg(rgba(theme::ROW_LIT)))
+                .hover(|style| style.bg(rgba(theme::ROW_LIT)))
+                .child(icon.element().size_5().text_color(rgb(theme::TEXT)))
+                .tooltip(move |_, cx| cx.new(|_| Tip(says, key, true)).into())
         };
         div()
             .absolute()
@@ -1635,28 +1707,34 @@ impl PlayerView {
             .bottom_3()
             .flex()
             .items_center()
-            .gap_2()
-            .px_3()
-            .py_2()
+            .gap_1()
+            .px_2()
+            // As high as it was with smaller buttons: the seek bar keeps its place.
+            .py_1()
             .rounded_lg()
-            .bg(rgba(0x111827d9))
-            .text_color(rgb(0xf9fafb))
+            .bg(rgba(theme::OVER_THIN))
+            .text_color(rgb(theme::TEXT))
             // A click here is for the controls, not for what is behind them.
             .occlude()
             .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
             // Offered when there is more than one thing to play.
             .children(several.then(|| {
-                button("previous", Icon::Previous).on_click(
+                button("previous", Icon::Previous, "Previous", "p").on_click(
                     cx.listener(|this, _, _, cx| this.press(PlaybackCommand::Previous, cx)),
                 )
             }))
             .child(
-                button("pause", if playing { Icon::Pause } else { Icon::Play }).on_click(
-                    cx.listener(|this, _, _, cx| this.press(PlaybackCommand::TogglePause, cx)),
-                ),
+                if playing {
+                    button("pause", Icon::Pause, "Pause", "space")
+                } else {
+                    button("pause", Icon::Play, "Play", "space")
+                }
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.press(PlaybackCommand::TogglePause, cx);
+                })),
             )
             .children(several.then(|| {
-                button("next", Icon::Next)
+                button("next", Icon::Next, "Next", "n")
                     .on_click(cx.listener(|this, _, _, cx| this.press(PlaybackCommand::Next, cx)))
             }))
             .child(self.seek_bar.clone())
@@ -1666,20 +1744,24 @@ impl PlayerView {
             // controller's buttons still work.
             .children(
                 (wide && self.offers(Menu::Tracks(TrackKind::Audio))).then(|| {
-                    button("audio", Icon::Audio).on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_menu(Menu::Tracks(TrackKind::Audio), cx);
-                    }))
+                    button("audio", Icon::Audio, "Audio", "shift-a").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.toggle_menu(Menu::Tracks(TrackKind::Audio), cx);
+                        },
+                    ))
                 }),
             )
             .children(
                 (wide && self.offers(Menu::Tracks(TrackKind::Subtitle))).then(|| {
-                    button("subtitles", Icon::Subtitles).on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_menu(Menu::Tracks(TrackKind::Subtitle), cx);
-                    }))
+                    button("subtitles", Icon::Subtitles, "Subtitles", "shift-s").on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.toggle_menu(Menu::Tracks(TrackKind::Subtitle), cx);
+                        }),
+                    )
                 }),
             )
             .children(self.offers(Menu::Quality).then(|| {
-                button("quality", Icon::Quality)
+                button("quality", Icon::Quality, "Quality", "shift-q")
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Quality, cx)))
             }))
             .children((wide && volume < 1.).then(|| {
@@ -1689,25 +1771,19 @@ impl PlayerView {
                     .child(format!("{:.0}%", volume * 100.))
             }))
             .children(wide.then(|| {
-                button(
-                    "mute",
-                    if muted || volume <= 0. {
-                        Icon::Muted
-                    } else {
-                        Icon::Volume
-                    },
-                )
+                if muted || volume <= 0. {
+                    button("mute", Icon::Muted, "Sound on", "m")
+                } else {
+                    button("mute", Icon::Volume, "Mute", "m")
+                }
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx)))
             }))
             .child(
-                button(
-                    "fullscreen",
-                    if picture::is_fullscreen(window) {
-                        Icon::Windowed
-                    } else {
-                        Icon::Fullscreen
-                    },
-                )
+                if picture::is_fullscreen(window) {
+                    button("fullscreen", Icon::Windowed, "Leave full screen", "f")
+                } else {
+                    button("fullscreen", Icon::Fullscreen, "Full screen", "f")
+                }
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.toggle_fullscreen(window, cx);
                 })),
@@ -1992,6 +2068,10 @@ pub fn run<V: Render>(
     application.run(move |cx: &mut App| {
         cx.set_global(ToOpen(Some(to_open)));
         keys::bind(cx);
+        // A key of a keyboard ends what a controller began: the lines that say what to
+        // press say it in keys again.
+        cx.observe_keystrokes(|_, window, cx| pad::key_pressed(window, cx))
+            .detach();
         // A page has no way to the system's fonts; it brings the one it draws with, and
         // one of the few signs printed that that one has not (`fonts/make_signs.py`).
         #[cfg(target_arch = "wasm32")]

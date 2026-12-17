@@ -1,7 +1,7 @@
 //! The list Blit shows while it has nothing to play: the folders of one folder and the files
 //! in it that can be played, to pick from with the keys, the pointer or a controller.
 
-use app::pad;
+use app::{Icon, legend, pad, theme};
 use gpui::{
     App, Context, Div, EventEmitter, FocusHandle, KeyBinding, ScrollStrategy, Stateful, Task,
     UniformListScrollHandle, Window, actions, div, prelude::*, px, rgb, uniform_list,
@@ -219,17 +219,21 @@ impl Files {
                 .items_center()
                 .rounded_md()
                 .text_sm()
-                .text_color(rgb(if entry.folder { 0x93c5fd } else { 0xf9fafb }))
+                .text_color(rgb(if entry.folder {
+                    theme::ACCENT
+                } else {
+                    theme::TEXT
+                }))
                 .cursor_pointer()
                 // The row the keys are on has a ring; the pointer's only the shade.
                 .border_1()
                 .border_color(if on {
-                    rgb(0x60a5fa).into()
+                    rgb(theme::ACCENT).into()
                 } else {
                     gpui::transparent_black()
                 })
-                .when(on, |row| row.bg(rgb(0x1f2937)))
-                .hover(|style| style.bg(rgb(0x1f2937)))
+                .when(on, |row| row.bg(rgb(theme::RAISED)))
+                .hover(|style| style.bg(rgb(theme::RAISED)))
                 .child(name)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.selected = index;
@@ -253,10 +257,13 @@ impl Render for Files {
         };
         let count = self.entries.len();
         let body = match (&self.problem, self.read, count) {
-            (Some(problem), ..) => words(problem.clone(), 0xfca5a5),
+            (Some(problem), ..) => words(problem.clone(), theme::WRONG),
             // Soon over, and said in no words: they would only flash.
             (None, false, _) => div().into_any_element(),
-            (None, true, 0) => words("nothing to play in this folder".to_owned(), 0x9ca3af),
+            (None, true, 0) => words(
+                "nothing to play in this folder".to_owned(),
+                theme::TEXT_QUIET,
+            ),
             _ => uniform_list(
                 "files",
                 count,
@@ -271,13 +278,12 @@ impl Render for Files {
             (pad::Button::Accept, "open"),
             (pad::Button::Back, "up a folder"),
         ];
-        let legend = pad::legend(&says, cx)
-            .unwrap_or_else(|| "enter open   backspace up a folder".to_owned());
+        let keys = [("enter", "open"), ("backspace", "up a folder")];
         div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(0x0b0f19))
+            .bg(rgb(theme::GROUND))
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
@@ -299,25 +305,45 @@ impl Render for Files {
             .child(
                 div()
                     .flex_none()
-                    .px_4()
-                    .pt_4()
+                    .px_3()
+                    .pt_3()
                     .pb_2()
-                    .text_color(rgb(0xf9fafb))
-                    .debug_selector(|| "folder".to_owned())
-                    .child(self.dir.display().to_string()),
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_color(rgb(theme::TEXT))
+                    // The way up a folder, for a pointer, which has no key for it.
+                    .child(
+                        div()
+                            .id("up")
+                            .debug_selector(|| "up".to_owned())
+                            .flex_none()
+                            .p_1()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .hover(|style| style.bg(rgb(theme::RAISED)))
+                            .child(Icon::Up.element().size_5().text_color(rgb(theme::TEXT)))
+                            .on_click(cx.listener(|this, _, _, cx| this.parent(cx))),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .debug_selector(|| "folder".to_owned())
+                            .child(self.dir.display().to_string()),
+                    ),
             )
             .child(div().flex_1().min_h_0().px_2().child(body))
             .child(
                 div()
                     .flex_none()
-                    .h(px(26.))
+                    .h(px(32.))
                     .px_4()
                     .flex()
                     .items_center()
-                    .text_xs()
-                    .text_color(rgb(0x9ca3af))
+                    .overflow_hidden()
                     .debug_selector(|| "legend".to_owned())
-                    .child(legend),
+                    .child(legend::line(&says, &keys, cx)),
             )
     }
 }

@@ -4,6 +4,7 @@
 //! times a second (docs/decisions/0004).
 
 use crate::source::Previews;
+use crate::theme;
 use domain::QueueId;
 use gpui::{
     Bounds, Context, DispatchPhase, Div, EventEmitter, Image, ImageFormat, MouseButton,
@@ -142,7 +143,7 @@ impl SeekBar {
                 .bottom(px(42.))
                 .left(px(left))
                 .p(px(PICTURE_EDGE))
-                .bg(rgba(0x111827f2))
+                .bg(rgba(theme::OVER))
                 .debug_selector(|| "seek-picture".to_owned())
                 .child(
                     // A window onto the sheet, which is moved so that the one picture shows.
@@ -324,7 +325,7 @@ impl Render for SeekBar {
                     div()
                         .px_1()
                         .rounded_sm()
-                        .bg(rgba(0x111827f2))
+                        .bg(rgba(theme::OVER))
                         .text_xs()
                         .child(clock(time)),
                 )
@@ -350,7 +351,7 @@ impl Render for SeekBar {
                             .right_0()
                             .h(px(4.))
                             .rounded_full()
-                            .bg(rgba(0xffffff40)),
+                            .bg(rgba(theme::TRACK)),
                     )
                     .child(
                         div()
@@ -360,7 +361,7 @@ impl Render for SeekBar {
                             .w(relative(filled))
                             .h(px(4.))
                             .rounded_full()
-                            .bg(rgb(0xffffff)),
+                            .bg(rgb(theme::WHITE)),
                     )
                     .children(pointed)
                     .children(picture)
@@ -374,7 +375,7 @@ impl Render for SeekBar {
                                     .ml(px(-6.))
                                     .size(px(12.))
                                     .rounded_full()
-                                    .bg(rgb(0xffffff)),
+                                    .bg(rgb(theme::WHITE)),
                             )
                             .child(
                                 canvas(

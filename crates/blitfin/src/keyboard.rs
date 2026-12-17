@@ -4,10 +4,12 @@
 //! The view that has the text owns the board and shows it. While it is open that view's key
 //! context has no bindings, so every key comes to its key handler as it is and the board is
 //! asked first ([`Keyboard::key`]); a real keyboard goes on typing meanwhile.
-// ponytail: pressed by a controller only. Keys to click when a touch screen asks for them.
+// ponytail: opened by a controller only, though its keys take a click once it is there. A way
+// to open it without one when a touch screen asks for it.
 
 use app::pad::{Button, Kind};
-use gpui::{Div, div, prelude::*, px, rgb};
+use app::theme;
+use gpui::{App, ClickEvent, Div, Window, div, prelude::*, px, rgb};
 
 /// How many keys a row has.
 const ACROSS: usize = 10;
@@ -16,6 +18,9 @@ const LETTERS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm./
 const SYMBOLS: [&str; 4] = ["!@#$%^&*()", "-_=+[]{}\\|", ";:'\",.<>/?", "`~€£¥§°¿¡·"];
 /// The last row: five wide keys, two places each.
 const WIDE: [&str; 5] = ["shift", "symbols", "space", "erase", "done"];
+
+/// What a click on a key of the board does, for the view that owns the board to say.
+pub(crate) type Click = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// What a key of the board, or a button that stands for one, came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +101,13 @@ impl Keyboard {
         Some(Typed::Nothing)
     }
 
+    /// A click on the key at a place, as `render` numbers them: the board goes there and the
+    /// key is pressed.
+    pub(crate) fn click(&mut self, row: usize, column: usize) -> Typed {
+        (self.row, self.column) = (row.min(LETTERS.len()), column.min(ACROSS - 1));
+        self.press()
+    }
+
     /// Presses the key the board is on.
     fn press(&mut self) -> Typed {
         if let Some(character) = self.character(self.row, self.column) {
@@ -113,10 +125,20 @@ impl Keyboard {
     }
 
     /// The board, to lay along the bottom of a view. `fields` is whether there are other
-    /// fields to go on to; `kind` whose words to name the buttons in.
-    pub(crate) fn render(&self, kind: Kind, fields: bool) -> Div {
-        let key = |label: String, on: bool, wide: bool| {
+    /// fields to go on to; `kind` whose words to name the buttons in; `click` what a click
+    /// on the key at a row and a column does, which is to hand them to [`Keyboard::click`].
+    pub(crate) fn render(
+        &self,
+        kind: Kind,
+        fields: bool,
+        click: impl Fn(usize, usize) -> Click,
+    ) -> Div {
+        let key = |label: String, on: bool, wide: bool, row: usize, column: usize| {
             div()
+                .id(("key", row * ACROSS + column))
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(theme::RAISED)))
+                .on_click(click(row, column))
                 .h(px(36.))
                 .w(px(if wide { 92. } else { 44. }))
                 .flex()
@@ -124,8 +146,16 @@ impl Keyboard {
                 .justify_center()
                 .rounded_md()
                 .border_1()
-                .border_color(if on { rgb(0x60a5fa) } else { rgb(0x374151) })
-                .bg(if on { rgb(0x1e3a8a) } else { rgb(0x111827) })
+                .border_color(if on {
+                    rgb(theme::ACCENT)
+                } else {
+                    rgb(theme::LINE)
+                })
+                .bg(if on {
+                    rgb(theme::ACCENT_DIM)
+                } else {
+                    rgb(theme::SURFACE)
+                })
                 .child(label)
         };
         let row = || div().flex().gap(px(4.));
@@ -133,7 +163,7 @@ impl Keyboard {
             row().children((0..ACROSS).filter_map(|column| {
                 let character = self.character(at, column)?;
                 let on = (self.row, self.column) == (at, column);
-                Some(key(character.to_string(), on, false))
+                Some(key(character.to_string(), on, false, at, column))
             }))
         });
         let wide = row().children(WIDE.iter().enumerate().map(|(at, name)| {
@@ -143,7 +173,7 @@ impl Keyboard {
                 name => name,
             };
             let on = self.row == LETTERS.len() && self.column / 2 == at;
-            key(label.to_owned(), on, true)
+            key(label.to_owned(), on, true, LETTERS.len(), at * 2)
         }));
         let says = |button: Button, what: &str| format!("{} {what}", kind.label(button));
         let mut legend = vec![
@@ -170,7 +200,7 @@ impl Keyboard {
             .flex_col()
             .items_center()
             .gap(px(4.))
-            .bg(rgb(0x0f172a))
+            .bg(rgb(theme::SHELF))
             .text_sm()
             .children(characters)
             .child(wide)
@@ -178,7 +208,7 @@ impl Keyboard {
                 div()
                     .pt_1()
                     .text_xs()
-                    .text_color(rgb(0x9ca3af))
+                    .text_color(rgb(theme::TEXT_QUIET))
                     .child(legend.join("   ")),
             )
     }
@@ -266,5 +296,9 @@ mod tests {
         // What a real keyboard types is not the board's.
         assert_eq!(board.key("a"), None);
         assert_eq!(board.key("backspace"), None);
+        // A click presses the key it is on, and the board is there afterwards.
+        assert_eq!(board.click(2, 1), Typed::Text('s'));
+        assert_eq!(board.click(LETTERS.len(), 6), Typed::Erase);
+        assert_eq!(pressed(&mut board, "left padaccept"), [Typed::Text(' ')]);
     }
 }

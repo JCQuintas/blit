@@ -4,7 +4,9 @@
 //
 // usage: node look.mjs <shot directory> [--headed] [--engine=chromium|firefox|webkit]
 //            [--profile=<directory>] [--forget=<name>,<name>] [--pad[=<name>]]
-//            [--swap=<text>=<other text>] [--code=<file>] [query=...] [step ...]
+//            [--swap=<text>=<other text>] [--code=<file>] [--size=<wide>x<high>]
+//            [query=...] [step ...]
+// --size is how big the page is, 1280x720 unless said: a narrow one shows what gives way.
 // --profile keeps the browser's storage there between runs, a sign-in included.
 // --forget takes kept values out of it before the page starts, e.g. series-tracks.
 // --pad plugs in a pretend game controller, for `pad:` steps to press the buttons of;
@@ -35,7 +37,8 @@ const launch = {
   // Headless Chromium has no WebGPU adapter unless asked.
   args: engine === "chromium" ? ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-angle=metal"] : [],
 };
-const viewport = headed ? null : { width: 1280, height: 720 };
+const [width, height] = (option("size") ?? "1280x720").split("x").map(Number);
+const viewport = headed ? null : { width, height };
 const browsers = { chromium, firefox, webkit }[engine];
 const context = option("profile")
   ? await browsers.launchPersistentContext(option("profile"), { ...launch, viewport })

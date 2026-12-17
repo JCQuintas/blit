@@ -25,7 +25,7 @@ Status: accepted (2026-12-04). With it Blitfin starts without a command line: pl
   not get anywhere.
 
 - **Signing out** (added later the same day): "Sign out" at the end of home's top line, or
-  ctrl-shift-o there. The server is told (`POST /Sessions/Logout`), which makes it forget the
+  ctrl-shift-o there (since ADR 0057 under "More", and it asks first). The server is told (`POST /Sessions/Logout`), which makes it forget the
   token; the kept token and the user are removed from the store, the server staying in the
   list; then the form comes back with the address and the name filled in.
 

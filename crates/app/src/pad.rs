@@ -266,6 +266,20 @@ pub fn press_name(button: Button, key: &'static str, cx: &App) -> &'static str {
         .map_or(key, |in_use| in_use.0.label(button))
 }
 
+/// There while a button's press is on its way as a key, to tell it from a keyboard's.
+struct Arriving;
+
+impl gpui::Global for Arriving {}
+
+/// A key was pressed. If it was a keyboard's, no controller is in use any more, and what
+/// says what to press says it in keys again. For `App::observe_keystrokes`.
+pub fn key_pressed(window: &mut Window, cx: &mut App) {
+    if !cx.has_global::<Arriving>() && cx.has_global::<InUse>() {
+        cx.remove_global::<InUse>();
+        window.refresh();
+    }
+}
+
 /// Gives the window a press as the key it stands for.
 pub fn press(press: Press, window: &mut Window, cx: &mut App) {
     if cx.try_global::<InUse>() != Some(&InUse(press.kind)) {
@@ -274,7 +288,9 @@ pub fn press(press: Press, window: &mut Window, cx: &mut App) {
     }
     match Keystroke::parse(press.button.key()) {
         Ok(key) => {
+            cx.set_global(Arriving);
             window.dispatch_keystroke(key, cx);
+            cx.remove_global::<Arriving>();
         }
         // None of the names above is one GPUI refuses; a test goes through them all.
         Err(error) => log::error!("a controller's button is no key: {error}"),

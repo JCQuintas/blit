@@ -6,6 +6,7 @@
 
 mod icons;
 mod keys;
+pub mod legend;
 pub mod logging;
 mod on_top;
 pub mod pad;
@@ -13,6 +14,7 @@ mod picture;
 mod seek_bar;
 mod shot;
 mod source;
+pub mod theme;
 mod tracks;
 mod window;
 

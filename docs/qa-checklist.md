@@ -19,7 +19,8 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] Without `BLITFIN_SECRETS=file`: the token is in the system's keychain (Keychain Access on
   macOS, Seahorse or KWallet on Linux), and a second start reads it without asking, or asks
   once and then no more.
-- [ ] "Sign out" on home, by click: the form comes back; the next start shows the form too.
+- [ ] "More" on home, then "Sign out", by click: it asks, "Stay signed in" lit. That row
+  stays; "Sign out" brings the form back, and the next start shows the form too. (0057)
 - [ ] With only the address filled in, click "Or with a code…" (or shift-enter, or Y on a
   controller): a code shows. In Jellyfin's own web client, signed in, under the user's
   settings, Quick Connect: type it. Blitfin is in as that user within a couple of seconds,
@@ -36,8 +37,8 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   network, and are no servers offered when that is refused?
 - [ ] With a controller and nothing else: Y on the server found, the code typed on a
   phone, and home shows.
-- [ ] Two users: sign in as one, "Switch user" at home (click, ctrl-shift-s, or the list
-  behind the controller's start button), sign in as another. "Switch user" again: the first
+- [ ] Two users: sign in as one, "Switch user" at home (ctrl-shift-s, or in the list that
+  "More", `m` and the controller's start button open), sign in as another. "Switch user" again: the first
   is offered and lit; enter, A, or a click is home as them, with their own "Continue
   watching". Quit and start: the one used last. (0040)
 - [ ] Two servers: the same, and each is offered with its own name.
@@ -340,6 +341,9 @@ Playwright brings, without windows and without sound.
 - A level's cards take their shape from its first item (0023).
 - Picking a movie plays it at once; its page is a key away (`i`). Other clients show the page
   first. Which should it be? (0031)
+- Nothing is sized for a screen across a room: the text is 14 and 12 points whatever the
+  window. Home has the libraries last. Tracks are named as the server names them, the
+  format included. A touch screen in a browser has no way to type. (0057, "Left as it was")
 
 ## The macOS applications (0052)
 
@@ -400,10 +404,35 @@ compositor without a screen; nobody ever installed one on a desktop.
 - [ ] While a film plays, look at what the system's own monitor says the program takes of
   the processor: the tool said a sixth of one for 1080p that the hardware decodes.
 
+## What every screen offers (0057)
+
+Seen in pictures of the page, and on macOS of Blit's list, of home, of the question before
+signing out and of one button's name. Not on Linux.
+
+- [ ] Playing, outside a browser: rest the pointer on each button of the bar and on the
+  arrow back. Its name and its key show above the bar after half a second, and go when the
+  pointer does. Seen for "Full screen" alone, in a scripted run.
+- [ ] On a touch screen: a long press on a button of the bar shows its name. Never tried.
+- [ ] A page about a movie half watched: "Resume from …", "Play from the start", "Mark
+  watched", "Add to favourites", each by click. The marks change on the page at once.
+- [ ] A library: each of the bordered choices by click opens its list; a click beside the
+  list closes it and opens no card. Narrow the window under 900 points: they go, and
+  "More" has them.
+- [ ] Use a controller, then press a key: the line along the bottom is of keys again.
+  Press a button: of buttons.
+- [ ] Stop the server while home shows, then open a library: "Try again" shows; start the
+  server and click it. Never seen.
+- [ ] While a code waits to be let in: "Give up" by click. Never tried by click.
+- [ ] With a controller, in search and in the form: click the keys of the on-screen
+  keyboard with a mouse (seen in the page), and with a finger (never).
+- [ ] Start with `--item` and a name nothing has: the words, and "Go to home" by click, by
+  enter and by a controller's buttons.
+
 ## Blit's list of files (0053)
 
 - [ ] `cargo run -p blit` with nothing: the list of your folder for films. Arrows, enter,
-  backspace; a click on a row opens it; escape from what plays leads back to the list, on
+  backspace; a click on a row opens it, one on the arrow before the folder's name goes up
+  a folder (0057; the arrow seen, never clicked); escape from what plays leads back to the list, on
   that file (seen in pictures and scripted runs; the click never tried).
 - [ ] Drop a file on the window, on the list and while something plays: it plays. Drop a
   folder: it is listed. Never tried.

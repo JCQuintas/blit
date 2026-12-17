@@ -8,16 +8,27 @@ use crate::{
     server::{self, ByCode, Connection, Listed, Playing, Refused},
     sign_in::{self, Filled, SignInForm},
 };
-use app::{Back, Check, Finished, PlayerOptions, PlayerView, Request};
+use app::{Back, Check, Finished, PlayerOptions, PlayerView, Request, legend, pad, theme};
 use domain::{ItemId, MediaItem, MediaKind, QueueItem};
 use futures::StreamExt as _;
 use gpui::{
-    App, Context, Entity, Keystroke, Modifiers, Subscription, Task, Window, div, prelude::*, rgb,
-    rgba,
+    App, Context, Entity, FocusHandle, KeyBinding, Keystroke, Modifiers, Subscription, Task,
+    Window, actions, div, prelude::*, px, rgb, rgba,
 };
 use jellyfin::{ItemQuery, PlayOrder, RemoteCommand, RemoteKey};
 use player::{CommandSource, PlaybackCommand, TrackKind};
 use std::time::Duration;
+
+actions!(
+    root,
+    [
+        /// From the screen that says what was asked for could not be played, on to home.
+        GoOn
+    ]
+);
+
+/// The key context of that screen.
+const FAILED: &str = "Failed";
 
 enum Screen {
     Connecting,
@@ -64,6 +75,8 @@ pub(crate) struct Root {
     /// What another client sent to be told to whoever watches, its heading and its text,
     /// and the wait until it goes.
     said: Option<(String, String, Task<()>)>,
+    /// What has the keys while the screen says that something failed.
+    failed: FocusHandle,
 }
 
 /// How long a message stays that does not say, and the least and the most that one may ask.
@@ -80,6 +93,11 @@ impl Root {
     ) -> Self {
         browse::bind_keys(cx);
         sign_in::bind_keys(cx);
+        // Any of them leads on from what failed: there is one thing to do there.
+        cx.bind_keys(
+            ["enter", "escape", "padaccept", "padback"]
+                .map(|key| KeyBinding::new(key, GoOn, Some(FAILED))),
+        );
         let scripted = check.is_some();
         if let Some(check) = check {
             let this = cx.weak_entity();
@@ -100,6 +118,7 @@ impl Root {
             _on_quit: None,
             _remote: None,
             said: None,
+            failed: cx.focus_handle(),
         };
         this.connect(args, window, cx);
         this
@@ -175,7 +194,10 @@ impl Root {
                 self.connected(connection, window, cx);
                 match wanted {
                     Some(Ok(item)) => self.play(vec![item], 0, window, cx),
-                    Some(Err(problem)) => self.screen = Screen::Failed(problem),
+                    Some(Err(problem)) => {
+                        self.screen = Screen::Failed(problem);
+                        window.focus(&self.failed, cx);
+                    }
                     None => self.browse(window, cx),
                 }
             }
@@ -624,14 +646,14 @@ impl Root {
 }
 
 impl Render for Root {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let line = |text: String, colour: u32| {
             div()
                 .size_full()
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(rgb(0x0b0f19))
+                .bg(rgb(theme::GROUND))
                 .text_color(rgb(colour))
                 .child(text)
         };
@@ -643,14 +665,58 @@ impl Render for Root {
                     Some(address) => format!("connecting to {address}"),
                     None => "connecting to the server of last time".to_owned(),
                 };
-                line(line_of_text, 0x9ca3af).into_any_element()
+                line(line_of_text, theme::TEXT_QUIET).into_any_element()
             }
-            Screen::Failed(problem) => line(problem.clone(), 0xfca5a5).into_any_element(),
-            Screen::SigningOut => line("signing out".to_owned(), 0x9ca3af).into_any_element(),
+            // What was asked for on the way in could not be played. Whoever asked is
+            // signed in all the same: one press, of anything, leads to what there is.
+            Screen::Failed(problem) => div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_4()
+                .bg(rgb(theme::GROUND))
+                .track_focus(&self.failed)
+                .key_context(FAILED)
+                .on_action(cx.listener(|this, _: &GoOn, window, cx| this.browse(window, cx)))
+                .child(
+                    div()
+                        .max_w(px(520.))
+                        .text_center()
+                        .text_color(rgb(theme::WRONG))
+                        .child(problem.clone()),
+                )
+                .child(
+                    div()
+                        .id("go-on")
+                        .debug_selector(|| "go-on".to_owned())
+                        .h(px(36.))
+                        .px_3()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .rounded_md()
+                        .bg(rgb(theme::ACCENT_FILL))
+                        .text_color(rgb(theme::WHITE))
+                        .cursor_pointer()
+                        .hover(|style| style.bg(rgb(theme::ACCENT_FILL_OVER)))
+                        .child("Go to home")
+                        .child(legend::cap(pad::press_name(
+                            pad::Button::Accept,
+                            "enter",
+                            cx,
+                        )))
+                        .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx))),
+                )
+                .into_any_element(),
+            Screen::SigningOut => {
+                line("signing out".to_owned(), theme::TEXT_QUIET).into_any_element()
+            }
             Screen::SigningIn { form, .. } => form.clone().into_any_element(),
             Screen::Browsing => match &self.browse {
                 Some((browse, _)) => browse.clone().into_any_element(),
-                None => line(String::new(), 0x9ca3af).into_any_element(),
+                None => line(String::new(), theme::TEXT_QUIET).into_any_element(),
             },
             Screen::Playing { player, .. } => player.clone().into_any_element(),
         };
@@ -661,10 +727,10 @@ impl Render for Root {
                 .px_4()
                 .py_3()
                 .rounded_lg()
-                .bg(rgba(0x111827f2))
+                .bg(rgba(theme::OVER))
                 .border_1()
-                .border_color(rgb(0x374151))
-                .text_color(rgb(0xf9fafb))
+                .border_color(rgb(theme::LINE))
+                .text_color(rgb(theme::TEXT))
                 .flex()
                 .flex_col()
                 .gap_1()
