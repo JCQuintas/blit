@@ -13,6 +13,7 @@ pub mod pad;
 mod picture;
 mod seek_bar;
 mod shot;
+pub mod size;
 mod source;
 pub mod theme;
 mod tracks;

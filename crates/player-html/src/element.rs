@@ -89,6 +89,10 @@ struct Element {
     shown: Cell<Option<usize>>,
     /// How much of the bottom of the picture the window draws over, of its height.
     covered: Cell<f32>,
+    /// How many times as big as a browser draws them the subtitles are to be.
+    scale: Cell<f32>,
+    /// The rule that makes them so, once there has been one.
+    sized: RefCell<Option<web_sys::Element>>,
     /// Whether it was asked to be paused. A new item starts as the last one was left.
     paused: Cell<bool>,
     buffering: Cell<bool>,
@@ -160,12 +164,29 @@ impl Element {
     // ponytail: every line of the track, wherever its file put it, and back to the browser's
     // own choice afterwards. Keep a file's own places when subtitles come that have them.
     fn place(&self) {
+        self.place_lines(false);
+    }
+
+    /// The same for the lines that show now only (`shown_only`), told twice over. Chromium
+    /// draws a line where it was told to only if it was told while the line showed: one
+    /// placed before its time is drawn at the very bottom, under the controls (seen
+    /// 2026-12 in a page with no window). So each is told again as it comes.
+    fn place_lines(&self, shown_only: bool) {
         // Lines are counted from the bottom, the last being -1, and a line is no less than
-        // a twentieth of the picture's height: so big are the letters by WebVTT's rules.
-        let lines = (f64::from(self.covered.get()) / 0.05).ceil();
+        // a twentieth of the picture's height: so big are the letters by WebVTT's rules,
+        // times what was asked for.
+        let line = 0.05 * f64::from(self.scale.get());
+        let lines = (f64::from(self.covered.get()) / line).ceil();
         for subtitles in self.subtitles.borrow().iter() {
             // Subtitles that are off have no lines to speak of.
-            let Some(cues) = subtitles.track().and_then(|text| text.cues()) else {
+            let cues = subtitles.track().and_then(|text| {
+                if shown_only {
+                    text.active_cues()
+                } else {
+                    text.cues()
+                }
+            });
+            let Some(cues) = cues else {
                 continue;
             };
             for at in 0..cues.length() {
@@ -173,11 +194,40 @@ impl Element {
                     continue;
                 };
                 if lines > 0. {
+                    // Told something else first: the same place again is nothing told.
+                    if shown_only {
+                        cue.set_line_auto_keyword(AutoKeyword::Auto);
+                    }
                     cue.set_line_f64(-1. - lines);
                 } else {
                     cue.set_line_auto_keyword(AutoKeyword::Auto);
                 }
             }
+        }
+    }
+
+    /// Has the browser draw subtitles as big as asked: by a rule in the page, which is the
+    /// one way to tell it. The video fills the page, so a twentieth of the page's height
+    /// is what a browser takes by itself; with nothing asked there is no rule, and the
+    /// browser's own choice stands.
+    fn size(&self) {
+        let scale = self.scale.get();
+        let mut sized = self.sized.borrow_mut();
+        if sized.is_none() && scale != 1. {
+            let rule = document().ok().and_then(|document| {
+                let rule = document.create_element("style").ok()?;
+                document.body()?.append_child(&rule).ok()?;
+                Some(rule)
+            });
+            *sized = rule;
+        }
+        if let Some(rule) = sized.as_ref() {
+            let says = if scale == 1. {
+                String::new()
+            } else {
+                format!("video::cue{{font-size:calc(5vh*{scale:.2})}}")
+            };
+            rule.set_text_content(Some(&says));
         }
     }
 
@@ -407,6 +457,8 @@ impl HtmlPlayer {
                 subtitles: RefCell::new(Vec::new()),
                 shown: Cell::new(None),
                 covered: Cell::new(0.),
+                scale: Cell::new(1.),
+                sized: RefCell::new(None),
                 paused: Cell::new(false),
                 buffering: Cell::new(false),
                 refused: refused.into_js_value().unchecked_into(),
@@ -506,6 +558,9 @@ impl Player for HtmlPlayer {
         subtitles.set_src(url.as_str());
         // Its lines are there once its file is, which is fetched when it is first shown.
         hear(&self.element, &subtitles, "load", |this, _| this.place());
+        hear(&self.element, &subtitles, "cuechange", |this, _| {
+            this.place_lines(true);
+        });
         if self.element.video.append_child(&subtitles).is_err() {
             return;
         }
@@ -524,6 +579,13 @@ impl Player for HtmlPlayer {
 
     fn set_covered_bottom(&mut self, fraction: f32) {
         self.element.covered.set(fraction);
+        self.element.place();
+    }
+
+    fn set_subtitle_scale(&mut self, times: f32) {
+        self.element.scale.set(times);
+        self.element.size();
+        // A line is as high as its letters: how many keep clear of the controls changes.
         self.element.place();
     }
 

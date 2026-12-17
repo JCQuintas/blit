@@ -66,4 +66,5 @@ Linux: see `docs/linux-runs.md`.
 - A long plot runs as long as it is; nothing folds it.
 - Going from a series' page into the series shows its name twice in the line at the top.
 - Whether picking a movie should show its page first, as other clients do, is a question for
-  whoever uses it (`docs/qa-checklist.md`).
+  whoever uses it (`docs/qa-checklist.md`). Asked on 2026-12-17: it plays at once, as here
+  (ADR 0058).

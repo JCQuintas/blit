@@ -391,6 +391,12 @@ impl Player for MpvPlayer {
         self.set("sub-pos", &format!("{position:.1}"));
     }
 
+    fn set_subtitle_scale(&mut self, times: f32) {
+        // Text, and what a file styles itself (`sub-ass-override` is `scale` unless
+        // somebody's own settings say otherwise). Not pictures: mpv has nothing for those.
+        self.set("sub-scale", &format!("{times:.2}"));
+    }
+
     fn select_track(&mut self, kind: TrackKind, id: Option<TrackId>) {
         let property = match kind {
             TrackKind::Video => "vid",
@@ -794,6 +800,21 @@ fn redact_addresses(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::redact_addresses;
+
+    #[test]
+    fn mpv_takes_how_big_subtitles_are_to_be() {
+        use player::Player as _;
+        let mut player = super::MpvPlayer::without_output(|_| {}).unwrap();
+        let scale = |player: &super::MpvPlayer| {
+            let said = player.core.get_string("sub-scale");
+            said.and_then(|said| said.parse::<f64>().ok())
+        };
+        assert_eq!(scale(&player), Some(1.));
+        player.set_subtitle_scale(1.5);
+        assert_eq!(scale(&player), Some(1.5));
+        player.set_subtitle_scale(1.);
+        assert_eq!(scale(&player), Some(1.));
+    }
 
     #[test]
     fn the_query_of_an_address_never_reaches_the_log() {

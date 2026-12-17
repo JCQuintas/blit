@@ -25,6 +25,8 @@ actions!(
         ListUp,
         ListDown,
         ListPick,
+        ListLess,
+        ListMore,
         Skip
     ]
 );
@@ -52,6 +54,14 @@ pub(crate) const PAD_LIST_LEGEND: [(crate::pad::Button, &str); 2] = [
     (crate::pad::Button::Back, "close"),
 ];
 
+/// And while the list is on a row of steps, such as the size of subtitles.
+pub(crate) const PAD_STEPS_LEGEND: [(crate::pad::Button, &str); 4] = [
+    (crate::pad::Button::Left, "smaller"),
+    (crate::pad::Button::Right, "bigger"),
+    (crate::pad::Button::Accept, "next size"),
+    (crate::pad::Button::Back, "close"),
+];
+
 /// And while a stretch of what plays can be skipped: accept does that, start still pauses.
 pub(crate) const PAD_SKIP_LEGEND: [(crate::pad::Button, &str); 2] = [
     (crate::pad::Button::Accept, "skip"),
@@ -73,6 +83,11 @@ pub(crate) const KEYS_LEGEND: [(&str, &str); 8] = [
 
 /// And while a list is open, and while a stretch can be skipped.
 pub(crate) const KEYS_LIST_LEGEND: [(&str, &str); 2] = [("enter", "pick"), ("esc", "close")];
+pub(crate) const KEYS_STEPS_LEGEND: [(&str, &str); 3] = [
+    ("left right", "smaller, bigger"),
+    ("enter", "next size"),
+    ("esc", "close"),
+];
 pub(crate) const KEYS_SKIP_LEGEND: [(&str, &str); 2] = [("enter", "skip"), ("space", "pause")];
 
 /// The key context of the player window's root.
@@ -136,6 +151,8 @@ pub(crate) fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("up", ListUp, list),
         KeyBinding::new("down", ListDown, list),
+        KeyBinding::new("left", ListLess, list),
+        KeyBinding::new("right", ListMore, list),
         KeyBinding::new("enter", ListPick, list),
         KeyBinding::new("padaccept", ListPick, list),
         KeyBinding::new("escape", Back, list),

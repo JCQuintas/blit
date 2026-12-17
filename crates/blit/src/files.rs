@@ -1,10 +1,10 @@
 //! The list Blit shows while it has nothing to play: the folders of one folder and the files
 //! in it that can be played, to pick from with the keys, the pointer or a controller.
 
-use app::{Icon, legend, pad, theme};
+use app::{Icon, legend, pad, size::sized, theme};
 use gpui::{
     App, Context, Div, EventEmitter, FocusHandle, KeyBinding, ScrollStrategy, Stateful, Task,
-    UniformListScrollHandle, Window, actions, div, prelude::*, px, rgb, uniform_list,
+    UniformListScrollHandle, Window, actions, div, prelude::*, rgb, uniform_list,
 };
 use std::{
     ops::Range,
@@ -212,7 +212,7 @@ impl Files {
             };
             let row = div()
                 .id(("file", index))
-                .h(px(ROW))
+                .h(sized(ROW))
                 .w_full()
                 .px_3()
                 .flex()
@@ -348,7 +348,7 @@ impl Render for Files {
             .child(
                 div()
                     .flex_none()
-                    .h(px(32.))
+                    .h(sized(32.))
                     .px_4()
                     .flex()
                     .items_center()

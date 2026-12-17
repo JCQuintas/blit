@@ -51,6 +51,7 @@ struct Shared {
     paused: bool,
     rate: f64,
     covered_bottom: f32,
+    subtitle_scale: f32,
     can_pass_through: bool,
 }
 
@@ -92,6 +93,7 @@ impl FakePlayer {
             paused: false,
             rate: 1.,
             covered_bottom: 0.,
+            subtitle_scale: 1.,
             can_pass_through: false,
         }));
         (
@@ -186,6 +188,11 @@ impl Player for FakePlayer {
         lock(&self.shared).covered_bottom = fraction;
     }
 
+    /// Kept likewise.
+    fn set_subtitle_scale(&mut self, times: f32) {
+        lock(&self.shared).subtitle_scale = times;
+    }
+
     fn attach_surface(&mut self, surface: VideoSurface) -> Result<()> {
         self.note(Call::AttachSurface(surface));
         Ok(())
@@ -230,6 +237,11 @@ impl FakeHandle {
     /// What the player was last told about how much of the picture's bottom is covered.
     pub fn covered_bottom(&self) -> f32 {
         lock(&self.shared).covered_bottom
+    }
+
+    /// How big the player was last told to draw subtitles, in times its own size.
+    pub fn subtitle_scale(&self) -> f32 {
+        lock(&self.shared).subtitle_scale
     }
 
     pub fn calls(&self) -> Vec<Call> {

@@ -8,8 +8,8 @@
 // to open it without one when a touch screen asks for it.
 
 use app::pad::{Button, Kind};
-use app::theme;
-use gpui::{App, ClickEvent, Div, Window, div, prelude::*, px, rgb};
+use app::{size::sized, theme};
+use gpui::{App, ClickEvent, Div, Window, div, prelude::*, rgb};
 
 /// How many keys a row has.
 const ACROSS: usize = 10;
@@ -140,8 +140,8 @@ impl Keyboard {
                 // Not the key the board is on: that one keeps its own colour.
                 .when(!on, |key| key.hover(|style| style.bg(rgb(theme::RAISED))))
                 .on_click(click(row, column))
-                .h(px(36.))
-                .w(px(if wide { 92. } else { 44. }))
+                .h(sized(36.))
+                .w(sized(if wide { 92. } else { 44. }))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -159,7 +159,7 @@ impl Keyboard {
                 })
                 .child(label)
         };
-        let row = || div().flex().gap(px(4.));
+        let row = || div().flex().gap(sized(4.));
         let characters = (0..LETTERS.len()).map(|at| {
             row().children((0..ACROSS).filter_map(|column| {
                 let character = self.character(at, column)?;
@@ -201,7 +201,7 @@ impl Keyboard {
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(4.))
+            .gap(sized(4.))
             .bg(rgb(theme::SHELF))
             .text_sm()
             .children(characters)

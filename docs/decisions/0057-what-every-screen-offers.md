@@ -55,8 +55,9 @@ are the ones there were.
 
 - **Sizes for a screen across a room.** Everything is in fixed points, the text 14 and 12
   of them. A setting for a scale, or one that follows a controller's use, is a decision
-  about the whole look.
-- **The order of home**: the libraries come last, under every shelf of what is new.
+  about the whole look. (Decided since: six steps to pick from, ADR 0058.)
+- **The order of home**: the libraries come last, under every shelf of what is new. (Asked
+  since, and it stays: ADR 0058.)
 - **A way to the on-screen keyboard without a controller.** Its keys take a click now,
   but only a controller opens it: a touch screen in a browser has no way to type.
 - **Tracks are named as the server names them**, the format included ("English - SUBRIP").
@@ -94,8 +95,8 @@ Not seen: a long press, "Give up" by a click, any of it on Linux. They are in
 | 2 | a page had no buttons | buttons |
 | 3 | the list of more, and skipping intros unasked, were a controller's alone | `m`, "More" |
 | 4 | watched, favourite, from the start had nothing to click | the page's buttons; "about" has a mark on the card (second review) |
-| 5 | nothing is sized for a couch | left |
-| 6 | libraries last at home | left |
+| 5 | nothing is sized for a couch | left; since then six steps to pick from (ADR 0058) |
+| 6 | libraries last at home | left; asked since, and it stays (ADR 0058) |
 | 7 | waiting for a code had nothing to click to stop | "Give up" |
 | 8 | the on-screen keys took no click | they do; opening them is left |
 | 9 | no line of what keys do | the line |

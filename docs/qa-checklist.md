@@ -340,10 +340,12 @@ Playwright brings, without windows and without sound.
 - The form's text field has no cursor to move and no selection (0028).
 - A level's cards take their shape from its first item (0023).
 - Picking a movie plays it at once; its page is a key away (`i`). Other clients show the page
-  first. Which should it be? (0031)
-- Nothing is sized for a screen across a room: the text is 14 and 12 points whatever the
-  window. Home has the libraries last. Tracks are named as the server names them, the
-  format included. A touch screen in a browser has no way to type. (0057, "Left as it was")
+  first. Asked, and it stays so. (0031, 0058)
+- Home has the libraries last (asked, and it stays so: 0058). Tracks are named as the
+  server names them, the format included. A touch screen in a browser has no way to
+  type. (0057, "Left as it was")
+- Are six steps the right ones, and the last big enough, on a television that the system
+  does not scale? The subtitles' steps are less steep than the screen's: right so? (0058)
 
 ## The macOS applications (0052)
 
@@ -435,6 +437,34 @@ signing out and of one button's name. Not on Linux.
   keyboard with a mouse (seen in the page), and with a finger (never).
 - [ ] Start with `--item` and a name nothing has: the words, and "Go to home" by click, by
   enter and by a controller's buttons.
+
+## How big everything is (0058)
+
+Seen in pictures of the page in three browsers, and on macOS of home at one step and of a
+line of subtitles at two. Not on Linux, and on no television.
+
+- [ ] On a television, from where one sits: "More", "Size", each of the six steps with a
+  controller (left, right, and the button that accepts for the next). Everything grows,
+  nothing is cut off, the cards still fill the width. Which step reads well from there?
+- [ ] At a big step make the window small: nothing grows past what fits, down to a window
+  of 640 by 360 points, and grows back as the window does. Full screen too.
+- [ ] Sign out at a big step: the form is as big as it fits whole. `cmd -` and `cmd +`
+  (`ctrl` elsewhere), the two upper buttons of a controller, a click on a bar. With a
+  controller the on-screen keys show whole under the form at every step.
+- [ ] Quit and start: the step is kept. In a browser: load the page again.
+- [ ] Play something with subtitles, change the screen's size: the subtitles follow. Then
+  the list of subtitles, "Size", another step: they change alone, at once, while it
+  plays. Change the screen's size again: they stay. "Same size as everything else": they
+  follow again. In both programs; Blit forgets it when it quits.
+- [ ] The same in a browser, with the bar of controls showing: the line stays clear of the
+  bar at every step, from the first moment it shows (seen in Chromium, Firefox, WebKit
+  without a window).
+- [ ] Subtitles with a look of their own (ASS), outside a browser, at a big step: are they
+  where they belong, or pushed out of place? Never tried: the test media has none.
+- [ ] Subtitles that are pictures (the French and German ones of the test season's last
+  episode): they stay as big as they are, whatever the step. Is that missed?
+- [ ] A film narrower than the window in a browser (a tall window): the subtitles are
+  sized by the window's height, not the picture's. Too big?
 
 ## Blit's list of files (0053)
 

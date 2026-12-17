@@ -3,6 +3,7 @@
 //! Its own view with its own state, because the position is the one thing that changes several
 //! times a second (docs/decisions/0004).
 
+use crate::size::{sized, times};
 use crate::source::Previews;
 use crate::theme;
 use domain::QueueId;
@@ -128,37 +129,41 @@ impl SeekBar {
 
     /// The picture of the moment `time`, which the pointer is at `at` of the way along the
     /// bar, once its sheet is here.
-    fn picture(&self, at: f32, time: Duration) -> Option<Div> {
+    fn picture(&self, at: f32, time: Duration, times: f32) -> Option<Div> {
         let (_, previews) = self.previews.as_ref()?;
         let shown = previews.thumbnails;
         let (sheet, column, row) = shown.at(time)?;
         let image = self.sheets.get(&sheet)?.clone()?;
         let height = PICTURE_WIDTH * shown.height as f32 / shown.width as f32;
         // Around the pointer, and no further out than the bar's ends.
-        let (bar, outer) = (f32::from(self.width), PICTURE_WIDTH + 2. * PICTURE_EDGE);
+        // In the lengths this is written in, which the window may draw bigger.
+        let (bar, outer) = (
+            f32::from(self.width) / times,
+            PICTURE_WIDTH + 2. * PICTURE_EDGE,
+        );
         let left = (bar * at - outer / 2.).clamp(0., (bar - outer).max(0.));
         Some(
             div()
                 .absolute()
-                .bottom(px(42.))
-                .left(px(left))
-                .p(px(PICTURE_EDGE))
+                .bottom(sized(42.))
+                .left(sized(left))
+                .p(sized(PICTURE_EDGE))
                 .bg(rgba(theme::OVER))
                 .debug_selector(|| "seek-picture".to_owned())
                 .child(
                     // A window onto the sheet, which is moved so that the one picture shows.
                     div()
                         .relative()
-                        .w(px(PICTURE_WIDTH))
-                        .h(px(height))
+                        .w(sized(PICTURE_WIDTH))
+                        .h(sized(height))
                         .overflow_hidden()
                         .child(
                             img(image)
                                 .absolute()
-                                .left(px(-(column as f32) * PICTURE_WIDTH))
-                                .top(px(-(row as f32) * height))
-                                .w(px(shown.columns as f32 * PICTURE_WIDTH))
-                                .h(px(shown.rows as f32 * height))
+                                .left(sized(-(column as f32) * PICTURE_WIDTH))
+                                .top(sized(-(row as f32) * height))
+                                .w(sized(shown.columns as f32 * PICTURE_WIDTH))
+                                .h(sized(shown.rows as f32 * height))
                                 .object_fit(ObjectFit::Fill),
                         ),
                 ),
@@ -194,7 +199,9 @@ impl SeekBar {
     /// that moment shows with it.
     pub(crate) fn pointing(&self) -> Option<String> {
         let (at, time) = self.drag.or(self.hover).zip(self.pointed_at())?;
-        let picture = self.picture(at, time).map_or("", |_| " with its picture");
+        let picture = self
+            .picture(at, time, 1.)
+            .map_or("", |_| " with its picture");
         Some(format!("{}{picture}", clock(time)))
     }
 
@@ -307,17 +314,18 @@ impl Render for SeekBar {
             (shown.as_secs_f32() / length.as_secs_f32()).clamp(0., 1.)
         });
         let view = cx.weak_entity();
-        let label = || div().flex_none().min_w(px(40.)).text_sm();
+        let label = || div().flex_none().min_w(sized(40.)).text_sm();
         // The time under the pointer, said above it.
         let pointed = self.drag.or(self.hover).zip(self.pointed_at());
-        let picture = pointed.and_then(|(at, time)| self.picture(at, time));
+        let times = times(window);
+        let picture = pointed.and_then(|(at, time)| self.picture(at, time, times));
         let pointed = pointed.map(|(at, time)| {
             div()
                 .absolute()
-                .bottom(px(22.))
+                .bottom(sized(22.))
                 .left(relative(at))
-                .ml(px(-POINTED_WIDTH / 2.))
-                .w(px(POINTED_WIDTH))
+                .ml(sized(-POINTED_WIDTH / 2.))
+                .w(sized(POINTED_WIDTH))
                 .flex()
                 .justify_center()
                 .debug_selector(|| "seek-time".to_owned())
@@ -341,25 +349,25 @@ impl Render for SeekBar {
                 div()
                     .relative()
                     .flex_1()
-                    .h(px(16.))
+                    .h(sized(16.))
                     .debug_selector(|| "seek-track".to_owned())
                     .child(
                         div()
                             .absolute()
-                            .top(px(6.))
+                            .top(sized(6.))
                             .left_0()
                             .right_0()
-                            .h(px(4.))
+                            .h(sized(4.))
                             .rounded_full()
                             .bg(rgba(theme::TRACK)),
                     )
                     .child(
                         div()
                             .absolute()
-                            .top(px(6.))
+                            .top(sized(6.))
                             .left_0()
                             .w(relative(filled))
-                            .h(px(4.))
+                            .h(sized(4.))
                             .rounded_full()
                             .bg(rgb(theme::WHITE)),
                     )
@@ -370,10 +378,10 @@ impl Render for SeekBar {
                             .child(
                                 div()
                                     .absolute()
-                                    .top(px(2.))
+                                    .top(sized(2.))
                                     .left(relative(filled))
-                                    .ml(px(-6.))
-                                    .size(px(12.))
+                                    .ml(sized(-6.))
+                                    .size(sized(12.))
                                     .rounded_full()
                                     .bg(rgb(theme::WHITE)),
                             )

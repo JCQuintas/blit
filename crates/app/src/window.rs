@@ -1,3 +1,4 @@
+use crate::size::sized;
 use crate::theme;
 use crate::{
     icons::{Icon, Icons},
@@ -340,7 +341,9 @@ impl Render for Tip {
             .text_color(rgb(theme::TEXT))
             .child(self.0)
             .child(crate::legend::cap(self.1));
-        div().when(self.2, |tip| tip.pb(px(TIP_LIFT))).child(name)
+        div()
+            .when(self.2, |tip| tip.pb(sized(TIP_LIFT)))
+            .child(name)
     }
 }
 
@@ -359,6 +362,10 @@ enum MenuPick {
     Passthrough,
     /// The window small and above the others, or as it was.
     Mini,
+    /// Subtitles at this step of their own.
+    SubtitleSize(usize),
+    /// Or as big as everything else again.
+    SubtitleSizeFollows,
 }
 
 /// A row of an open list.
@@ -370,6 +377,13 @@ struct MenuEntry {
     /// It is what is on now.
     on: bool,
     pick: MenuPick,
+}
+
+impl MenuEntry {
+    /// A row of steps to pick from, not one thing to pick.
+    fn is_steps(&self) -> bool {
+        matches!(self.pick, MenuPick::SubtitleSize(_))
+    }
 }
 
 /// How a [`PlayerView`] is to behave.
@@ -472,6 +486,8 @@ pub struct PlayerView {
     /// What the player was last told about how much of the picture's bottom the controls
     /// cover, to tell it only when that changes.
     covered: f32,
+    /// The sizes picked, as the player was last told the subtitles' (docs/decisions/0058).
+    sizes: crate::size::Sizes,
     options: PlayerOptions,
     _seeks: Subscription,
     /// Where the picture goes in this window. Declared after `session` so the player, which
@@ -538,6 +554,7 @@ impl PlayerView {
             go_on_from: None,
             located: HashMap::new(),
             covered: 0.,
+            sizes: crate::size::picked(cx),
             options,
             _seeks: seeks,
             picture: None,
@@ -608,7 +625,52 @@ impl PlayerView {
         if self.passthrough {
             session.set_passthrough(true);
         }
+        if self.sizes.subtitle_scale() != 1. {
+            session.set_subtitle_scale(self.sizes.subtitle_scale());
+        }
         self.session = Some(session);
+    }
+
+    /// Takes the sizes that are picked now, and tells the player the subtitles' if it is
+    /// another than it knows.
+    fn take_sizes(&mut self, cx: &App) {
+        let sizes = crate::size::picked(cx);
+        if sizes.subtitle_scale() != self.sizes.subtitle_scale()
+            && let Some(session) = &mut self.session
+        {
+            session.set_subtitle_scale(sizes.subtitle_scale());
+        }
+        self.sizes = sizes;
+    }
+
+    /// Subtitles at a step of their own, or at the screen's again for `None`. The open
+    /// list stays, on its row of steps: what was picked shows under the eyes.
+    fn size_subtitles(&mut self, step: Option<usize>, cx: &mut Context<Self>) {
+        crate::size::pick_subtitles(step, cx);
+        self.take_sizes(cx);
+        if let Some(menu) = self.menu {
+            let rows = self.menu_entries(menu);
+            let steps = rows.iter().position(MenuEntry::is_steps);
+            self.menu_row = steps.unwrap_or(0);
+            self.menu_scroll.scroll_to_item(self.menu_row);
+        }
+        self.wake(cx);
+        cx.notify();
+    }
+
+    /// Whether the open list is on a row of steps, where left and right pick.
+    fn on_steps(&self) -> bool {
+        let rows = self.menu.map(|menu| self.menu_entries(menu));
+        let row = rows.as_ref().and_then(|rows| rows.get(self.menu_row));
+        row.is_some_and(MenuEntry::is_steps)
+    }
+
+    /// One step smaller or bigger, where the open list is on such a row.
+    fn menu_step(&mut self, up: bool, cx: &mut Context<Self>) {
+        if self.on_steps() {
+            let step = crate::size::beside(self.sizes.subtitles(), up);
+            self.size_subtitles(Some(step), cx);
+        }
     }
 
     /// Asks the source what to play first, and plays it.
@@ -889,7 +951,14 @@ impl PlayerView {
         // With subtitles of the source's among them, the next one is the next row of
         // their list: none, the player's, the source's.
         if kind == TrackKind::Subtitle && !self.source_drawn().is_empty() {
-            let rows = self.menu_entries(Menu::Tracks(kind));
+            let mut rows = self.menu_entries(Menu::Tracks(kind));
+            // Not the rows of how big they are.
+            rows.retain(|row| {
+                !matches!(
+                    row.pick,
+                    MenuPick::SubtitleSize(_) | MenuPick::SubtitleSizeFollows
+                )
+            });
             let on = rows.iter().position(|row| row.on).unwrap_or(0);
             return self.menu_pick(rows[(on + 1) % rows.len()].pick, window, cx);
         }
@@ -959,7 +1028,7 @@ impl PlayerView {
             .debug_selector(|| "skip".to_owned())
             .absolute()
             .right_3()
-            .bottom(px(68.))
+            .bottom(sized(68.))
             .px_3()
             .py_2()
             .rounded_lg()
@@ -1030,8 +1099,8 @@ impl PlayerView {
             .debug_selector(|| "next-up".to_owned())
             .absolute()
             .right_3()
-            .bottom(px(68.))
-            .max_w(px(360.))
+            .bottom(sized(68.))
+            .max_w(sized(360.))
             .flex()
             .flex_col()
             .gap_2()
@@ -1297,6 +1366,26 @@ impl PlayerView {
                 pick: MenuPick::Passthrough,
             });
         }
+        // How big subtitles are, after them: by itself the size of everything else.
+        if menu == Menu::Tracks(TrackKind::Subtitle) {
+            rows.push(MenuEntry {
+                key: usize::MAX / 2,
+                selector: "subtitle-size".to_owned(),
+                name: "Size".to_owned(),
+                on: false,
+                // Picked as a row it goes on to the next step, and round.
+                pick: MenuPick::SubtitleSize(crate::size::after(self.sizes.subtitles())),
+            });
+            if self.sizes.subtitles_own() {
+                rows.push(MenuEntry {
+                    key: usize::MAX / 2 + 1,
+                    selector: "subtitle-size-follows".to_owned(),
+                    name: "Same size as everything else".to_owned(),
+                    on: false,
+                    pick: MenuPick::SubtitleSizeFollows,
+                });
+            }
+        }
         if menu == Menu::Quality && self.offers_mini() {
             rows.push(MenuEntry {
                 key: usize::MAX,
@@ -1325,9 +1414,13 @@ impl PlayerView {
         cx.notify();
     }
 
-    /// Does what a row is for, and closes the list.
+    /// Does what a row is for, and closes the list, unless the row is of sizes.
     fn menu_pick(&mut self, pick: MenuPick, window: &mut Window, cx: &mut Context<Self>) {
-        self.menu = None;
+        match pick {
+            MenuPick::SubtitleSize(step) => return self.size_subtitles(Some(step), cx),
+            MenuPick::SubtitleSizeFollows => return self.size_subtitles(None, cx),
+            _ => self.menu = None,
+        }
         match pick {
             MenuPick::Mini => self.toggle_mini(window, cx),
             MenuPick::Track(kind, to) => self.press(PlaybackCommand::SelectTrack(kind, to), cx),
@@ -1341,6 +1434,8 @@ impl PlayerView {
                 }
                 self.source.set_passthrough(self.passthrough);
             }
+            // Done above.
+            MenuPick::SubtitleSize(_) | MenuPick::SubtitleSizeFollows => {}
         }
         cx.notify();
     }
@@ -1364,6 +1459,12 @@ impl PlayerView {
                 .size_4()
                 .text_color(rgb(theme::ACCENT))
                 .when(!row.on, |mark| mark.invisible());
+            let steps = row.is_steps().then(|| {
+                let pick = cx.listener(|this, step: &usize, _, cx| {
+                    this.size_subtitles(Some(*step), cx);
+                });
+                crate::size::steps("subtitle-steps", self.sizes.subtitles(), pick)
+            });
             let (selector, pick) = (row.selector, row.pick);
             div()
                 .id(("menu-row", row.key))
@@ -1387,7 +1488,20 @@ impl PlayerView {
                 .when(index == self.menu_row, |row| row.bg(rgba(theme::ROW_LIT)))
                 .hover(|style| style.bg(rgba(theme::ROW_LIT)))
                 .child(mark)
-                .child(row.name)
+                .child(div().flex_1().child(row.name))
+                // A line over the row of steps: what follows is no track to pick.
+                .when(steps.is_some(), |row| {
+                    row.relative().mt_1().child(
+                        div()
+                            .absolute()
+                            .top(px(-3.))
+                            .left_2()
+                            .right_2()
+                            .h(px(1.))
+                            .bg(rgb(theme::LINE)),
+                    )
+                })
+                .children(steps)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.menu_pick(pick, window, cx);
                 }))
@@ -1398,9 +1512,9 @@ impl PlayerView {
             .debug_selector(|| "menu".to_owned())
             .absolute()
             .right_3()
-            .bottom(px(68.))
-            .max_h(window.viewport_size().height - px(80.))
-            .min_w(px(200.))
+            .bottom(sized(68.))
+            .max_h(window.viewport_size().height - px(80. * crate::size::times(window)))
+            .min_w(sized(200.))
             .flex()
             .flex_col()
             .p_1()
@@ -1616,14 +1730,18 @@ impl PlayerView {
     /// The top of the window: the way back if there is one, what plays, and what went wrong if
     /// anything did.
     fn heading(&self, cx: &mut Context<Self>) -> Div {
-        let says: &[(pad::Button, &str)] = if self.menu.is_some() {
+        let says: &[(pad::Button, &str)] = if self.on_steps() {
+            &keys::PAD_STEPS_LEGEND
+        } else if self.menu.is_some() {
             &keys::PAD_LIST_LEGEND
         } else if self.skippable().is_some() {
             &keys::PAD_SKIP_LEGEND
         } else {
             &keys::PAD_LEGEND
         };
-        let keys: &[(&str, &str)] = if self.menu.is_some() {
+        let keys: &[(&str, &str)] = if self.on_steps() {
+            &keys::KEYS_STEPS_LEGEND
+        } else if self.menu.is_some() {
             &keys::KEYS_LIST_LEGEND
         } else if self.skippable().is_some() {
             &keys::KEYS_SKIP_LEGEND
@@ -1697,7 +1815,7 @@ impl PlayerView {
             .session
             .as_ref()
             .is_some_and(|session| session.queue().len() > 1);
-        let wide = window.viewport_size().width >= px(NARROW);
+        let wide = window.viewport_size().width >= px(NARROW * crate::size::times(window));
         // Each says what it is for and its key to the pointer that rests on it. The one
         // whose list is open is lit.
         let open = self.menu;
@@ -1921,11 +2039,12 @@ impl Render for PlayerView {
             picture.sync(window);
         }
         self.fullscreen = picture::is_fullscreen(window);
+        self.take_sizes(cx);
         let shown = self.controls_shown(cx);
         // Subtitles keep clear of the control bar while it shows.
         let height = f32::from(window.viewport_size().height);
         let covered = if shown && height > 0. {
-            CONTROLS_HEIGHT / height
+            CONTROLS_HEIGHT * crate::size::times(window) / height
         } else {
             0.
         };
@@ -1971,6 +2090,8 @@ impl Render for PlayerView {
             .on_action(cx.listener(|this, _: &keys::ListPick, window, cx| {
                 this.menu_pick_row(window, cx);
             }))
+            .on_action(cx.listener(|this, _: &keys::ListLess, _, cx| this.menu_step(false, cx)))
+            .on_action(cx.listener(|this, _: &keys::ListMore, _, cx| this.menu_step(true, cx)))
             .on_action(cx.listener(|this, _: &keys::Skip, _, cx| this.skip(cx)))
             .on_action(cx.listener(|this, _: &keys::TogglePause, _, cx| {
                 this.press(PlaybackCommand::TogglePause, cx);
@@ -3180,7 +3301,10 @@ mod tests {
         // The ways to move go through the list and no further than its ends, and nothing
         // plays differently for it.
         press(B::Down, cx);
-        assert_eq!(list(cx).1, 1);
+        press(B::Down, cx);
+        // The last row is of how big they are.
+        assert_eq!(list(cx).1, 2);
+        press(B::Up, cx);
         press(B::Up, cx);
         press(B::Up, cx);
         press(B::Right, cx);
@@ -3299,6 +3423,58 @@ mod tests {
             picked.borrow()[2],
             (item, TrackKind::Subtitle, Some("Words".to_owned()))
         );
+    }
+
+    #[gpui::test]
+    fn subtitles_are_as_big_as_everything_else_until_they_are_sized(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+        handle.emit(offers(1, Some(1)));
+        hear(&view, &handle, cx);
+        let step = |cx: &mut VisualTestContext| cx.update(|_, cx| crate::size::picked(cx));
+        assert_eq!(handle.subtitle_scale(), 1.);
+
+        // The screen's step is theirs, and the player is told.
+        cx.update(|_, cx| crate::size::pick_screen(2, cx));
+        cx.run_until_parked();
+        assert_eq!(handle.subtitle_scale(), 1.3);
+
+        // The last row of their list is of their size. Right and left pick, the list
+        // stays, and from then on the screen's step is not theirs.
+        cx.simulate_keystrokes("shift-s end");
+        cx.simulate_keystrokes("down down");
+        assert!(cx.debug_bounds("subtitle-size").is_some());
+        assert_eq!(cx.debug_bounds("subtitle-size-follows"), None);
+        cx.simulate_keystrokes("right");
+        cx.run_until_parked();
+        assert_eq!((step(cx).subtitles(), step(cx).subtitles_own()), (3, true));
+        assert_eq!(handle.subtitle_scale(), 1.5);
+        assert!(view.read_with(cx, |this, _| this.menu.is_some() && this.on_steps()));
+        cx.simulate_keystrokes("left left");
+        assert_eq!(step(cx).subtitles(), 1);
+        cx.update(|_, cx| crate::size::pick_screen(5, cx));
+        cx.run_until_parked();
+        assert_eq!(handle.subtitle_scale(), 1.15);
+
+        // Enter goes on to the next step, and a click on a step picks that one.
+        cx.simulate_keystrokes("enter");
+        assert_eq!(step(cx).subtitles(), 2);
+        let last = cx.debug_bounds("subtitle-steps").unwrap();
+        cx.simulate_click(
+            point(last.right() - px(4.), last.center().y),
+            Modifiers::none(),
+        );
+        assert_eq!(step(cx).subtitles(), crate::size::STEPS - 1);
+        assert!(view.read_with(cx, |this, _| this.menu.is_some()));
+
+        // The row under it takes them back to the size of everything else, and goes.
+        cx.simulate_keystrokes("down enter");
+        cx.run_until_parked();
+        assert!(!step(cx).subtitles_own());
+        assert_eq!(cx.debug_bounds("subtitle-size-follows"), None);
+        assert!(view.read_with(cx, |this, _| this.on_steps()));
+        assert_eq!(handle.subtitle_scale(), 2.);
+        // None of it is anything played differently.
+        assert_eq!(handle.calls(), []);
     }
 
     #[gpui::test]

@@ -76,7 +76,10 @@ Jellyfin client on GPUI (desktop + web).
   The player's keys are in `crates/app/src/keys.rs`
   (docs/decisions/0018, 0032), the grid's in `crates/blitfin/src/browse.rs`. There `m` opens
   the list of more, and `ctrl-shift-o` asks before it signs out, as `w` does on a series
-  before it marks all of it: `down enter` after either (docs/decisions/0057). How many times
+  before it marks all of it: `down enter` after either (docs/decisions/0057). The list of
+  more has "Size" third from its end (`m end up up`, then `left`, `right` or `enter`):
+  how big everything is drawn, in six steps (docs/decisions/0058); the form to sign in has
+  it as `cmd--` and `cmd-=` (`ctrl` off macOS). How many times
   `down` it is from the top of home to the libraries depends on the window's width; `end` is
   the last card there, the server's folder for playlists, so `end left enter` opens the last
   library ("Stacks" on the test server) and `end left left left enter` the first, Movies;
@@ -95,6 +98,10 @@ Jellyfin client on GPUI (desktop + web).
   `k-audio-passthrough` is `1` where surround sound is handed to the audio device undecoded
   (docs/decisions/0045; the switch is the last row of the player's audio list, and a
   scripted run says `passed=true` when it happens, which takes a file with such sound).
+  `k-sizes` is the step everything is drawn at, 0 to 5, and after a space the subtitles'
+  own if they have one (docs/decisions/0058; theirs is the last rows of the player's
+  subtitle list). Nothing is drawn bigger than the window has room for, so a step shows
+  in a big window only: remove it before a scripted run that compares pictures.
   `k-skip-segments` is `1` where intros, credits and the like are skipped unasked
   (docs/decisions/0046). The test server knows of none, which takes a plugin:
   `spikes/fixtures/segments_proxy.py <port> <seconds> <server> Intro:2-8 Outro:15-20`
@@ -135,7 +142,10 @@ Jellyfin client on GPUI (desktop + web).
   `spikes/fixtures/jellyfin_setup.py` makes the server pick up what was added, make the
   small pictures a seek bar shows (docs/decisions/0033), puts together a playlist
   ("Spike Mix") and a collection ("Spike Pair"), and makes a second user, `guest`.
-- A screen writes out no colour: they have names in `crates/app/src/theme.rs`. What the keys
+- A screen writes out no colour: they have names in `crates/app/src/theme.rs`. Nor a
+  length in pixels: `app::size::sized(points)`, which grows with the size picked, and
+  arithmetic on the window's size divides it by `app::size::times` first
+  (docs/decisions/0058). A line one pixel thin is the exception. What the keys
   or a controller's buttons do on a screen is said by `legend::line` (`crates/app/src/legend.rs`),
   and whatever a key does there has something to click as well (docs/decisions/0057).
 - Logging goes through the `log` crate. Never log an address with its query or a header: both

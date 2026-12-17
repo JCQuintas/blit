@@ -8,7 +8,7 @@ use crate::{
     server::{Connection, Mark},
 };
 use app::theme;
-use app::{Icon, legend, pad};
+use app::{Icon, legend, pad, size, size::sized};
 use domain::{
     Details, ImageKind, ItemId, ItemImage, ItemKind, MediaItem, MediaKind, Person, PersonKind,
     UserData,
@@ -150,6 +150,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("up", MoveUp, choosing),
         KeyBinding::new("down", MoveDown, choosing),
+        KeyBinding::new("left", MoveLeft, choosing),
+        KeyBinding::new("right", MoveRight, choosing),
         KeyBinding::new("enter", Open, choosing),
         KeyBinding::new("escape", Back, choosing),
         KeyBinding::new("backspace", Back, choosing),
@@ -212,6 +214,9 @@ const EDGE: f32 = 24.;
 
 /// A window less wide than this has no room at the top for a library's choices.
 const NARROW: f32 = 900.;
+/// And one less wide than this has none for the way to a letter beside them: how many
+/// items there are would be cut short for it.
+const ROOMY: f32 = 1040.;
 
 /// How many items are asked for at a time.
 const PAGE: usize = 100;
@@ -654,12 +659,14 @@ enum Opt {
     SkipUnasked,
     /// Or offered to skip, as at first.
     SkipAsked,
+    /// How big everything is drawn: a row of steps (docs/decisions/0058).
+    Size,
     Switch,
     SignOut,
 }
 
 impl Opt {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::Search,
         Self::Letter,
         Self::Genre,
@@ -669,6 +676,7 @@ impl Opt {
         Self::FromStart,
         Self::SkipUnasked,
         Self::SkipAsked,
+        Self::Size,
         Self::Switch,
         Self::SignOut,
     ];
@@ -686,6 +694,7 @@ impl Opt {
             // so now is the one shown.
             Self::SkipUnasked => "Skip intros automatically: off",
             Self::SkipAsked => "Skip intros automatically: on",
+            Self::Size => "Size",
             Self::Switch => "Switch user",
             Self::SignOut => "Sign out",
         }
@@ -697,7 +706,7 @@ impl Opt {
             Self::Search => 0,
             Self::Letter | Self::Genre | Self::Year | Self::Shown | Self::Order => 1,
             Self::FromStart => 2,
-            Self::SkipUnasked | Self::SkipAsked => 3,
+            Self::SkipUnasked | Self::SkipAsked | Self::Size => 3,
             Self::Switch | Self::SignOut => 4,
         }
     }
@@ -1200,7 +1209,7 @@ impl Browse {
         Opt::ALL
             .into_iter()
             .filter(|option| match option {
-                Opt::Search | Opt::Switch | Opt::SignOut => true,
+                Opt::Search | Opt::Size | Opt::Switch | Opt::SignOut => true,
                 Opt::Letter => level.sortable && self.order == Order::Name,
                 Opt::Genre | Opt::Year | Opt::Shown | Opt::Order => level.sortable,
                 Opt::FromStart => self.card_item(level.selected).is_some_and(playable),
@@ -1247,8 +1256,13 @@ impl Browse {
         let picked = self.options().get(row).copied();
         // Whether intros are skipped changes under the eyes: the list stays, on that row,
         // and says how it is now.
-        if let Some(Opt::SkipUnasked | Opt::SkipAsked) = picked {
-            self.connection.set_skips(picked == Some(Opt::SkipUnasked));
+        // So does the size: picked as a row it goes on to the next step, and round.
+        if let Some(Opt::SkipUnasked | Opt::SkipAsked | Opt::Size) = picked {
+            if picked == Some(Opt::Size) {
+                size::pick_screen(size::after(size::picked(cx).screen()), cx);
+            } else {
+                self.connection.set_skips(picked == Some(Opt::SkipUnasked));
+            }
             self.choose_option(cx);
             if let Some(choice) = &mut self.choice {
                 choice.selected = row;
@@ -1264,7 +1278,7 @@ impl Browse {
             Opt::Order => self.choose(Pick::Order, cx),
             Opt::FromStart => self.open(self.level().selected, true, cx),
             // Done above.
-            Opt::SkipUnasked | Opt::SkipAsked => {}
+            Opt::SkipUnasked | Opt::SkipAsked | Opt::Size => {}
             Opt::Switch => cx.emit(Leave::Switch),
             Opt::SignOut => self.choose(Pick::SignOut, cx),
         }
@@ -1276,7 +1290,22 @@ impl Browse {
     fn says(&self) -> (PadSays, KeysSay) {
         use pad::Button as B;
         let level = self.level();
-        if self.choice.is_some() {
+        if let Some(choice) = &self.choice {
+            if Some(choice.selected) == self.steps_row() {
+                return (
+                    vec![
+                        (B::Left, "smaller"),
+                        (B::Right, "bigger"),
+                        (B::Accept, "next size"),
+                        (B::Back, "close"),
+                    ],
+                    vec![
+                        ("left right", "smaller, bigger"),
+                        ("enter", "next size"),
+                        ("esc", "close"),
+                    ],
+                );
+            }
             return (
                 vec![(B::Accept, "pick"), (B::Back, "close")],
                 vec![("enter", "pick"), ("esc", "close")],
@@ -1418,6 +1447,22 @@ impl Browse {
         cx.notify();
     }
 
+    /// The row of the open list that is of steps to pick from, if it has one: the size.
+    fn steps_row(&self) -> Option<usize> {
+        let choice = self.choice.as_ref()?;
+        let options = (choice.of == Pick::Options).then(|| self.options())?;
+        options.iter().position(|option| *option == Opt::Size)
+    }
+
+    /// One step smaller or bigger, where the open list is on that row.
+    fn choice_step(&mut self, up: bool, cx: &mut Context<Self>) {
+        let on = self.choice.as_ref().map(|choice| choice.selected);
+        if on.is_some() && on == self.steps_row() {
+            size::pick_screen(size::beside(size::picked(cx).screen(), up), cx);
+            cx.notify();
+        }
+    }
+
     /// Moves along the list that is open.
     fn choice_move(&mut self, down: bool, cx: &mut Context<Self>) {
         let Some(choice) = &mut self.choice else {
@@ -1490,7 +1535,7 @@ impl Browse {
     }
 
     /// The list that is open, if one is: under the far end of the line at the top.
-    fn choice_list(&self, cx: &mut Context<Self>) -> Option<Div> {
+    fn choice_list(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let choice = self.choice.as_ref()?;
         let words = |words: String, wrong: bool| {
             div()
@@ -1506,12 +1551,16 @@ impl Browse {
         };
         // More rows than show: said, since nothing else tells that the list goes on.
         let rows = choice.names().map_or(0, |names| names.len());
-        let goes_on = (rows > CHOICE_ROWS).then(|| format!("{rows} in all"));
+        // No more of them than the window has room for under the line at the top, over the
+        // line of keys: 52 and 44 high, and what the list is of is 36.
+        let height = f32::from(window.viewport_size().height) / size::times(window);
+        let room = (((height - 132.) / CHOICE_ROW).floor() as usize).clamp(3, CHOICE_ROWS);
+        let goes_on = (rows > room).then(|| format!("{rows} in all"));
         let body = match (&choice.problem, choice.names()) {
             (Some(problem), _) => words(plainly(problem), true),
             (None, None) => words("asking the server".to_owned(), false),
             (None, Some(names)) => {
-                let (count, shown) = (names.len(), names.len().min(CHOICE_ROWS));
+                let (count, shown) = (names.len(), names.len().min(room));
                 uniform_list(
                     "choice",
                     count,
@@ -1520,16 +1569,16 @@ impl Browse {
                     }),
                 )
                 .track_scroll(&choice.scroll)
-                .h(px(CHOICE_ROW * shown as f32))
+                .h(sized(CHOICE_ROW * shown as f32))
                 .into_any_element()
             }
         };
         Some(
             div()
                 .absolute()
-                .top(px(52.))
-                .right(px(EDGE))
-                .w(px(260.))
+                .top(sized(52.))
+                .right(sized(EDGE))
+                .w(sized(260.))
                 .p_1()
                 .rounded_lg()
                 .bg(rgb(theme::SURFACE))
@@ -1566,11 +1615,21 @@ impl Browse {
         let parts = choice
             .map(|choice| choice.parts.clone())
             .unwrap_or_default();
+        let steps_row = self.steps_row();
+        let step = size::picked(cx).screen();
         rows.filter_map(|index| {
             let name = names.get(index)?.clone();
+            // The steps themselves, each to click: the list stays as it is.
+            let steps = (Some(index) == steps_row).then(|| {
+                let pick = cx.listener(|_, step: &usize, _, cx| {
+                    size::pick_screen(*step, cx);
+                    cx.notify();
+                });
+                size::steps("size-steps", step, pick)
+            });
             let row = div()
                 .id(("choice-row", index))
-                .h(px(CHOICE_ROW))
+                .h(sized(CHOICE_ROW))
                 // The whole width, so that the row the list is on shows as one.
                 .w_full()
                 .px_2()
@@ -1598,9 +1657,10 @@ impl Browse {
                             .size_4()
                             .text_color(rgb(theme::ACCENT))
                     });
-                    row.child(div().flex_none().w(px(18.)).children(tick))
+                    row.child(div().flex_none().w(sized(18.)).children(tick))
                 })
-                .child(div().min_w_0().truncate().child(name))
+                .child(div().flex_1().min_w_0().truncate().child(name))
+                .children(steps)
                 // Another part of the list begins here.
                 .when(parts.contains(&index), |row| {
                     row.child(
@@ -1622,6 +1682,11 @@ impl Browse {
             Some(row)
         })
         .collect()
+    }
+
+    /// Whether the board of keys to type with is on the screen.
+    pub(crate) fn has_board(&self) -> bool {
+        self.keyboard.is_some()
     }
 
     fn level(&self) -> &Level {
@@ -1976,6 +2041,10 @@ impl Browse {
 
     /// Moves the selection one card left or right, staying where it is at either end.
     fn sideways(&mut self, by: isize, cx: &mut Context<Self>) {
+        // In an open list only a row of steps has a left and a right.
+        if self.choice.is_some() {
+            return self.choice_step(by > 0, cx);
+        }
         let target = self.level().selected.saturating_add_signed(by);
         if target < self.card_count() {
             self.select(target, cx);
@@ -2344,7 +2413,8 @@ impl Browse {
             .as_deref()
             .and_then(|hash| blurhash::bmp(hash, 16, 16))
             .map(|file| Arc::new(Image::from_bytes(ImageFormat::Bmp, file)));
-        let width = (shape.width * window.scale_factor()).ceil() as u32;
+        let dots = window.scale_factor() * size::times(window);
+        let width = (shape.width * dots).ceil() as u32;
         let request = ImageRequest::new(image.item, kind, image.tag, width);
         let fetched_key = key.clone();
         let fetching = cx.spawn(async move |this, cx| {
@@ -2432,10 +2502,10 @@ impl Browse {
             .id(("card", index))
             .debug_selector(|| format!("card-{index}"))
             .group("card")
-            .w(px(shape.width))
+            .w(sized(shape.width))
             .flex()
             .flex_col()
-            .gap(px(6.))
+            .gap(sized(6.))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, _, cx| this.open(index, false, cx)))
             // The other button asks what it is.
@@ -2447,7 +2517,7 @@ impl Browse {
                 div()
                     .relative()
                     .w_full()
-                    .h(px(shape.height))
+                    .h(sized(shape.height))
                     .rounded_md()
                     .overflow_hidden()
                     .bg(rgb(theme::RAISED))
@@ -2497,7 +2567,7 @@ impl Browse {
                                 .absolute()
                                 .top_1()
                                 .right_1()
-                                .p(px(2.))
+                                .p(sized(2.))
                                 .rounded_full()
                                 .bg(rgb(theme::ACCENT_FILL))
                                 .child(
@@ -2512,7 +2582,7 @@ impl Browse {
                                 .absolute()
                                 .top_1()
                                 .left_1()
-                                .p(px(2.))
+                                .p(sized(2.))
                                 .rounded_full()
                                 .bg(rgba(theme::SHADE))
                                 .child(
@@ -2527,7 +2597,7 @@ impl Browse {
                             .left_0()
                             .right_0()
                             .bottom_0()
-                            .h(px(4.))
+                            .h(sized(4.))
                             .bg(rgba(theme::SHADE))
                             .child(div().h_full().w(relative(progress)).bg(rgb(theme::ACCENT)))
                     }))
@@ -2560,9 +2630,9 @@ impl Browse {
             )
             .child(
                 div()
-                    .h(px(NAME_HEIGHT))
+                    .h(sized(NAME_HEIGHT))
                     .overflow_hidden()
-                    .line_height(px(NAME_LINE))
+                    .line_height(sized(NAME_LINE))
                     .line_clamp(2)
                     .text_sm()
                     .text_color(if selected {
@@ -2590,10 +2660,10 @@ impl Browse {
                 let cards = (row * columns..count.min((row + 1) * columns))
                     .filter_map(|index| self.card(index, shape, window, cx));
                 div()
-                    .h(px(shape.row_height()))
-                    .px(px(EDGE))
+                    .h(sized(shape.row_height()))
+                    .px(sized(EDGE))
                     .flex()
-                    .gap(px(GAP))
+                    .gap(sized(GAP))
                     .children(cards.collect::<Vec<_>>())
             })
             .collect();
@@ -2620,7 +2690,7 @@ impl Browse {
             page = page
                 .child(
                     div()
-                        .px(px(EDGE))
+                        .px(sized(EDGE))
                         .pb_2()
                         .text_sm()
                         .text_color(rgb(theme::TEXT_QUIET))
@@ -2628,11 +2698,11 @@ impl Browse {
                 )
                 .child(
                     div()
-                        .px(px(EDGE))
-                        .pb(px(GAP))
+                        .px(sized(EDGE))
+                        .pb(sized(GAP))
                         .flex()
                         .flex_wrap()
-                        .gap(px(GAP))
+                        .gap(sized(GAP))
                         .children(cards),
                 );
         }
@@ -2692,10 +2762,10 @@ impl Browse {
             .flex_col()
             .child(
                 div()
-                    .px(px(EDGE))
-                    .pb(px(GAP))
+                    .px(sized(EDGE))
+                    .pb(sized(GAP))
                     .flex()
-                    .gap(px(GAP))
+                    .gap(sized(GAP))
                     .children(own)
                     .child(words),
             );
@@ -2703,7 +2773,7 @@ impl Browse {
             page = page
                 .child(
                     div()
-                        .px(px(EDGE))
+                        .px(sized(EDGE))
                         .pb_2()
                         .text_sm()
                         .text_color(quiet)
@@ -2711,11 +2781,11 @@ impl Browse {
                 )
                 .child(
                     div()
-                        .px(px(EDGE))
-                        .pb(px(GAP))
+                        .px(sized(EDGE))
+                        .pb(sized(GAP))
                         .flex()
                         .flex_wrap()
-                        .gap(px(GAP))
+                        .gap(sized(GAP))
                         .children(cards),
                 );
         }
@@ -2757,7 +2827,7 @@ impl Browse {
             let button = div()
                 .id(name)
                 .debug_selector(|| name.to_owned())
-                .h(px(36.))
+                .h(sized(36.))
                 .px_3()
                 .flex()
                 .flex_none()
@@ -2852,7 +2922,8 @@ impl Browse {
     }
 
     /// The line at the top: the way back if there is one, where the user is, and the status.
-    fn heading(&self, wide: bool, cx: &mut Context<Self>) -> Div {
+    fn heading(&self, width: f32, cx: &mut Context<Self>) -> Div {
+        let wide = width >= NARROW;
         let back = (!self.at_home()).then(|| {
             div()
                 .id("back")
@@ -2880,7 +2951,7 @@ impl Browse {
             div()
                 .id(id)
                 .debug_selector(move || id.to_owned())
-                .h(px(32.))
+                .h(sized(32.))
                 .px_2()
                 .flex()
                 .flex_none()
@@ -2925,7 +2996,7 @@ impl Browse {
             div()
                 .id(id)
                 .debug_selector(move || id.to_owned())
-                .h(px(28.))
+                .h(sized(28.))
                 .px_2()
                 .flex()
                 .flex_none()
@@ -2954,7 +3025,8 @@ impl Browse {
         let by_year = level.year.map(|year| year.to_string());
         let only_some = self.only != Only::Everything;
         // While names give the order, the way to a letter.
-        let letter = (choices && self.order == Order::Name)
+        // The first to give way: it has a key, and a row in the list of more.
+        let letter = (choices && self.order == Order::Name && width >= ROOMY)
             .then(|| choice("letter", Pick::Letter, "A–Z".to_owned(), false));
         let genre = choices.then(|| {
             let by = level.genre.clone();
@@ -3008,8 +3080,8 @@ impl Browse {
         let crumbs: Vec<AnyElement> = crumbs.collect();
         div()
             .flex_none()
-            .h(px(52.))
-            .px(px(EDGE))
+            .h(sized(52.))
+            .px(sized(EDGE))
             .flex()
             .items_center()
             .gap_3()
@@ -3026,8 +3098,8 @@ impl Browse {
             // What is searched for, as it is typed.
             .children(self.level().search.as_ref().map(|term| {
                 div()
-                    .h(px(32.))
-                    .min_w(px(220.))
+                    .h(sized(32.))
+                    .min_w(sized(220.))
                     .px_3()
                     .flex()
                     .items_center()
@@ -3036,7 +3108,7 @@ impl Browse {
                     .border_1()
                     .border_color(rgb(theme::ACCENT))
                     .child(term.clone())
-                    .child(div().w(px(1.)).h(px(18.)).bg(rgb(theme::TEXT)))
+                    .child(div().w(px(1.)).h(sized(18.)).bg(rgb(theme::TEXT)))
             }))
             .child(
                 div()
@@ -3072,7 +3144,7 @@ impl Browse {
             div()
                 .id("again")
                 .debug_selector(|| "again".to_owned())
-                .h(px(32.))
+                .h(sized(32.))
                 .px_2()
                 .flex()
                 .flex_none()
@@ -3092,7 +3164,7 @@ impl Browse {
         Some(
             div()
                 .flex_none()
-                .px(px(EDGE))
+                .px(sized(EDGE))
                 .pb_3()
                 .flex()
                 .items_center()
@@ -3123,9 +3195,9 @@ impl Render for Browse {
         } else {
             Shape::of(&self.level().items)
         };
-        let width = f32::from(window.viewport_size().width);
+        // In the lengths this is written in, which the window may draw bigger.
+        let width = f32::from(window.viewport_size().width) / size::times(window);
         self.columns = shape.columns(width);
-        let wide = width >= NARROW;
         let cards: AnyElement = if self.at_home() {
             self.home(window, cx).into_any_element()
         } else if self.level().about.is_some() {
@@ -3217,7 +3289,7 @@ impl Render for Browse {
             .on_action(cx.listener(|this, _: &ToggleFavourite, _, cx| {
                 this.toggle(Mark::Favourite, cx);
             }))
-            .child(self.heading(wide, cx))
+            .child(self.heading(width, cx))
             .children(self.trouble_line(cx))
             .child(cards)
             // What to press here: the keys, or a controller's buttons once one has been
@@ -3225,8 +3297,8 @@ impl Render for Browse {
             .children(self.keyboard.is_none().then(|| {
                 div()
                     .flex_none()
-                    .h(px(32.))
-                    .px(px(EDGE))
+                    .h(sized(32.))
+                    .px(sized(EDGE))
                     .flex()
                     .items_center()
                     .overflow_hidden()
@@ -3259,7 +3331,7 @@ impl Render for Browse {
                         cx.notify();
                     }))
             }))
-            .children(self.choice_list(cx))
+            .children(self.choice_list(window, cx))
     }
 }
 
@@ -3545,6 +3617,8 @@ pub(crate) mod tests {
         assert!(parts.is_sorted(), "{parts:?}");
         assert_eq!(Opt::Search.part(), 0);
         assert_eq!(Opt::SkipUnasked.part(), Opt::SkipAsked.part());
+        // The size is among what is set, not among what is done to a card.
+        assert_eq!(Opt::Size.part(), Opt::SkipAsked.part());
     }
 
     #[test]

@@ -12,7 +12,7 @@ use crate::{
     server::Kept,
 };
 use app::theme;
-use app::{legend, pad};
+use app::{legend, pad, size, size::sized};
 use futures::StreamExt as _;
 use gpui::{
     App, Context, Div, EventEmitter, FocusHandle, KeyBinding, KeyDownEvent, Stateful, Task, Window,
@@ -32,7 +32,9 @@ actions!(
         Paste,
         Keys,
         Code,
-        Cancel
+        Cancel,
+        Smaller,
+        Bigger
     ]
 );
 
@@ -48,6 +50,14 @@ const PASTE_KEY: &str = if cfg!(target_os = "macos") {
     "ctrl-v"
 };
 
+/// The keys for drawing everything smaller and bigger, as they are bound and as they are
+/// said: where a television is met first, before there is a list to pick the size from.
+const SIZE_KEYS: [(&str, &str); 2] = if cfg!(target_os = "macos") {
+    [("cmd--", "cmd -"), ("cmd-=", "cmd +")]
+} else {
+    [("ctrl--", "ctrl -"), ("ctrl-=", "ctrl +")]
+};
+
 /// The key context of the form.
 const CONTEXT: &str = "SignIn";
 /// And while the board of keys is on screen: no bindings, every key is for the board or is
@@ -56,6 +66,11 @@ const TYPING: &str = "SignInTyping";
 /// And while a code is on screen that somebody is to type elsewhere: the one thing to do
 /// here is to give it up.
 const WAITING: &str = "SignInCode";
+
+/// Everything one step smaller, or one bigger.
+fn resize(up: bool, cx: &mut App) {
+    size::pick_screen(size::beside(size::picked(cx).screen(), up), cx);
+}
 
 pub(crate) fn bind_keys(cx: &mut App) {
     let context = Some(CONTEXT);
@@ -77,6 +92,11 @@ pub(crate) fn bind_keys(cx: &mut App) {
         // Without a name and a password: with a code that somebody signed in lets in.
         KeyBinding::new("shift-enter", Code, context),
         KeyBinding::new("padnorth", Code, context),
+        // How big everything is drawn (docs/decisions/0058).
+        KeyBinding::new(SIZE_KEYS[0].0, Smaller, context),
+        KeyBinding::new(SIZE_KEYS[1].0, Bigger, context),
+        KeyBinding::new("padlb", Smaller, context),
+        KeyBinding::new("padrb", Bigger, context),
     ]);
     let waiting = Some(WAITING);
     cx.bind_keys([
@@ -565,7 +585,7 @@ impl SignInForm {
             )
             .child(
                 div()
-                    .h(px(36.))
+                    .h(sized(36.))
                     .px_3()
                     .flex()
                     .items_center()
@@ -582,7 +602,7 @@ impl SignInForm {
                     .child(shown)
                     // Where the next character goes.
                     .when(current, |field| {
-                        field.child(div().w(px(1.)).h(px(18.)).bg(rgb(theme::TEXT)))
+                        field.child(div().w(px(1.)).h(sized(18.)).bg(rgb(theme::TEXT)))
                     })
                     .children(
                         like.map(|like| {
@@ -605,7 +625,7 @@ impl SignInForm {
             .id(("offer", index))
             .debug_selector(move || format!("offer-{index}"))
             .px_2()
-            .max_w(px(340.))
+            .max_w(sized(340.))
             .truncate()
             .rounded_md()
             .border_1()
@@ -644,7 +664,7 @@ impl Render for SignInForm {
         let submit = div()
             .id("submit")
             .debug_selector(|| "submit".to_owned())
-            .h(px(36.))
+            .h(sized(36.))
             .flex()
             .items_center()
             .justify_center()
@@ -691,7 +711,7 @@ impl Render for SignInForm {
                         div()
                             .id("give-up")
                             .debug_selector(|| "give-up".to_owned())
-                            .h(px(32.))
+                            .h(sized(32.))
                             .px_3()
                             .flex()
                             .items_center()
@@ -739,8 +759,38 @@ impl Render for SignInForm {
                     .children(boxes)
             })
         };
+        // How big everything is drawn, in the corner: a television is met here first, and
+        // the list that has this is behind signing in.
+        let sizing = (!typing && !coded).then(|| {
+            let pick = cx.listener(|_, step: &usize, _, cx| {
+                size::pick_screen(*step, cx);
+                cx.notify();
+            });
+            let [smaller, bigger] = SIZE_KEYS.map(|(_, said)| said);
+            div()
+                .absolute()
+                .top_3()
+                .right_4()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_sm()
+                .text_color(quiet)
+                .child("Size")
+                .child(size::steps("size-steps", size::picked(cx).screen(), pick))
+                .child(legend::cap(pad::press_name(
+                    pad::Button::LeftBumper,
+                    smaller,
+                    cx,
+                )))
+                .child(legend::cap(pad::press_name(
+                    pad::Button::RightBumper,
+                    bigger,
+                    cx,
+                )))
+        });
         let form = div()
-            .w(px(360.))
+            .w(sized(360.))
             .flex()
             .flex_col()
             .gap_4()
@@ -763,7 +813,7 @@ impl Render for SignInForm {
             )
             .child(
                 div()
-                    .h(px(40.))
+                    .h(sized(40.))
                     .text_sm()
                     .text_color(if wrong {
                         rgb(theme::WRONG)
@@ -774,11 +824,13 @@ impl Render for SignInForm {
             );
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .bg(rgb(theme::GROUND))
             .text_color(rgb(theme::TEXT))
             .track_focus(&self.focus)
+            .children(sizing)
             .key_context(if coded {
                 WAITING
             } else if typing {
@@ -786,6 +838,8 @@ impl Render for SignInForm {
             } else {
                 CONTEXT
             })
+            .on_action(cx.listener(|_, _: &Smaller, _, cx| resize(false, cx)))
+            .on_action(cx.listener(|_, _: &Bigger, _, cx| resize(true, cx)))
             .on_action(cx.listener(|this, _: &Code, _, cx| this.by_code(cx)))
             .on_action(cx.listener(|this, _: &Cancel, _, cx| this.cancel(cx)))
             .on_action(cx.listener(|this, _: &NextField, _, cx| this.step(true, cx)))
@@ -1168,5 +1222,42 @@ mod tests {
         // What is about no field is said as it came.
         let odd = "this server gives out no codes to sign in with";
         assert_eq!(plainly(odd, ""), (None, odd.to_owned()));
+    }
+
+    #[gpui::test]
+    fn the_size_is_to_pick_before_anybody_is_signed_in(cx: &mut TestAppContext) {
+        let (_form, sent, cx) = form("", "", cx);
+        let step = |cx: &mut VisualTestContext| cx.update(|_, cx| size::picked(cx).screen());
+        let [smaller, bigger] = SIZE_KEYS.map(|(key, _)| key);
+        assert_eq!(step(cx), 0);
+        // By its keys, which type nothing, and no further than the ends.
+        cx.simulate_keystrokes(bigger);
+        cx.simulate_keystrokes(bigger);
+        assert_eq!(step(cx), 2);
+        cx.simulate_keystrokes(smaller);
+        cx.simulate_keystrokes(smaller);
+        cx.simulate_keystrokes(smaller);
+        assert_eq!(step(cx), 0);
+        // By a controller, whose bumpers do nothing else here.
+        let press = |button, cx: &mut VisualTestContext| {
+            let press = pad::Press {
+                button,
+                kind: pad::Kind::Xbox,
+            };
+            cx.update(|window, cx| pad::press(press, window, cx));
+        };
+        press(pad::Button::RightBumper, cx);
+        assert_eq!(step(cx), 1);
+        press(pad::Button::LeftBumper, cx);
+        assert_eq!(step(cx), 0);
+        // And by a click on a step.
+        let steps = cx.debug_bounds("size-steps").unwrap();
+        cx.simulate_click(
+            gpui::point(steps.right() - gpui::px(4.), steps.center().y),
+            Modifiers::none(),
+        );
+        assert_eq!(step(cx), size::STEPS - 1);
+        // Nothing of it was typed, or sent.
+        assert!(sent.borrow().is_empty());
     }
 }

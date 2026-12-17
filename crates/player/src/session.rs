@@ -226,6 +226,12 @@ impl PlaybackSession {
         self.player.set_covered_bottom(fraction);
     }
 
+    /// Tells the player how big subtitles are to be, in times its own size for them. About
+    /// what is drawn, as the one above.
+    pub fn set_subtitle_scale(&mut self, times: f32) {
+        self.player.set_subtitle_scale(times);
+    }
+
     /// Whether the player can hand sound on undecoded at all.
     pub fn can_pass_through(&self) -> bool {
         self.player.can_pass_through()

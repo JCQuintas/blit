@@ -207,6 +207,9 @@ pub trait Player: Send {
     /// controls, as a fraction of its height. Subtitles are kept above it. A player that draws
     /// no subtitles has nothing to do.
     fn set_covered_bottom(&mut self, _fraction: f32) {}
+    /// How many times as big as it draws them by itself the player is to draw subtitles
+    /// that are text. Those that are pictures stay as they were made.
+    fn set_subtitle_scale(&mut self, _times: f32) {}
     fn attach_surface(&mut self, surface: VideoSurface) -> Result<()>;
     fn detach_surface(&mut self);
     fn stop(&mut self);

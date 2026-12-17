@@ -4,18 +4,22 @@
 use crate::{
     args::ServerArgs,
     browse::{self, Browse, Leave, Play},
-    nearby,
+    kept, nearby,
     server::{self, ByCode, Connection, Listed, Playing, Refused},
     sign_in::{self, Filled, SignInForm},
 };
-use app::{Back, Check, Finished, PlayerOptions, PlayerView, Request, legend, pad, theme};
+use app::{
+    Back, Check, Finished, PlayerOptions, PlayerView, Request, legend, pad, size, size::sized,
+    theme,
+};
 use domain::{ItemId, MediaItem, MediaKind, QueueItem};
 use futures::StreamExt as _;
 use gpui::{
     App, Context, Entity, FocusHandle, KeyBinding, Keystroke, Modifiers, Subscription, Task,
-    Window, actions, div, prelude::*, px, rgb, rgba,
+    Window, actions, div, prelude::*, rgb, rgba,
 };
 use jellyfin::{ItemQuery, PlayOrder, RemoteCommand, RemoteKey};
+use platform::storage::KvStore as _;
 use player::{CommandSource, PlaybackCommand, TrackKind};
 use std::time::Duration;
 
@@ -84,6 +88,47 @@ const SAID_FOR: Duration = Duration::from_secs(6);
 const SAID_AT_LEAST: Duration = Duration::from_secs(2);
 const SAID_AT_MOST: Duration = Duration::from_secs(60);
 
+/// Under what the sizes picked are kept (docs/decisions/0058).
+const SIZES: &str = "sizes";
+
+/// Takes the sizes an earlier run kept, and keeps whatever is picked from then on. Out of
+/// the way: until they are read, everything is drawn as at first.
+fn keep_sizes(cx: &mut App) {
+    cx.spawn(async move |cx| {
+        let kept = match kept::values() {
+            Ok(values) => values
+                .get(SIZES)
+                .await
+                .map_err(|problem| problem.to_string()),
+            Err(problem) => Err(problem),
+        };
+        match kept {
+            Ok(kept) => {
+                let sizes = size::Sizes::from_kept(kept.as_deref().unwrap_or_default());
+                cx.update(|cx| size::pick(sizes, cx));
+            }
+            Err(problem) => log::warn!("the sizes picked before could not be read: {problem}"),
+        }
+        cx.update(|cx| {
+            cx.observe_global::<size::Sizes>(|cx| {
+                let picked = size::picked(cx).kept();
+                cx.spawn(async move |_| {
+                    let kept = match kept::values() {
+                        Ok(values) => values.set(SIZES, &picked).await,
+                        Err(problem) => return log::warn!("the sizes are not kept: {problem}"),
+                    };
+                    if let Err(problem) = kept {
+                        log::warn!("the sizes were not kept: {problem}");
+                    }
+                })
+                .detach();
+            })
+            .detach();
+        });
+    })
+    .detach();
+}
+
 impl Root {
     pub(crate) fn new(
         args: ServerArgs,
@@ -93,6 +138,7 @@ impl Root {
     ) -> Self {
         browse::bind_keys(cx);
         sign_in::bind_keys(cx);
+        keep_sizes(cx);
         // Any of them leads on from what failed: there is one thing to do there.
         cx.bind_keys(
             ["enter", "escape", "padaccept", "padback"]
@@ -646,7 +692,18 @@ impl Root {
 }
 
 impl Render for Root {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Everything under here at the size picked, as far as the window has room: the form
+        // to sign in, and a board of keys to type with, need more of it.
+        let tall = match &self.screen {
+            Screen::SigningIn { .. } => true,
+            Screen::Browsing => {
+                let browse = self.browse.as_ref();
+                browse.is_some_and(|(browse, _)| browse.read(cx).has_board())
+            }
+            _ => false,
+        };
+        size::fit(window, tall, cx);
         let line = |text: String, colour: u32| {
             div()
                 .size_full()
@@ -682,7 +739,7 @@ impl Render for Root {
                 .on_action(cx.listener(|this, _: &GoOn, window, cx| this.browse(window, cx)))
                 .child(
                     div()
-                        .max_w(px(520.))
+                        .max_w(sized(520.))
                         .text_center()
                         .text_color(rgb(theme::WRONG))
                         .child(sentence(problem)),
@@ -691,7 +748,7 @@ impl Render for Root {
                     div()
                         .id("go-on")
                         .debug_selector(|| "go-on".to_owned())
-                        .h(px(36.))
+                        .h(sized(36.))
                         .px_3()
                         .flex()
                         .items_center()
