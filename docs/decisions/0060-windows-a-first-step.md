@@ -53,8 +53,22 @@ need no answer from that test.
   machine has shown that it works.
 - **A picture of the window for a scripted run** (`--shot`): nothing yet. A scripted run
   can be looked at from outside, as a picture of the virtual machine's screen.
-- **A package** (the plan names MSI or MSIX), the icon inside the program file, the kinds
-  of files Blit opens, a signature.
+- **Which libmpv**. mpv's own releases carry one for Windows, built by the project itself
+  (`libmpv-...-x86_64-w64-mingw32-gpl.zip`, about 68 MB, made anew with every change to
+  mpv); the builds its site points to first are other people's. Its own is the one to take.
+- **No console window with the program.** A release build has to say that it is a program
+  with a window (`windows_subsystem`), or Windows opens a console beside it, and then has
+  to ask for its caller's console to say anything to (`AttachConsole`): a scripted run
+  prints what happened.
+- **Paths as Windows spells them**: what `canonicalize` gives there begins with `\\?\`,
+  which the list of files would show as it is; and above the top of a drive are the other
+  drives, which the list does not know of.
+- **A package**, the icon inside the program file, the kinds of files Blit opens, a
+  signature. The plan names MSI or MSIX. What makes an MSI (WiX) now asks who uses its
+  built tool to earn money to accept a licence with a fee, from version 6 on; its version 3
+  is no longer kept up. What makes an MSIX comes with Windows' own kit and costs nothing,
+  but nobody can install an MSIX that is not signed by somebody their machine trusts. A
+  folder in a zip takes neither, and comes first.
 - **Blitfin does not check for Windows on a Mac**: the library its connections are
   encrypted with builds C for the target, which takes Windows' own compiler. Blit and
   everything under it check there (`cargo clippy --target x86_64-pc-windows-msvc`).
@@ -66,3 +80,9 @@ warnings as errors passes for `player`, `platform` with its tests, `player-mpv`,
 `blit`, each with its tests. Nothing of it has run: the tests that ask Windows what keeps
 its display on and that nothing is listed without a window, and every picture, wait for the
 virtual machine. What it shows goes here.
+
+Read, not run: the library for secrets takes Windows' Credential Manager unasked
+(`keyring` 4.2.0, its default `v1`); GPUI puts its own manifest into the program file, for a
+sharp picture on a display that scales (`windows-manifest`, on unless turned off), which
+takes the resource compiler of Windows' kit to build; and a scripted run's verdict does not
+hang on a picture of the window, only on whether what plays moved on.
