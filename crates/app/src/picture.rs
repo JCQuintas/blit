@@ -293,7 +293,6 @@ mod platform {
 mod platform {
     use super::{AnyElement, App, Engine as MpvPlayer, Window};
     use player::{Player as _, VideoSurface};
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
     /// A child window of mpv's over the window's content, as on X11: nothing the window
     /// draws shows over it yet (docs/decisions/0005, 0060).
@@ -306,15 +305,8 @@ mod platform {
             window: &mut Window,
             _: &mut App,
         ) -> Result<Self, String> {
-            // Fully qualified: `gpui::Window` has a `window_handle` of its own that is something else.
-            let raw = HasWindowHandle::window_handle(window)
-                .map_err(|error| error.to_string())?
-                .as_raw();
-            let RawWindowHandle::Win32(handle) = raw else {
-                return Err(format!("no video output for this kind of window: {raw:?}"));
-            };
             let surface = VideoSurface::Win32 {
-                window: handle.hwnd.get(),
+                window: crate::shot::hwnd(window)?,
             };
             player
                 .attach_surface(surface)

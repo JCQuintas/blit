@@ -53,7 +53,7 @@ fn the_system_has_what_it_was_told() {
     use platform::now_playing::{NowPlaying, Told};
     use std::time::Duration;
 
-    let mut entry = NowPlaying::new(|_| {});
+    let mut entry = NowPlaying::new(None, |_| {});
     assert!(entry.holds());
     let title = format!("blitfin test {}", std::process::id());
     let mut told = Told {
@@ -79,4 +79,13 @@ fn the_system_has_what_it_was_told() {
     entry.tell(None);
     assert_eq!(listed().1, 3);
     assert!(entry.holds());
+}
+
+/// The library that lists the entry panics on Windows when it is given no window.
+#[cfg(target_os = "windows")]
+#[test]
+fn without_a_window_windows_holds_nothing() {
+    use platform::now_playing::NowPlaying;
+
+    assert!(!NowPlaying::new(None, |_| {}).holds());
 }

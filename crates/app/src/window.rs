@@ -603,7 +603,7 @@ impl PlayerView {
         // A scripted run leaves the system's list of what plays alone, unless it is asked
         // to: the machine it runs on may be playing somebody's music.
         if !silent || std::env::var("BLIT_MEDIA_CONTROLS").is_ok_and(|asked| asked == "1") {
-            self.list_on_the_system(cx);
+            self.list_on_the_system(window, cx);
         }
         cx.spawn(async move |this, cx| {
             while let Some(event) = events.next().await {
@@ -694,10 +694,10 @@ impl PlayerView {
 
     /// Puts this program among what plays on the system and hears what the system asks of
     /// it: its media keys, a headset's button, controls of its own.
-    fn list_on_the_system(&mut self, cx: &mut Context<Self>) {
+    fn list_on_the_system(&mut self, window: &Window, cx: &mut Context<Self>) {
         // The system speaks on a thread of its own choosing; this carries it to the UI's.
         let (sender, mut asked) = mpsc::unbounded();
-        let entry = NowPlaying::new(move |pressed| {
+        let entry = NowPlaying::new(crate::shot::for_the_system(window), move |pressed| {
             let _ = sender.unbounded_send(pressed);
         });
         let heard = cx.spawn(async move |this, cx| {

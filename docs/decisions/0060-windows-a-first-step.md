@@ -35,6 +35,13 @@ need no answer from that test.
   for the system), which the system lists with its reason (`powercfg /requests`), as
   `pmset` does on macOS. Not `SetThreadExecutionState`, which ADR 0030 named: that one
   belongs to the thread that called it and gives no reason.
+- **The system's media controls are given the window**: Windows lists what plays by the
+  window it belongs to, so `NowPlaying::new` takes the window's handle, which nobody else
+  looks at. Until now none was passed, and the library that does the listing stops the
+  program when it has none: Blit would have ended at the first thing it played there.
+  Without a handle nothing is held, and a test says so.
+- **A window stays above the others as Windows has it**, "topmost" (`SetWindowPos`), for
+  the small player (`t`, ADR 0050), and says whether it is by its own style.
 - **Where things are kept was there already**: settings under `%APPDATA%\Blitfin`, what can
   be fetched again under `%LOCALAPPDATA%\Blitfin\cache` (`crates/blitfin/src/paths.rs`).
 
@@ -44,9 +51,8 @@ need no answer from that test.
   changed, and Zed takes no contribution an agent wrote: whether to carry a changed copy of
   that one crate, or to ask for a setting upstream by hand, is to decide once the virtual
   machine has shown that it works.
-- **The system's media controls, a window that stays above the others, a picture of the
-  window for a scripted run** (`--shot`): nothing yet. A scripted run can be looked at
-  from outside, as a picture of the virtual machine's screen.
+- **A picture of the window for a scripted run** (`--shot`): nothing yet. A scripted run
+  can be looked at from outside, as a picture of the virtual machine's screen.
 - **A package** (the plan names MSI or MSIX), the icon inside the program file, the kinds
   of files Blit opens, a signature.
 - **Blitfin does not check for Windows on a Mac**: the library its connections are
@@ -57,5 +63,6 @@ need no answer from that test.
 
 On 2026-12-21, on the Mac, for the target `x86_64-pc-windows-msvc`: `cargo clippy` with
 warnings as errors passes for `player`, `platform` with its tests, `player-mpv`, `app` and
-`blit`. Nothing of it has run: the test that asks Windows what keeps its display on, and
-every picture, wait for the virtual machine. What it shows goes here.
+`blit`, each with its tests. Nothing of it has run: the tests that ask Windows what keeps
+its display on and that nothing is listed without a window, and every picture, wait for the
+virtual machine. What it shows goes here.

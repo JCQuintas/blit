@@ -24,6 +24,33 @@ pub(crate) fn ns_window(window: &Window) -> Result<*mut objc2::runtime::AnyObjec
     Ok(ns_window)
 }
 
+/// The window's handle as Windows knows it (`HWND`), as a number.
+#[cfg(target_os = "windows")]
+pub(crate) fn hwnd(window: &Window) -> Result<isize, String> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    // Fully qualified: `gpui::Window` has a `window_handle` of its own that is something else.
+    let raw = HasWindowHandle::window_handle(window)
+        .map_err(|error| error.to_string())?
+        .as_raw();
+    match raw {
+        RawWindowHandle::Win32(handle) => Ok(handle.hwnd.get()),
+        other => Err(format!("not a window of Windows: {other:?}")),
+    }
+}
+
+/// What the system's list of what plays wants to know the window by: its handle on
+/// Windows, and nothing anywhere else.
+pub(crate) fn for_the_system(window: &Window) -> Option<isize> {
+    #[cfg(target_os = "windows")]
+    return hwnd(window).ok();
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = window;
+        None
+    }
+}
+
 /// The program that takes the picture, with everything but the file to write.
 #[cfg(target_os = "macos")]
 fn camera(window: &Window) -> Result<Command, String> {

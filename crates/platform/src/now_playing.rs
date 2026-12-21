@@ -51,12 +51,15 @@ pub struct NowPlaying {
 
 impl NowPlaying {
     /// `pressed` hears what the system asks for, on a thread of the system's choosing.
-    // ponytail: Windows wants the window's handle, which nobody passes yet: nothing is held
-    // there.
-    pub fn new(pressed: impl Fn(Pressed) + Send + 'static) -> Self {
+    /// `window` is the program's window as its system knows it, for the one system that
+    /// asks whose the entry is: Windows, by the window's handle (`HWND`). Without it
+    /// nothing is held there, and nobody else looks at it.
+    pub fn new(window: Option<isize>, pressed: impl Fn(Pressed) + Send + 'static) -> Self {
+        #[cfg(target_arch = "wasm32")]
+        let _ = window;
         Self {
             #[cfg(not(target_arch = "wasm32"))]
-            controls: native::controls(pressed),
+            controls: native::controls(window, pressed),
             #[cfg(target_arch = "wasm32")]
             controls: web::Session::take(pressed),
             told: None,
@@ -273,8 +276,12 @@ mod native {
         true
     }
 
-    pub(super) fn controls(pressed: impl Fn(Pressed) + Send + 'static) -> Option<MediaControls> {
-        if !has_somewhere() {
+    pub(super) fn controls(
+        window: Option<isize>,
+        pressed: impl Fn(Pressed) + Send + 'static,
+    ) -> Option<MediaControls> {
+        // On Windows the library panics when it is given no window.
+        if !has_somewhere() || (cfg!(target_os = "windows") && window.is_none()) {
             return None;
         }
         let (shown, plain) = names();
@@ -283,7 +290,7 @@ mod native {
         let mut controls = MediaControls::new(PlatformConfig {
             display_name: &shown,
             dbus_name: &on_a_bus,
-            hwnd: None,
+            hwnd: window.map(|window| window as *mut std::ffi::c_void),
         })
         .ok()?;
         controls
