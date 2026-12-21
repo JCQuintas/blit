@@ -498,3 +498,29 @@ line of subtitles at two. Not on Linux, and on no television.
 - [ ] With the packaged Blit (above): "Open With" in the Finder, for a file while Blit is
   not running and while it plays another (both tried with `open -a`; never from the
   Finder).
+
+## Windows (0060)
+
+Built and run in a virtual machine without a graphics card (`docs/windows-runs.md`), and on
+no Windows machine. All of this is for the first one:
+
+- [ ] Both programs start, by a double click and from a terminal, and a file plays with
+  sound. Never heard: every run was silent.
+- [ ] What a graphics card decodes (`BLIT_LOG=info` names the decoder mpv picked), a film in
+  4K, a film in HDR on a display that shows it, and how evenly the frames come
+  (`--check 20 --frames`).
+- [ ] Full screen and back, on the display the window is on and on a second one; the window
+  dragged between displays that scale differently.
+- [ ] With GPUI's word changed: the controls over the picture while the window is dragged
+  and resized, and nothing flickering between them and the picture. With GPUI as it comes:
+  the picture covers them, and keys and clicks still do what they do.
+- [ ] The media keys of a keyboard and the panel Windows shows for what plays: the title,
+  pause, the place. Written, never tried.
+- [ ] The display stays on while something plays and goes off again after
+  (`powercfg /requests` in a terminal with an administrator's rights names the program).
+- [ ] Blitfin signs in, and after a restart goes back in without asking: the token is in
+  Credential Manager, under the program's identifier.
+- [ ] A game controller, of each kind at hand: every screen, as elsewhere.
+- [ ] `t` in the player: the small window stays above the others, and goes back.
+- [ ] Blit's list of files on a machine with more than one drive: there is no way from one
+  drive to another yet but the path given when it starts.

@@ -36,8 +36,7 @@ jobs:
       - if: runner.os == 'macOS'
         run: brew install mpv
       - run: cargo fmt --check
-      - if: runner.os != 'Windows'
-        run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --all-targets -- -D warnings
       - if: runner.os != 'Windows'
         run: cargo test
       # Blit is the player without any server (docs/decisions/0016): no Jellyfin code in it.
@@ -46,10 +45,10 @@ jobs:
           if cargo tree -p blit -e normal | grep -i jellyfin; then
             echo "blit depends on Jellyfin code"; exit 1
           fi
-      # No libmpv on the Windows runner yet (Windows comes later, docs/decisions/0005), so the
-      # crates that link it are left out there.
-      - if: runner.os == 'Windows'
-        run: cargo clippy --workspace --exclude player-mpv --exclude app --exclude blit --exclude blitfin --all-targets -- -D warnings
+      # On Windows building takes no file of mpv's, but what is built does not start without
+      # `libmpv-2.dll` (docs/decisions/0060), and the runner has none: the tests of the crates
+      # that have the player in them are left out there. They pass in a virtual machine
+      # (docs/windows-runs.md).
       - if: runner.os == 'Windows'
         run: cargo test --workspace --exclude player-mpv --exclude app --exclude blit --exclude blitfin
 

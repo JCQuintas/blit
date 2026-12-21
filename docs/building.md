@@ -107,15 +107,20 @@ installs it gets the runtime from Flathub.
 
 ### Windows
 
-Not built yet (docs/decisions/0005; 0060 has the first step and how it is to be tried). The
-CI is written to lint and test the crates without a window or a player there and to leave
-`player-mpv`, `app` and the two programs out.
+Built and tried in a virtual machine (docs/decisions/0060, `docs/windows-runs.md`); no
+package yet. A machine needs Visual Studio's build tools (the C++ tools for x64 and a
+Windows 11 kit) and rustup. Building takes no file of mpv's. Running, and the tests of
+`player-mpv`, `app`, `blit` and `blitfin`, take `libmpv-2.dll` where Windows looks for
+libraries: beside the program, or in a folder that `PATH` names. The mpv project's own
+build has it (`libmpv-...-x86_64-w64-mingw32-gpl.zip` in its rolling release).
+
+The controls show over the picture only where GPUI is built with one word changed
+(docs/decisions/0060); as it comes, the picture covers them.
 
 What is written for Windows can be checked on another system, without linking: after
 `rustup target add x86_64-pc-windows-msvc`,
 `cargo clippy --target x86_64-pc-windows-msvc -p blit -p platform --all-targets -- -D warnings`.
 Blitfin does not check that way: what encrypts its connections builds C for the target.
-Building takes no file of mpv; running takes `libmpv-2.dll` beside the program.
 
 ## The web
 
@@ -157,5 +162,6 @@ cargo tree -p blit -e normal | grep -i jellyfin   # has to print nothing
 `cargo test` plays short clips with libmpv, without sound or picture. The tests against a
 live Jellyfin server run only where `BLITFIN_TEST_SERVER` names one (see `CLAUDE.md`).
 
-`.github/workflows/ci.yml` does the same on Linux, macOS and, in part, Windows. It has
+`.github/workflows/ci.yml` does the same on Linux, macOS and, but for the tests that
+take libmpv, Windows. It has
 never run: the repository has no remote yet.

@@ -80,16 +80,22 @@ mod tests {
         })
     }
 
+    fn cache(env: &[(&str, &str)]) -> Result<PathBuf, String> {
+        cache_dir_from(|name| {
+            env.iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| PathBuf::from(value))
+        })
+    }
+
     #[test]
     fn the_cache_has_its_own_place_and_its_own_override() {
-        let cache = |env: &[(&str, &str)]| {
-            cache_dir_from(|name| {
-                env.iter()
-                    .find(|(key, _)| *key == name)
-                    .map(|(_, value)| PathBuf::from(value))
-            })
-        };
-        let home = [("HOME", "/home/someone")];
+        // What each system looks at: a home, and on Windows the two folders it has there.
+        let home = [
+            ("HOME", "/home/someone"),
+            ("APPDATA", "/home/someone/roaming"),
+            ("LOCALAPPDATA", "/home/someone/local"),
+        ];
         assert_ne!(cache(&home), dir(&home));
         assert!(cache(&home).is_ok_and(|dir| dir.starts_with("/home/someone")));
         let moved = [
@@ -123,6 +129,27 @@ mod tests {
                 "/Users/someone/Library/Application Support/dev.jcquintas.blitfin"
             ))
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_files_it_under_the_profile() {
+        let env = [
+            ("APPDATA", r"C:\Users\someone\AppData\Roaming"),
+            ("LOCALAPPDATA", r"C:\Users\someone\AppData\Local"),
+        ];
+        assert_eq!(
+            dir(&env),
+            Ok(PathBuf::from(r"C:\Users\someone\AppData\Roaming\Blitfin"))
+        );
+        assert_eq!(
+            cache(&env),
+            Ok(PathBuf::from(
+                r"C:\Users\someone\AppData\Local\Blitfin\cache"
+            ))
+        );
+        // A home alone is not where Windows keeps such things.
+        assert!(dir(&[("HOME", r"C:\Users\someone")]).is_err());
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]

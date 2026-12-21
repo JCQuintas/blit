@@ -7,7 +7,7 @@ Jellyfin client on GPUI (desktop + web).
 - `PRODUCT.md` says who the programs are for, what they are and what they are not, for work
   on the screens (the Impeccable skill reads it). It describes no look.
 - Spike reports live in `docs/spike/`. `docs/linux-runs.md` says what was run on Linux and
-  when; `docs/qa-checklist.md` what a person still has to try by hand; `docs/building.md`
+  when, `docs/windows-runs.md` the same of Windows; `docs/qa-checklist.md` what a person still has to try by hand; `docs/building.md`
   what a machine needs to build and run it; `docs/bench/` what was measured, and where.
 
 ## Layout
@@ -133,9 +133,12 @@ Jellyfin client on GPUI (desktop + web).
   browser's player picks no tracks inside a file (`PlayerCapabilities::picks_no_tracks`):
   other audio and subtitles that are pictures come by asking the server again. `std`'s clock
   panics there: `web_time::Instant`.
-- Windows is not built yet (docs/decisions/0005, 0060). What is written for it is checked
-  without linking: `cargo clippy --target x86_64-pc-windows-msvc -p blit -p platform
-  --all-targets -- -D warnings` (Blitfin does not check on another system).
+- Windows builds and runs in a virtual machine, without a package yet (docs/decisions/0005,
+  0060; `docs/windows-runs.md` says what was run there and how). On another system, what
+  is written for it is checked without linking: `cargo clippy --target
+  x86_64-pc-windows-msvc -p blit -p platform --all-targets -- -D warnings` (Blitfin does
+  not check that way). A test must not take a path to begin with `/` or a home to be
+  where things are kept: Windows has neither.
 - Blit must never depend on the `jellyfin` crate, directly or through `crates/app`:
   `cargo tree -p blit -e normal | grep -i jellyfin` has to print nothing. CI checks it.
 - `BLITFIN_TEST_SERVER=http://127.0.0.1:8096 cargo test -p jellyfin --test live` runs the Jellyfin

@@ -1,6 +1,7 @@
 //! What plays, and where its picture goes in a window, which is different on every platform:
 //! a view inside the window (macOS), a surface below it (Wayland), a child window over it
-//! (X11, Windows), an element of the page under the window's canvas (a browser). The window code sees
+//! (X11) or under what the window draws (Windows, with GPUI told so), an element of the page
+//! under the window's canvas (a browser). The window code sees
 //! one type of each and does not care which.
 
 use gpui::{AnyElement, App, Window};
@@ -34,10 +35,14 @@ pub(crate) fn engine(
     Engine::new(says)
 }
 
-/// Whether windows have to be opened transparent for the picture to be seen. On Wayland and
-/// in a browser the picture is below the window; elsewhere the setting changes nothing that
-/// matters.
-pub(crate) const TRANSPARENT_WINDOW: bool = cfg!(any(target_os = "linux", target_arch = "wasm32"));
+/// Whether windows have to be opened transparent for the picture to be seen. On Wayland, on
+/// Windows and in a browser the picture is below what the window draws; elsewhere the
+/// setting changes nothing that matters.
+pub(crate) const TRANSPARENT_WINDOW: bool = cfg!(any(
+    target_os = "linux",
+    target_os = "windows",
+    target_arch = "wasm32"
+));
 
 /// Has the window fill the screen, or no longer.
 #[cfg(not(target_arch = "wasm32"))]
@@ -294,8 +299,10 @@ mod platform {
     use super::{AnyElement, App, Engine as MpvPlayer, Window};
     use player::{Player as _, VideoSurface};
 
-    /// A child window of mpv's over the window's content, as on X11: nothing the window
-    /// draws shows over it yet (docs/decisions/0005, 0060).
+    /// A child window of mpv's. What the window draws goes above its child windows where
+    /// GPUI is built to put it there, and then the controls show over the picture; as GPUI
+    /// comes, it goes behind them, and the picture covers the controls as on X11
+    /// (docs/decisions/0005, 0060).
     pub(crate) struct Picture;
 
     impl Picture {
@@ -318,8 +325,10 @@ mod platform {
             None
         }
 
+        /// The window paints nothing where the picture is: the picture is seen through what
+        /// it draws when that is above it, and covers it anyway when it is not.
         pub(crate) fn shows_through_the_window(&self) -> bool {
-            false
+            true
         }
 
         /// mpv keeps its child the size of the window by itself.
