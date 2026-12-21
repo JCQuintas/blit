@@ -1,6 +1,6 @@
 //! What plays, and where its picture goes in a window, which is different on every platform:
 //! a view inside the window (macOS), a surface below it (Wayland), a child window over it
-//! (X11), an element of the page under the window's canvas (a browser). The window code sees
+//! (X11, Windows), an element of the page under the window's canvas (a browser). The window code sees
 //! one type of each and does not care which.
 
 use gpui::{AnyElement, App, Window};
@@ -289,7 +289,63 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_arch = "wasm32")))]
+#[cfg(target_os = "windows")]
+mod platform {
+    use super::{AnyElement, App, Engine as MpvPlayer, Window};
+    use player::{Player as _, VideoSurface};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    /// A child window of mpv's over the window's content, as on X11: nothing the window
+    /// draws shows over it yet (docs/decisions/0005, 0060).
+    pub(crate) struct Picture;
+
+    impl Picture {
+        /// Makes the player's video output for this window.
+        pub(crate) fn attach(
+            player: &mut MpvPlayer,
+            window: &mut Window,
+            _: &mut App,
+        ) -> Result<Self, String> {
+            // Fully qualified: `gpui::Window` has a `window_handle` of its own that is something else.
+            let raw = HasWindowHandle::window_handle(window)
+                .map_err(|error| error.to_string())?
+                .as_raw();
+            let RawWindowHandle::Win32(handle) = raw else {
+                return Err(format!("no video output for this kind of window: {raw:?}"));
+            };
+            let surface = VideoSurface::Win32 {
+                window: handle.hwnd.get(),
+            };
+            player
+                .attach_surface(surface)
+                .map_err(|error| error.to_string())?;
+            Ok(Self)
+        }
+
+        pub(crate) fn element(&self) -> Option<AnyElement> {
+            None
+        }
+
+        pub(crate) fn shows_through_the_window(&self) -> bool {
+            false
+        }
+
+        /// mpv keeps its child the size of the window by itself.
+        pub(crate) fn sync(&self, _: &Window) {}
+
+        /// mpv presents by itself there.
+        pub(crate) fn frames_drawn(&self) -> Option<u64> {
+            None
+        }
+    }
+}
+
+#[cfg(not(any(
+    target_os = "macos",
+    target_os = "linux",
+    target_os = "windows",
+    target_arch = "wasm32"
+)))]
 mod platform {
     use super::{AnyElement, App, Engine as MpvPlayer, Window};
 

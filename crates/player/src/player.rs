@@ -106,6 +106,8 @@ pub enum VideoSurface {
     Wayland { display: usize, surface: usize },
     /// X11: the window id. The player embeds a child window.
     Xcb { window: u32 },
+    /// Windows: the window's handle (`HWND`). The player embeds a child window.
+    Win32 { window: isize },
     /// Web: the player owns a `<video>` element under the canvas. Nothing is passed in.
     Dom,
 }

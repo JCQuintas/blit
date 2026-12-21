@@ -4553,6 +4553,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "windows 0.62.2",
  "zbus 5.19.0",
 ]
 

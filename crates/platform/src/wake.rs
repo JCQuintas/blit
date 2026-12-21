@@ -11,26 +11,30 @@ pub struct KeepAwake {
     activity: macos::Activity,
     #[cfg(target_os = "linux")]
     asked: linux::Asked,
+    #[cfg(target_os = "windows")]
+    request: windows::Request,
     #[cfg(target_arch = "wasm32")]
     lock: web::Lock,
 }
 
 impl KeepAwake {
     /// `reason` is for whoever looks at what keeps the machine awake (`pmset -g assertions` on
-    /// macOS shows it).
+    /// macOS shows it, `powercfg /requests` on Windows).
     // On Linux the desktop is asked over the session's message bus, whatever the window
     // system; under Wayland the compositor is asked as well, for the window's surface, which
     // the picture has (`player_mpv::WaylandVideo::keep_awake`).
     // In a browser the page asks for a wake lock, which has no reason to give.
-    // ponytail: nothing is held on Windows, which wants SetThreadExecutionState.
+    // On Windows the system is asked with a power request (docs/decisions/0060).
     pub fn new(reason: &str) -> Self {
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
         let _ = reason;
         Self {
             #[cfg(target_os = "macos")]
             activity: macos::Activity::begin(reason),
             #[cfg(target_os = "linux")]
             asked: linux::Asked::begin(reason),
+            #[cfg(target_os = "windows")]
+            request: windows::Request::begin(reason),
             #[cfg(target_arch = "wasm32")]
             lock: web::Lock::ask(),
         }
@@ -44,9 +48,16 @@ impl KeepAwake {
         return self.activity.holds();
         #[cfg(target_os = "linux")]
         return self.asked.holds();
+        #[cfg(target_os = "windows")]
+        return self.request.holds();
         #[cfg(target_arch = "wasm32")]
         return self.lock.holds();
-        #[cfg(not(any(target_os = "macos", target_os = "linux", target_arch = "wasm32")))]
+        #[cfg(not(any(
+            target_os = "macos",
+            target_os = "linux",
+            target_os = "windows",
+            target_arch = "wasm32"
+        )))]
         false
     }
 }
@@ -282,6 +293,88 @@ mod linux {
 
         pub(super) fn holds(&self) -> bool {
             self.held.load(Relaxed)
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod windows {
+    //! A power request (`PowerCreateRequest`): what the system itself lists as keeping the
+    //! display on, with the reason, for `powercfg /requests` to show. Not
+    //! `SetThreadExecutionState`, which belongs to the thread that called it and says no
+    //! reason.
+
+    use windows::{
+        Win32::{
+            Foundation::{CloseHandle, HANDLE},
+            System::{
+                Power::{
+                    PowerClearRequest, PowerCreateRequest, PowerRequestDisplayRequired,
+                    PowerRequestSystemRequired, PowerSetRequest,
+                },
+                Threading::{
+                    POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0,
+                },
+            },
+        },
+        core::PWSTR,
+    };
+
+    /// A request made of the system, taken back when dropped. `None` where the system would
+    /// not have it.
+    pub(super) struct Request(Option<HANDLE>);
+
+    impl Request {
+        pub(super) fn begin(reason: &str) -> Self {
+            // A reason with a NUL in it is cut there; it is only a label. The system reads
+            // it in UTF-16, to a zero.
+            let reason = reason.split('\0').next().unwrap_or_default();
+            let mut text: Vec<u16> = reason.encode_utf16().chain([0]).collect();
+            let context = REASON_CONTEXT {
+                // `POWER_REQUEST_CONTEXT_VERSION`.
+                Version: 0,
+                Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
+                Reason: REASON_CONTEXT_0 {
+                    SimpleReasonString: PWSTR(text.as_mut_ptr()),
+                },
+            };
+            // SAFETY: `context` is a whole `REASON_CONTEXT` whose flags say that its reason
+            // is the simple string, which points at a zero-terminated buffer that outlives
+            // the call; the system copies it. What comes back is a handle of our own.
+            let Ok(request) = (unsafe { PowerCreateRequest(&context) }) else {
+                return Self(None);
+            };
+            // SAFETY: `request` is the live handle made above, and both kinds are ones a
+            // request may be set for. The display is what counts; the machine staying up
+            // with it is asked for as well and not waited on.
+            let held = unsafe {
+                let _ = PowerSetRequest(request, PowerRequestSystemRequired);
+                PowerSetRequest(request, PowerRequestDisplayRequired).is_ok()
+            };
+            if held {
+                return Self(Some(request));
+            }
+            // SAFETY: the handle is ours and is used no more.
+            let _ = unsafe { CloseHandle(request) };
+            Self(None)
+        }
+
+        pub(super) fn holds(&self) -> bool {
+            self.0.is_some()
+        }
+    }
+
+    impl Drop for Request {
+        fn drop(&mut self) {
+            if let Some(request) = self.0.take() {
+                // SAFETY: the handle `PowerCreateRequest` gave, taken out so this runs once
+                // for it: what was set is cleared, then the handle closed.
+                unsafe {
+                    let _ = PowerClearRequest(request, PowerRequestDisplayRequired);
+                    let _ = PowerClearRequest(request, PowerRequestSystemRequired);
+                    let _ = CloseHandle(request);
+                }
+            }
         }
     }
 }

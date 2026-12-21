@@ -41,10 +41,45 @@ fn the_system_lists_it_for_as_long_as_it_lives() {
     assert!(!assertions().contains(&reason));
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 #[test]
 fn elsewhere_it_holds_nothing_and_says_so() {
     assert!(!KeepAwake::new("watching").holds());
+}
+
+/// What `powercfg` lists as asked of this machine, where it may be asked: it answers
+/// only somebody with an administrator's rights.
+#[cfg(target_os = "windows")]
+fn requests() -> Option<String> {
+    let listed = std::process::Command::new("powercfg")
+        .arg("/requests")
+        .output()
+        .expect("powercfg");
+    listed
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&listed.stdout).into_owned())
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn windows_lists_it_for_as_long_as_it_lives() {
+    // A label nothing else on the machine uses.
+    let reason = format!("blitfin wake test {}", std::process::id());
+    let awake = KeepAwake::new(&reason);
+    assert!(awake.holds());
+    let Some(listed) = requests() else {
+        // Not allowed to ask: that it holds is all that can be said.
+        return;
+    };
+    assert!(listed.contains(&reason), "{listed}");
+    // It is the display that is kept on: the reason stands under that heading, which
+    // comes first.
+    let display = listed.split("SYSTEM:").next().unwrap_or_default();
+    assert!(display.contains(&reason), "{listed}");
+
+    drop(awake);
+    assert!(requests().is_some_and(|listed| !listed.contains(&reason)));
 }
 
 /// What stands in for a desktop's screen saver on a bus of the test's own.

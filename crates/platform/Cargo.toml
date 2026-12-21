@@ -26,6 +26,14 @@ objc2 = "0.6"
 log.workspace = true
 zbus = "5"
 
+# The same, of Windows as a power request: the bindings the window toolkit has already.
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Power",
+    "Win32_System_Threading",
+] }
+
 # In a browser: the page's storage, its wake lock and its media session.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3"

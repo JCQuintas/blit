@@ -69,7 +69,11 @@ const END_FILE_REASON_STOP: c_int = 2;
 const END_FILE_REASON_QUIT: c_int = 3;
 const END_FILE_REASON_ERROR: c_int = 4;
 
-#[link(name = "mpv")]
+// On Windows by the name of its library alone: the compiler makes what the linker needs
+// from the declarations here, so building takes no file of mpv's, and running takes
+// `libmpv-2.dll` beside the program (docs/decisions/0060).
+#[cfg_attr(not(target_os = "windows"), link(name = "mpv"))]
+#[cfg_attr(target_os = "windows", link(name = "libmpv-2", kind = "raw-dylib"))]
 unsafe extern "C" {
     fn mpv_client_api_version() -> c_ulong;
     fn mpv_create() -> *mut mpv_handle;

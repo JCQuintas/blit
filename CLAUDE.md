@@ -133,6 +133,9 @@ Jellyfin client on GPUI (desktop + web).
   browser's player picks no tracks inside a file (`PlayerCapabilities::picks_no_tracks`):
   other audio and subtitles that are pictures come by asking the server again. `std`'s clock
   panics there: `web_time::Instant`.
+- Windows is not built yet (docs/decisions/0005, 0060). What is written for it is checked
+  without linking: `cargo clippy --target x86_64-pc-windows-msvc -p blit -p platform
+  --all-targets -- -D warnings` (Blitfin does not check on another system).
 - Blit must never depend on the `jellyfin` crate, directly or through `crates/app`:
   `cargo tree -p blit -e normal | grep -i jellyfin` has to print nothing. CI checks it.
 - `BLITFIN_TEST_SERVER=http://127.0.0.1:8096 cargo test -p jellyfin --test live` runs the Jellyfin

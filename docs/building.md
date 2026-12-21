@@ -107,8 +107,15 @@ installs it gets the runtime from Flathub.
 
 ### Windows
 
-Not built yet (docs/decisions/0005). The CI is written to lint and test the crates without
-a window or a player there and to leave `player-mpv`, `app` and the two programs out.
+Not built yet (docs/decisions/0005; 0060 has the first step and how it is to be tried). The
+CI is written to lint and test the crates without a window or a player there and to leave
+`player-mpv`, `app` and the two programs out.
+
+What is written for Windows can be checked on another system, without linking: after
+`rustup target add x86_64-pc-windows-msvc`,
+`cargo clippy --target x86_64-pc-windows-msvc -p blit -p platform --all-targets -- -D warnings`.
+Blitfin does not check that way: what encrypts its connections builds C for the target.
+Building takes no file of mpv; running takes `libmpv-2.dll` beside the program.
 
 ## The web
 

@@ -1,8 +1,9 @@
 //! libmpv behind the [`Player`] trait. No mpv type leaves this crate (plan D2).
 //!
 //! Loading, transport, tracks and events work everywhere. A picture needs a video output:
-//! `MpvPlayer::create_video_view` on macOS, `MpvPlayer::create_wayland_video` on Wayland, and
-//! `attach_surface(VideoSurface::Xcb { .. })` on X11. Without one the player plays sound only.
+//! `MpvPlayer::create_video_view` on macOS, `MpvPlayer::create_wayland_video` on Wayland,
+//! `attach_surface(VideoSurface::Xcb { .. })` on X11 and `VideoSurface::Win32 { .. }` on
+//! Windows. Without one the player plays sound only.
 
 // Native only. On wasm the crate is empty, so workspace-wide commands still work there.
 #![cfg(not(target_arch = "wasm32"))]
@@ -117,9 +118,10 @@ pub struct MpvPlayer {
     /// The drawing side of the Wayland surface, once there is one.
     #[cfg(target_os = "linux")]
     output: Option<wayland::Output>,
-    /// mpv draws into a child of an X11 window by itself.
-    #[cfg(target_os = "linux")]
-    in_x11_window: bool,
+    /// mpv draws into a child of the window by itself: of an X11 window, or of one of
+    /// Windows.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    in_child_window: bool,
 }
 
 impl MpvPlayer {
@@ -211,8 +213,8 @@ impl MpvPlayer {
             loadfile_takes_index: ffi::client_api_version() >= (2, 3),
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             output: None,
-            #[cfg(target_os = "linux")]
-            in_x11_window: false,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            in_child_window: false,
         })
     }
 
@@ -438,7 +440,19 @@ impl Player for MpvPlayer {
                     .set("wid", &window.to_string())
                     .map_err(PlayerError)?;
                 self.core.set("vo", "gpu").map_err(PlayerError)?;
-                self.in_x11_window = true;
+                self.in_child_window = true;
+                Ok(())
+            }
+            // The same on Windows, of the window's `HWND`, with the output the plan names
+            // for it (D3). Whether the UI can be had over that child is
+            // docs/decisions/0005; until then it is as on X11 (docs/decisions/0060).
+            #[cfg(target_os = "windows")]
+            VideoSurface::Win32 { window } => {
+                self.core
+                    .set("wid", &window.to_string())
+                    .map_err(PlayerError)?;
+                self.core.set("vo", "gpu-next").map_err(PlayerError)?;
+                self.in_child_window = true;
                 Ok(())
             }
             _ => Err(PlayerError(format!(
@@ -453,8 +467,8 @@ impl Player for MpvPlayer {
             output.shut_down();
             self.set("vo", "null");
         }
-        #[cfg(target_os = "linux")]
-        if std::mem::take(&mut self.in_x11_window) {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        if std::mem::take(&mut self.in_child_window) {
             self.set("vo", "null");
         }
     }
