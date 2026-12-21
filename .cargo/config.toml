@@ -1,0 +1,5 @@
+# A program for Windows has C's runtime inside it. Built the usual way it asks for
+# `vcruntime140.dll`, which Windows does not come with: it would start only where something
+# else had installed that (docs/decisions/0060).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

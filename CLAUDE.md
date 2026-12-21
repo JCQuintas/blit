@@ -33,11 +33,16 @@ Jellyfin client on GPUI (desktop + web).
   build, `--only blit` or `--only blitfin` makes one.
 - `tools/package/icons/`: each program's icon, the drawing (`.svg`) and a picture of it
   of 1024 by 1024 (`.png`), which the packages and the page take theirs from
-  (docs/decisions/0059). Change both together.
+  (docs/decisions/0059), and the same for Windows (`.ico`), which `ico.py` there makes
+  from the picture on a Mac and each program's `build.rs` puts into the program's file.
+  Change all three together.
 - `tools/package/flatpak.sh blit|blitfin`: makes a Flatpak of one, a file to install under
   `target/package/`, libmpv inside, from the manifests in `tools/package/flatpak/`
   (docs/decisions/0056; Linux, with `flatpak-builder`). `rust.yml` there names the Rust it
   builds with: change it together with `rust-toolchain.toml`.
+- `tools/package/windows.ps1 -Mpv <folder>`: on Windows, makes a folder and a zip of each
+  program under `target\package\`, libmpv inside, from the folder mpv's own libmpv for
+  Windows was unpacked into (docs/decisions/0060; `-Only blit`, `-DebugBuild`).
 - `tools/bench/bench.py`: measures both programs (memory, processor, start, frames) in
   scripted runs of the release builds and writes a table under `docs/bench/`
   (docs/decisions/0054; `--help` has its options). The screen has to be unlocked.
@@ -133,7 +138,7 @@ Jellyfin client on GPUI (desktop + web).
   browser's player picks no tracks inside a file (`PlayerCapabilities::picks_no_tracks`):
   other audio and subtitles that are pictures come by asking the server again. `std`'s clock
   panics there: `web_time::Instant`.
-- Windows builds and runs in a virtual machine, without a package yet (docs/decisions/0005,
+- Windows builds and runs in a virtual machine, and its package is a zip (docs/decisions/0005,
   0060; `docs/windows-runs.md` says what was run there and how). On another system, what
   is written for it is checked without linking: `cargo clippy --target
   x86_64-pc-windows-msvc -p blit -p platform --all-targets -- -D warnings` (Blitfin does

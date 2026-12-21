@@ -70,9 +70,24 @@ struct Entry {
     folder: bool,
 }
 
+/// What is above the top of a disk, on a system that has a top for each: the disks. No
+/// path is written so.
+fn disks() -> PathBuf {
+    PathBuf::new()
+}
+
 /// What a folder is shown as having: its folders first, then what can be played, each kind
 /// by name. Nothing whose name begins with a dot. Reads the disk.
 fn listing(dir: &Path) -> std::io::Result<Vec<Entry>> {
+    if dir == disks() {
+        let tops = platform::disks::tops().into_iter().map(|path| Entry {
+            // `C:`, without the stroke that a folder is shown with anyway.
+            name: path.display().to_string().trim_end_matches('\\').to_owned(),
+            path,
+            folder: true,
+        });
+        return Ok(tops.collect());
+    }
     let mut entries: Vec<Entry> = std::fs::read_dir(dir)?
         // One entry that cannot be read does not hide the others.
         .flatten()
@@ -178,11 +193,15 @@ impl Files {
         }
     }
 
-    /// Goes to the folder this one is in, on this one there.
+    /// Goes to the folder this one is in, on this one there. Above the top of a disk are
+    /// the disks, on Windows, and nothing elsewhere.
     fn parent(&mut self, cx: &mut Context<Self>) {
-        if let Some(parent) = self.dir.parent() {
-            self.go(parent.to_owned(), Some(self.dir.clone()), cx);
-        }
+        let above = match self.dir.parent() {
+            Some(parent) => parent.to_owned(),
+            None if cfg!(target_os = "windows") && self.dir != disks() => disks(),
+            None => return,
+        };
+        self.go(above, Some(self.dir.clone()), cx);
     }
 
     /// For the output of a scripted check: where the list is and what the keys are on.
@@ -332,6 +351,7 @@ impl Render for Files {
                             .debug_selector(|| "folder".to_owned())
                             .child(match self.dir.file_name() {
                                 Some(name) => name.to_string_lossy().into_owned(),
+                                None if self.dir == disks() => "Drives".to_owned(),
                                 None => self.dir.display().to_string(),
                             }),
                     )
@@ -394,5 +414,20 @@ mod tests {
         );
         // A folder that is not there is a problem to say, not an empty one.
         assert!(listing(&dir).is_err());
+    }
+
+    #[test]
+    fn above_a_disk_are_the_disks_where_there_are_several() {
+        let above: Vec<Entry> = listing(&disks()).unwrap();
+        if cfg!(target_os = "windows") {
+            let here = std::env::temp_dir();
+            let mine = above.iter().find(|disk| here.starts_with(&disk.path));
+            let mine = mine.unwrap_or_else(|| panic!("{above:?}"));
+            // `C:`, to open as `C:\`, which has nothing above it but this list.
+            assert!(mine.folder && mine.name.ends_with(':'), "{mine:?}");
+            assert_eq!(mine.path.parent(), None);
+        } else {
+            assert_eq!(above, []);
+        }
     }
 }

@@ -26,10 +26,12 @@ objc2 = "0.6"
 log.workspace = true
 zbus = "5"
 
-# The same, of Windows as a power request: the bindings the window toolkit has already.
+# The same, of Windows as a power request, and which disks it has: the bindings the window
+# toolkit has already.
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62", features = [
     "Win32_Foundation",
+    "Win32_Storage_FileSystem",
     "Win32_System_Power",
     "Win32_System_Threading",
 ] }

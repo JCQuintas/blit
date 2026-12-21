@@ -43,9 +43,30 @@ pub fn start(level: Option<&str>) {
     // have it: either way this changes nothing.
     #[cfg(target_os = "windows")]
     {
-        use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
-        // SAFETY: takes no pointer and leaves the process as it was when it fails.
-        let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+        use windows::Win32::Storage::FileSystem::{FILE_TYPE_UNKNOWN, GetFileType};
+        use windows::Win32::System::Console::{
+            ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE,
+            STD_OUTPUT_HANDLE, SetStdHandle,
+        };
+        // Asking for the console points both outputs at it, whatever they were. What was
+        // sent to a file or to another program is put back: a scripted run is read there.
+        // SAFETY: none of these takes a pointer, and a handle that is none is told apart.
+        unsafe {
+            let sent = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|which| {
+                let handle = GetStdHandle(which).ok();
+                (
+                    which,
+                    handle.filter(|handle| GetFileType(*handle) != FILE_TYPE_UNKNOWN),
+                )
+            });
+            if AttachConsole(ATTACH_PARENT_PROCESS).is_ok() {
+                for (which, handle) in sent {
+                    if let Some(handle) = handle {
+                        let _ = SetStdHandle(which, handle);
+                    }
+                }
+            }
+        }
     }
     LazyLock::force(&STARTED);
     let level = level

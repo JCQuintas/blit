@@ -522,5 +522,12 @@ no Windows machine. All of this is for the first one:
   Credential Manager, under the program's identifier.
 - [ ] A game controller, of each kind at hand: every screen, as elsewhere.
 - [ ] `t` in the player: the small window stays above the others, and goes back.
-- [ ] Blit's list of files on a machine with more than one drive: there is no way from one
-  drive to another yet but the path given when it starts.
+- [ ] Blit's list of files on a machine with more than one drive, a stick plugged in among
+  them: up from the top of a drive lists them, and each opens (seen in a virtual machine
+  with one disk and two drives with no disc).
+- [ ] The zips (`tools\package\windows.ps1`), unpacked on a machine that never had Visual
+  Studio or its runtime installed: both programs start. What Windows asks the first time,
+  the programs being unsigned; how long the first start takes; the icon in a folder's
+  list, on the taskbar, pinned there.
+- [ ] A release build started by a double click opens no console window; started from a
+  terminal with `--check 5`, it says there what happened (seen in a virtual machine).

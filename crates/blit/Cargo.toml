@@ -8,6 +8,11 @@ publish.workspace = true
 [lints]
 workspace = true
 
+# What puts the program's icon into its file, which Windows wants (`build.rs`). A build
+# dependency is picked by the system that builds, so nothing else builds it.
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 # Blit plays a file or an address and knows no server. Nothing here may pull in the `jellyfin`
 # crate, directly or through another crate; CI checks that.
 # A desktop program: on wasm it is an empty `main`, so workspace-wide commands still work there.
@@ -17,5 +22,6 @@ domain.workspace = true
 futures = "0.3"
 gpui = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b7dd64dba7b898dcce325ec5ef79b0d11" }
 log.workspace = true
+platform = { path = "../platform" }
 player = { path = "../player" }
 url.workspace = true

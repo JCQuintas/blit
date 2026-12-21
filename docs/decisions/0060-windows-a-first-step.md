@@ -60,7 +60,26 @@ to where it can be tested, what was written for it, and what the test showed
 - **No console window with the program.** A release build says that it is a program with a
   window (`windows_subsystem`), or Windows would open a console beside it; and whichever
   build it is asks for the console of whoever ran it (`AttachConsole`), since a scripted
-  run prints what happened. A build for trying out keeps a console of its own.
+  run prints what happened. A build for trying out keeps a console of its own. Asking
+  for the console points both outputs at it, whatever they were: what had been sent to a
+  file or to another program is put back there afterwards, or a release build would say
+  nothing to a script that reads it, which is what it did at first.
+- **C's runtime is inside the programs** (`.cargo/config.toml`, `crt-static`). Built the
+  usual way a program asks for `vcruntime140.dll`, which Windows does not come with: it
+  starts only where something else installed that. Zed builds the same way.
+- **The icon is in the program's file**, numbered 1, which is the one GPUI gives its
+  windows and Windows shows in the taskbar and in a folder. Each program's build script
+  puts it there (`tools/package/icons/into_program.rs`, with the resource compiler of
+  Windows' kit, as GPUI does its manifest), from an `.ico` that is made from the icon's
+  picture (ADR 0059).
+- **Above the top of a drive are the drives** in Blit's list of files, on Windows only:
+  up from `C:\` leads to a list of them, by the letters Windows says are taken
+  (`GetLogicalDrives`, which reads no disk), and a drive with nothing in it says so when
+  it is opened.
+- **A package is a folder in a zip**, to begin with: `tools/package/windows.ps1` builds
+  both programs to be given out and makes of each a folder with the program, `libmpv-2.dll`,
+  both licences and mpv's list of what its library was built of, and a zip of the folder.
+  Nothing is installed, and nothing is signed.
 - **Where things are kept was there already**: settings under `%APPDATA%\Blitfin`, what can
   be fetched again under `%LOCALAPPDATA%\Blitfin\cache` (`crates/blitfin/src/paths.rs`).
 
@@ -79,20 +98,24 @@ to where it can be tested, what was written for it, and what the test showed
   3. Asking Zed, by hand, for a setting on a window. It can go beside either.
 - **A picture of the window for a scripted run** (`--shot`): nothing yet. A scripted run
   can be looked at from outside, as a picture of the virtual machine's screen.
-- **The other drives.** Above the top of a drive are the other drives, which the list of
-  files does not know of: something on another drive plays only when Blit is given its
-  path.
-- **Not tried yet, though written**: the system's media controls with the window they are
-  given, and a build to be given out (no console of its own, shaders compiled
-  beforehand).
+- **The system's media controls, seen.** A run that asks for it says that it is listed
+  among what plays, and nothing stops. The panel Windows shows for it and a keyboard's
+  media keys were not looked at.
 - **mpv's render API for Direct3D 11**, which this mpv has (`render_d3d11.h`): a way to
   the picture that would take no child window. Not looked at; the child window does.
-- **A package**, the icon inside the program file, the kinds of files Blit opens, a
-  signature. The plan names MSI or MSIX. What makes an MSI (WiX) now asks who uses its
-  built tool to earn money to accept a licence with a fee, from version 6 on; its version 3
-  is no longer kept up. What makes an MSIX comes with Windows' own kit and costs nothing,
-  but nobody can install an MSIX that is not signed by somebody their machine trusts. A
-  folder in a zip takes neither, and comes first.
+- **Something that installs**, the kinds of files Blit opens, a signature. The plan names
+  MSI or MSIX. What makes an MSI (WiX) now asks who uses its built tool to earn money to
+  accept a licence with a fee, from version 6 on; its version 3 is no longer kept up.
+  What makes an MSIX comes with Windows' own kit and costs nothing, but nobody can
+  install an MSIX that is not signed by somebody their machine trusts. The zip takes
+  neither; unsigned, Windows asks about the program the first time it is started.
+- **The program's file says nothing of itself** but its icon: no name, version or maker
+  for a folder's details or the list of what runs, which shows the file's name.
+- **The package has GPUI as it comes**, so no controls over the picture, until the word
+  above is decided.
+- **A first start is slow** in the virtual machine, half a minute and more before the
+  window, once for each new program file: the library is 165 MB, and Windows looks a
+  new file over before it runs. Not measured on a real machine.
 - **Blitfin does not check for Windows on a Mac**: the library its connections are
   encrypted with builds C for the target, which takes Windows' own compiler. Blit and
   everything under it check there (`cargo clippy --target x86_64-pc-windows-msvc`).
@@ -144,3 +167,22 @@ beside it.
 mpv says, loudly, that it finds no decoder of a graphics card's: there is none in such a
 machine. What a card decodes, HDR, how evenly frames come, sound, and a game controller wait
 for a Windows machine (`docs/qa-checklist.md`).
+
+### The package, the same day
+
+The tree of the commit this was written with, built anew with C's runtime inside. The
+release builds have GPUI as it comes.
+
+| What | Seen |
+|---|---|
+| `cargo clippy -p blit --all-targets -- -D warnings`, the build script with it | clean |
+| tests of `platform`, `blit`, `app` | 15, 6 and 55 pass; among them the drives Windows names, with the one the test runs from |
+| `tools\package\windows.ps1` | both programs built to be given out (18 minutes from nothing; shaders compiled by the kit's `fxc`), two zips: Blit 72 MB, Blitfin 75 MB, a program of 15.6 and of 24.6 MB in them |
+| what a program asks Windows for, before and after `crt-static` | before, `VCRUNTIME140.dll` and six of `api-ms-win-crt-*`; after, neither |
+| the packaged Blit with a clip, libmpv nowhere but beside it | plays to the end; the icon in the title bar and the taskbar |
+| the packaged Blitfin with nothing known | the form to sign in |
+| a release Blit with its output sent to a file | at first nothing in the file, though it played; with the outputs put back, all of it |
+| the same from a console that is seen, output not sent anywhere | says it in that console, and opens none |
+| Blit, `backspace` four times from `C:\Users\...\Videos` | `screen=files at="" items=3`, on `C:`; in the picture "Drives", `C:/`, `D:/`, `E:/` |
+| then `down enter`, into a drive with no disc | `The device is not ready. (os error 21)` in the list; no window of Windows' own |
+| Blit asked to be among what plays (`BLIT_MEDIA_CONTROLS=1`) | `listed=true`, twice; the first time nine seconds went by before mpv began |

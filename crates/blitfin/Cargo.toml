@@ -8,6 +8,11 @@ publish.workspace = true
 [lints]
 workspace = true
 
+# What puts the program's icon into its file, which Windows wants (`build.rs`). A build
+# dependency is picked by the system that builds, so nothing else builds it.
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 # Blitfin is the Jellyfin client: Blit's window with a Jellyfin server as its source. A desktop
 # program, and built for wasm the program of a page (docs/decisions/0055, `web/`).
 [dependencies]

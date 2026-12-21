@@ -107,8 +107,8 @@ installs it gets the runtime from Flathub.
 
 ### Windows
 
-Built and tried in a virtual machine (docs/decisions/0060, `docs/windows-runs.md`); no
-package yet. A machine needs Visual Studio's build tools (the C++ tools for x64 and a
+Built and tried in a virtual machine (docs/decisions/0060, `docs/windows-runs.md`). A
+machine needs Visual Studio's build tools (the C++ tools for x64 and a
 Windows 11 kit) and rustup. Building takes no file of mpv's. Running, and the tests of
 `player-mpv`, `app`, `blit` and `blitfin`, take `libmpv-2.dll` where Windows looks for
 libraries: beside the program, or in a folder that `PATH` names. The mpv project's own
@@ -116,6 +116,16 @@ build has it (`libmpv-...-x86_64-w64-mingw32-gpl.zip` in its rolling release).
 
 The controls show over the picture only where GPUI is built with one word changed
 (docs/decisions/0060); as it comes, the picture covers them.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\package\windows.ps1 -Mpv <folder>
+```
+
+builds both programs to be given out and makes a folder and a zip of each under
+`target\package\`, libmpv inside. `<folder>` is where mpv's package was unpacked: its
+licence and its list of what it was built of go along. `-Only blit`, `-DebugBuild` as on
+macOS. Nothing is signed. A program built for Windows has C's runtime inside
+(`.cargo/config.toml`) and its icon (`tools/package/icons/`).
 
 What is written for Windows can be checked on another system, without linking: after
 `rustup target add x86_64-pc-windows-msvc`,

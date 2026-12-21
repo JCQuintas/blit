@@ -17,6 +17,10 @@ shows them at the sizes an icon is seen at), and the second was picked: "B: squa
 - **macOS**: `tools/package/macos.py` makes `Contents/Resources/<program>.icns` from the
   picture, in the ten sizes an application's icon is asked for in (`sips`, `iconutil`,
   both the system's own), and `Info.plist` names it.
+- **Windows** (2026-12-21, ADR 0060): `<program>.ico` beside each picture, the tile cut
+  out of the margin macOS wants around it and made 16, 24, 32, 48, 64 and 256 pixels
+  wide (`ico.py` there, with `sips`). Each program's build script puts it into the
+  program's file, from where its windows, the taskbar and a folder take it.
 - **Flatpak**: each manifest installs the drawing as
   `share/icons/hicolor/scalable/apps/<identifier>.svg`, and the entry for the desktop
   names it (`Icon=`).
@@ -32,7 +36,8 @@ shows them at the sizes an icon is seen at), and the second was picked: "B: squa
 - **The small sizes are the big one made smaller**, not drawn for their size: at 16 pixels
   a block is a pixel and a half.
 - **A program started with `cargo run` has none**: a window takes its icon from the
-  package it came in. So has Linux outside a Flatpak, and Windows, which has no package.
+  package it came in. So has Linux outside a Flatpak. On Windows the icon is in the
+  program itself, however it was started.
 - **No picture of the program for a software centre** (`metainfo.xml`): ADR 0056.
 
 ## What was seen

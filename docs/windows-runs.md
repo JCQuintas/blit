@@ -65,5 +65,33 @@ And with the word back as it comes, the tree as the commit has it: the press of 
 machine's pointer where the button is pauses all the same (`paused=true position=7.12s`),
 the pointer turning into a hand over it, the controls unseen.
 
-Not tried: sound (the runs open no audio device), the system's media controls, a build to
-be given out, a second display, a game controller, anything a graphics card does.
+Not tried: sound (the runs open no audio device), a second display, a game controller,
+anything a graphics card does.
+
+## 2026-12-21, later: the package (the commit after `8e4108f`)
+
+The same machine. The sources of the commit, unpacked over the last ones; everything built
+anew, since C's runtime now goes inside (`.cargo/config.toml`). GPUI as it comes.
+
+| Step | Result |
+|---|---|
+| `cargo build --release -p blit`, before the change | builds in 7 minutes 22 seconds, its shaders compiled by `fxc`; the program asks for `VCRUNTIME140.dll` |
+| `cargo clippy -p blit --all-targets -- -D warnings` | clean (2 minutes 33 seconds, from nothing) |
+| `cargo test -p platform`, `-p blit`, `-p app` | 15, 6 and 55 pass |
+| `tools\package\windows.ps1 -Mpv <the unpacked libmpv>` | 19 minutes, 18 of them building both programs from nothing. `Blit-0.1.0-windows-x64.zip`, 71,961,334 bytes, and `Blitfin-0.1.0-windows-x64.zip`, 75,073,183: in each one folder with the program (15,591,936 and 24,601,600 bytes), `libmpv-2.dll` (165,215,232), `LICENSE.txt`, `LIBRARIES.txt`, `mpv-LICENSE.GPL.txt`, `mpv-build-details.md` |
+| `dumpbin /dependents` of the packaged programs | no `VCRUNTIME140.dll`, no `api-ms-win-crt-*`; `libmpv-2.dll` and libraries Windows has |
+
+| Run | Result |
+|---|---|
+| the packaged Blit with the clip, `PATH` without libmpv | exit 0, `position=19.83s`. The first start took 65 seconds, the window not yet there after 12; the second 27, as a run of 24 does. In the picture the icon, in the title bar and the taskbar |
+| the packaged Blitfin | `screen=sign-in`; its first start 35 seconds |
+| a release Blit, output to a file, before the outputs were put back | exit 0, the clip in the picture, the file empty |
+| the same after | `check:` lines and mpv's in the file |
+| a release Blit from a console window, output not sent anywhere | its lines in that console, and no second console |
+| Blit on `C:\Users\...\Videos`, `backspace` four times | `screen=files at="" items=3 selected=Some("C:")`; in the picture "Drives" over `C:/`, `D:/`, `E:/` |
+| then `down enter` | `at="D:\\" items=0 problem=Some("The device is not ready. (os error 21)")`, said in the list |
+| Blit with `BLIT_MEDIA_CONTROLS=1` | `listed=true`, exit 0, twice. The first time mpv began 9 seconds after the window, the second at once |
+
+Not looked at: the panel Windows shows for what plays, the programs in a folder's list
+(their icon there), a machine that never had Visual Studio's runtime, what Windows asks
+when an unsigned program from a zip is first started.

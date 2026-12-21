@@ -676,9 +676,11 @@ version = "0.1.0"
 dependencies = [
  "app",
  "domain",
+ "embed-resource",
  "futures",
  "gpui",
  "log",
+ "platform",
  "player",
  "url",
 ]
@@ -689,6 +691,7 @@ version = "0.1.0"
 dependencies = [
  "app",
  "domain",
+ "embed-resource",
  "futures",
  "gpui",
  "images",
