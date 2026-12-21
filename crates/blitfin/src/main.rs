@@ -4,6 +4,13 @@
 //!
 //! `BLITFIN_LOG` sets how much it says on standard error (`warn` by default).
 
+// On Windows a program is given a console of its own unless it says it has a window. Built
+// for trying out, it keeps the console: what it says is seen wherever it was started.
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
+
 mod args;
 mod browse;
 mod kept;

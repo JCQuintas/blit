@@ -37,6 +37,16 @@ pub fn start(level: Option<&str>) {
     // say what it was there; it takes the level after that.
     #[cfg(target_arch = "wasm32")]
     gpui_platform::web_init();
+    // A program with a window is given no console on Windows (`windows_subsystem`, in each
+    // program's first lines). Run from one, it asks for that one, to say things to. It has
+    // none to ask for when started from the desktop, and has one already when built to
+    // have it: either way this changes nothing.
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+        // SAFETY: takes no pointer and leaves the process as it was when it fails.
+        let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+    }
     LazyLock::force(&STARTED);
     let level = level
         .and_then(|level| level.parse().ok())

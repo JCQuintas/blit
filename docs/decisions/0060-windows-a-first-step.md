@@ -42,6 +42,13 @@ need no answer from that test.
   Without a handle nothing is held, and a test says so.
 - **A window stays above the others as Windows has it**, "topmost" (`SetWindowPos`), for
   the small player (`t`, ADR 0050), and says whether it is by its own style.
+- **A path is made whole without `canonicalize`** on Windows (`std::path::absolute`, after
+  asking whether it is there): what `canonicalize` gives begins with `\\?\`, which the list
+  of files would show as it is.
+- **No console window with the program.** A release build says that it is a program with a
+  window (`windows_subsystem`), or Windows would open a console beside it; and whichever
+  build it is asks for the console of whoever ran it (`AttachConsole`), since a scripted
+  run prints what happened. A build for trying out keeps a console of its own.
 - **Where things are kept was there already**: settings under `%APPDATA%\Blitfin`, what can
   be fetched again under `%LOCALAPPDATA%\Blitfin\cache` (`crates/blitfin/src/paths.rs`).
 
@@ -56,13 +63,9 @@ need no answer from that test.
 - **Which libmpv**. mpv's own releases carry one for Windows, built by the project itself
   (`libmpv-...-x86_64-w64-mingw32-gpl.zip`, about 68 MB, made anew with every change to
   mpv); the builds its site points to first are other people's. Its own is the one to take.
-- **No console window with the program.** A release build has to say that it is a program
-  with a window (`windows_subsystem`), or Windows opens a console beside it, and then has
-  to ask for its caller's console to say anything to (`AttachConsole`): a scripted run
-  prints what happened.
-- **Paths as Windows spells them**: what `canonicalize` gives there begins with `\\?\`,
-  which the list of files would show as it is; and above the top of a drive are the other
-  drives, which the list does not know of.
+- **The other drives.** Above the top of a drive are the other drives, which the list of
+  files does not know of: something on another drive plays only when Blit is given its
+  path. Left for the virtual machine, where a drive with nothing in it can be tried.
 - **A package**, the icon inside the program file, the kinds of files Blit opens, a
   signature. The plan names MSI or MSIX. What makes an MSI (WiX) now asks who uses its
   built tool to earn money to accept a licence with a fee, from version 6 on; its version 3
@@ -80,6 +83,9 @@ warnings as errors passes for `player`, `platform` with its tests, `player-mpv`,
 `blit`, each with its tests. Nothing of it has run: the tests that ask Windows what keeps
 its display on and that nothing is listed without a window, and every picture, wait for the
 virtual machine. What it shows goes here.
+
+A release build does not check on a Mac: GPUI compiles its shaders for Windows with a
+program of Windows' kit, when it is built to be given out.
 
 Read, not run: the library for secrets takes Windows' Credential Manager unasked
 (`keyring` 4.2.0, its default `v1`); GPUI puts its own manifest into the program file, for a

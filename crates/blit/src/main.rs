@@ -5,6 +5,13 @@
 //! Given a folder, or nothing, it lists what there is to play. `BLIT_LOG` sets how much it
 //! says on standard error (`warn` by default).
 
+// On Windows a program is given a console of its own unless it says it has a window. Built
+// for trying out, it keeps the console: what it says is seen wherever it was started.
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
+
 #[cfg(not(target_arch = "wasm32"))]
 mod direct;
 #[cfg(not(target_arch = "wasm32"))]

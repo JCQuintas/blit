@@ -44,7 +44,7 @@ impl Start {
     /// The same for what is known to be a path.
     pub fn of_path(path: &Path) -> Result<Self, String> {
         let said = path.display();
-        let path = std::fs::canonicalize(path).map_err(|error| format!("{said}: {error}"))?;
+        let path = whole(path).map_err(|error| format!("{said}: {error}"))?;
         if path.is_dir() {
             return Ok(Self::Folder(path));
         }
@@ -63,6 +63,20 @@ impl Start {
         });
         if films.is_dir() { films } else { home }
     }
+}
+
+/// The whole way to what is at `path`, which has to be there.
+#[cfg(not(windows))]
+fn whole(path: &Path) -> std::io::Result<PathBuf> {
+    std::fs::canonicalize(path)
+}
+
+/// On Windows not as `canonicalize` has it: that begins with `\\?\`, which the list of
+/// files would show as it is, and which not everything that is handed a path takes.
+#[cfg(windows)]
+fn whole(path: &Path) -> std::io::Result<PathBuf> {
+    path.metadata()?;
+    std::path::absolute(path)
 }
 
 pub struct Direct {
@@ -146,7 +160,9 @@ mod tests {
         let direct = played(&[&format!("{HERE}/direct.rs")]);
         assert_eq!(direct.url.scheme(), "file");
         assert_eq!(direct.title(), "direct.rs");
-        let spaced = Direct::new(Url::from_file_path("/films/A Film (2026).mkv").unwrap());
+        // Whether it is there does not matter for a name; where a path begins does, by system.
+        let spaced = Path::new(HERE).join("A Film (2026).mkv");
+        let spaced = Direct::new(Url::from_file_path(spaced).unwrap());
         assert_eq!(spaced.title(), "A Film (2026).mkv");
     }
 
@@ -156,7 +172,7 @@ mod tests {
         let handed = Url::from_file_path(format!("{HERE}/direct.rs")).unwrap();
         let direct = played(&[handed.as_str()]);
         assert_eq!(direct.title(), "direct.rs");
-        let here = std::fs::canonicalize(HERE).unwrap();
+        let here = whole(Path::new(HERE)).unwrap();
         assert_eq!(from(&[HERE]), Ok(Start::Folder(here.clone())));
         let handed = Url::from_file_path(HERE).unwrap();
         assert_eq!(from(&[handed.as_str()]), Ok(Start::Folder(here)));
