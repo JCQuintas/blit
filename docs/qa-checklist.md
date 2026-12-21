@@ -373,8 +373,8 @@ compositor without a screen; nobody ever installed one on a desktop.
 
 - [ ] `flatpak install --user` the file on GNOME and on KDE, where the runtime is not yet:
   it is fetched from Flathub. The program is then among the desktop's programs under its
-  name and with its icon (0059; never built with it), and its window goes with that
-  entry in the dock or the task bar and is not a second, nameless one.
+  name and with its icon (0059; in the package, never seen on a desktop), and its window
+  goes with that entry in the dock or the task bar and is not a second, nameless one.
 - [ ] Blitfin: sign in, quit, log out of the desktop and in again, start it: the server of
   last time without a password. The desktop's keyring holds one item for it.
 - [ ] Sound is heard, and follows the desktop's volume and its choice of output. With
@@ -450,8 +450,9 @@ where an icon shows.
 - [ ] Are the two told apart at a glance in the Dock, side by side? Does Blitfin's say
   anything at 16 pixels, in a list, or is it a chart of bars there?
 - [ ] On a light Dock or desktop: the dark tile holds, and its edge is not lost.
-- [ ] A Flatpak of each, built anew, installed: the icon in the desktop's list of
-  programs and by the window, on GNOME and on KDE.
+- [ ] A Flatpak of each, installed: the icon in the desktop's list of programs and by
+  the window, on GNOME and on KDE. Built with it on 2026-12-21 and the files looked
+  at; there was no desktop to show it.
 - [ ] The page in a browser: the icon in the tab, among the bookmarks, and on a
   tablet's home screen after "Add to Home Screen".
 

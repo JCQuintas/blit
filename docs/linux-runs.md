@@ -457,3 +457,29 @@ says it found no pointer, there being none.
 Not tried: sound, a game controller (the machine's input devices are not the container's
 to read), a desktop, a person. The marks these runs left on the Mac's test server were put
 back. The container, its image and the scratch directory were removed afterwards.
+
+## 2026-12-21, at `2f1bef1` (the Flatpaks with their icons)
+
+ADR 0059. The machine of the Flatpaks before (four cores of 2015), and the same way: a
+fresh, privileged Arch container (Flatpak 1.18.6, flatpak-builder 1.4.12, the runtime and
+SDK freedesktop 26.08 from Flathub, `desktop-file-utils` for its checker, sway without a
+screen at 1920x1080), Flatpak's installation in the scratch directory, the tree sent as an
+archive of the commit. `tools/package/flatpak.sh` built both at the lowest priority: Blit
+in 796 s with the runtime, mpv's parts and Rust, its own `cargo build --release` 8 min 35 s
+of that; Blitfin in 763 s, its own 9 min 55 s. `Blit-0.1.0-x86_64.flatpak` is 10.2 MB and
+`Blitfin-0.1.0-x86_64.flatpak` 12.6 MB, 40 and 50 MB installed, as before.
+
+| Run | Result |
+|---|---|
+| the icon in what each build made | `files/share/icons/hicolor/scalable/apps/dev.jcquintas.<name>.svg`, 1291 bytes, and the same under `export/`; byte for byte the drawing in `tools/package/icons/` |
+| the entry for a desktop in each build | `Icon=dev.jcquintas.blit`, `Icon=dev.jcquintas.blitfin`; `Exec=` as it was |
+| `desktop-file-validate` on each entry: in `files/`, in `export/`, and installed | says nothing and ends with 0, all six times |
+| each file installed with `flatpak install --user` | the icon among the installation's `exports/share/icons/hicolor/scalable/apps/`, a link that leads to the drawing; the entry in `exports/share/applications/` names it, its `Exec=` rewritten by Flatpak to `flatpak run ...` as before |
+| Blit as packaged, nothing to play, `--check 4` | a first frame, `window 1916 by 1056`, `screen=files`, no items; ends with 1, as a list with nothing in it does |
+| Blitfin as packaged, nobody signed in, `--check 4` | a first frame, `window 1916 by 1056`, `screen=sign-in`, nothing filled in; ends with 1, as the form does |
+
+The same warnings as before: the portal has no settings, and no font for `.SystemUIFont`.
+
+Not tried: signing in, playing anything, X11, and the icon where a desktop shows one, there
+being no desktop. The files were not kept. The container, its image and the scratch
+directory were removed afterwards, and the disk had as much free as before.
