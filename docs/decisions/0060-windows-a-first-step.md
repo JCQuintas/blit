@@ -95,7 +95,23 @@ to where it can be tested, what was written for it, and what the test showed
      for Windows, by a script that refuses unless the line is there exactly once. Nothing
      to keep anywhere, but a build that is not what the lockfile alone says. It is what
      the virtual machine was tried with.
-  3. Asking Zed, by hand, for a setting on a window. It can go beside either.
+  3. Waiting for GPUI to have it, which others have asked for already; see below. It can go
+     beside either.
+
+  As read on 2026-12-21: the word was `true` in GPUI until 2 November 2026, when it was
+  made `false` for a web view in a child window to be seen (zed-industries/zed#66368). The
+  GPUI this workspace names is of 30 November, the commit that made a page's window
+  transparent, which Blitfin's page needs: an older one is no way back. GPUI has since
+  moved out of Zed's repository into its own (zed-industries/gpui; Windows' part is
+  `gpui_platform_windows` and `gpui_renderer_d3d11` there), where three requests to get
+  this back are open and none has an answer from a maintainer: a setting on a window,
+  `WindowOptions::draw_above_child_windows`, which names controls over mpv's picture as
+  what it is for (#640, carried over from zed-industries/zed#66676); native views on
+  Windows, drawn beneath what the window draws (#407); and `true` for every window again
+  (#911). Any of them would do here. That repository wants a change to what GPUI offers
+  talked about in a discussion first, not asked for in an issue, has no discussion of
+  this one, and takes no conversation held by an agent. Taking GPUI from there is a move
+  of its own, with other names for its parts.
 - **A picture of the window for a scripted run** (`--shot`): nothing yet. A scripted run
   can be looked at from outside, as a picture of the virtual machine's screen.
 - **The system's media controls, seen.** A run that asks for it says that it is listed
