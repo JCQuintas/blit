@@ -38,7 +38,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="$(node -p "require('./package.json').version")"
-          waiting="$(find .changeset -name '*.md' ! -name README.md | wc -l)"
+          waiting="$(find .changeset -name '*.md' ! -name README.md | wc -l | tr -d ' ')"
           due=false
           if [ "$waiting" -eq 0 ] && ! gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             due=true

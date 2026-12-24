@@ -53,6 +53,8 @@ wrote 0.1.0 into `package.json`, `Cargo.toml` and the twelve crates of ours in
 `Cargo.lock`, and `CHANGELOG.md`; `--check` agreed; `--notes` printed that version's part,
 and the newer one's after a second file. `cargo metadata --locked` takes the lockfile as
 the script leaves it. `actionlint` (with `shellcheck`) finds nothing in either workflow.
+The workflow's deciding step, cut out of the file and run by hand: with the file waiting,
+no release due; without it, one due.
 
 ## Left
 
