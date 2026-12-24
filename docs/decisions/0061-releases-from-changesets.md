@@ -107,17 +107,34 @@ repository: checkout, the three actions of changesets and the pull request they 
     position a file reports, before it is going, which a runner with three busy cores
     takes longer over than the Mac here. It begins two frames in now.
 
+  With both, all of CI was green on pull request 2, twice.
+- **The builds**, the same day, on pull request 2, which is what made them run on a pull
+  request at all (above): all green the first time, the slowest in eleven minutes.
+
+  | job | made |
+  |---|---|
+  | macOS (`macos-15`, Apple silicon) | `Blit-0.0.0-arm64.dmg` of 38 MB and `Blitfin-0.0.0-arm64.dmg` of 42 MB; each program with 50 libraries, "for macOS 15.0 or later" |
+  | Windows (`windows-latest`, Server 2025) | `Blit-0.0.0-windows-x64.zip` of 66.3 MB and `Blitfin-0.0.0-windows-x64.zip` of 69.3 MB, the libmpv fetched being the one the workflow names |
+  | Flatpak (Arch in a privileged container on `ubuntu-24.04`) | `Blit-0.0.0-x86_64.flatpak` of 10.2 MB and `Blitfin-0.0.0-x86_64.flatpak` of 12.5 MB: what the ones built by hand were (`docs/linux-runs.md`) |
+  | the page | `Blitfin-0.0.0-web.tar.gz`, 4.6 MB to send |
+
+  Nobody ran what was made: that the files are there and as big as the ones made by hand
+  is all this says.
+
 ## Left
 
 - **SHA-256 repositories are a preview on GitHub**, "subject to change", and its pages do
   not say what of Actions works with them. Tools that read a repository without Git
   itself may not know the format.
-- **The builds of a release have not run yet**: they wait for the first pull request to
-  be merged. What they show goes here.
-- **CI does not run on the release's pull request**: what the run's own token opens
-  starts no workflow. It changes versions and the changelog only, and the builds that
-  follow its merge are the check. The guide has the way around it, a token of a GitHub
-  App's in the token's place.
+- **The last job of a release has not run yet**: the tag, the release and the sending of
+  the files wait for the first pull request to be merged. `changeset publish` was tried
+  by hand (above); the action around it and `gh release upload` were not. A failure there
+  leaves builds without a release, and the job can be run again.
+- **CI does not run by itself on the release's pull request**: what the run's own token
+  opens starts no workflow unasked. On pull request 1 the run is there and waits to be
+  approved (`action_required`). It changes versions and the changelog only, and the
+  builds that follow its merge are the check. The guide has the way around it, a token of
+  a GitHub App's in the token's place.
 - **A release whose files failed to be sent has none until the last job is run again**
   from the run's page: the release is made a moment before its files arrive. Had the
   action failed between the tag and the release, the release would have to be made by
