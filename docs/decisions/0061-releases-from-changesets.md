@@ -103,11 +103,18 @@ repository: checkout, the three actions of changesets and the pull request they 
     `filters/f_decoder_wrapper.c` marks the option for it from that release on). The job
     runs on Ubuntu 26.04 now, whose mpv is 0.41, and `docs/building.md` says what an older
     one does.
-  - macOS: playback at twice the speed measured 1.695. The measuring began at the first
-    position a file reports, before it is going, which a runner with three busy cores
-    takes longer over than the Mac here. It begins two frames in now.
+  - macOS: playback at twice the speed measured 1.695. Taken first for the file not being
+    under way yet where the measuring began, which was moved two frames in; that was
+    green twice and then measured 0.581 at half the speed. The player stamps a position
+    with the clock when it learns of it, a moment after it was true, and reports four a
+    second: the test divided two reports half a second apart, where a tenth of a second
+    more before either is the whole 15% it allows. It reads every position the player
+    kept now, one a frame, and takes the middle one of what every two of them far enough
+    apart say. The Mac here never failed either way, with twelve of the test's programs
+    at once; on GitHub's the old measuring failed two runs of four and the new one none
+    of six, run one after another on pull request 2.
 
-  With both, all of CI was green on pull request 2, twice.
+  With both, all of CI is green on pull request 2.
 - **The builds**, the same day, on pull request 2, which is what made them run on a pull
   request at all (above): all green the first time, the slowest in eleven minutes.
 
