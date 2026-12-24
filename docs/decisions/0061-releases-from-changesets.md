@@ -127,16 +127,21 @@ repository: checkout, the three actions of changesets and the pull request they 
 
   Nobody ran what was made: that the files are there and as big as the ones made by hand
   is all this says.
+- **The first release**, the same day: pull request 1 merged (`68799bc`), "publish" the
+  mode, the four builds green in twelve minutes, and the last job, which had never run,
+  in under one. It tagged that commit `v0.1.0`, made the release with the changelog's
+  entry for its text, and sent the seven files and `SHA256SUMS`: two disk images, two
+  zips, two Flatpaks and the page, each named with 0.1.0. What `SHA256SUMS` says of each
+  is what GitHub itself says the file is.
 
 ## Left
 
 - **SHA-256 repositories are a preview on GitHub**, "subject to change", and its pages do
   not say what of Actions works with them. Tools that read a repository without Git
   itself may not know the format.
-- **The last job of a release has not run yet**: the tag, the release and the sending of
-  the files wait for the first pull request to be merged. `changeset publish` was tried
-  by hand (above); the action around it and `gh release upload` were not. A failure there
-  leaves builds without a release, and the job can be run again.
+- **Nobody has run a package taken from a release**: that the builds end well and the
+  files arrive whole is what the workflow shows, and no more. `docs/qa-checklist.md` is
+  for what a person tries.
 - **CI does not run by itself on the release's pull request**: what the run's own token
   opens starts no workflow unasked. On pull request 1 the run is there and waits to be
   approved (`action_required`). It changes versions and the changelog only, and the
