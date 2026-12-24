@@ -306,21 +306,44 @@ fn a_seek_lands_within_a_frame_and_is_announced() {
     assert_eq!(rig.player.snapshot().position, position);
 }
 
-/// How fast the position moves compared to the clock, measured over at least `over`, from
-/// when it is past the first two frames: a busy machine takes a moment to get a file going
-/// after it says where it starts, and that moment is not the rate.
-fn measured_rate(rig: &Rig, over: Duration) -> f64 {
-    let (first, first_at) = rig.wait("a position past the start", |event| match event {
-        PlayerEvent::PositionChanged { pos, at } if pos >= FRAME * 2 => Some((pos, at)),
-        _ => None,
-    });
-    let (last, last_at) = rig.wait("a later position", |event| match event {
-        PlayerEvent::PositionChanged { pos, at } if at.duration_since(first_at) >= over => {
-            Some((pos, at))
+/// Holds how fast the position moves, compared to the clock over `over`, to the rate asked.
+///
+/// The player learns of a position a moment after it was true, and that moment is not
+/// always as long: between two positions half a second apart, a tenth of a second more
+/// before one of them is the whole of what is allowed here. So this looks at every
+/// position the player kept, one a frame and not the four a second it reports, from two
+/// frames into the file, and takes the middle one of what every two of them at least half
+/// of `over` apart say the rate is. A few that came late are outvoted.
+fn assert_rate(rig: &Rig, over: Duration, asked: f64) {
+    let deadline = Instant::now() + PATIENCE;
+    // Seconds of the clock since the first of them, and seconds of the file.
+    let mut seen: Vec<(f64, f64)> = Vec::new();
+    let mut first_at = None;
+    while seen.last().is_none_or(|last| last.0 < secs(over)) {
+        assert!(Instant::now() < deadline, "positions stopped: {seen:.3?}");
+        let now = rig.player.snapshot();
+        if now.position >= FRAME * 2 {
+            let at = secs(now.at.duration_since(*first_at.get_or_insert(now.at)));
+            if seen.last().is_none_or(|last| last.0 < at) {
+                seen.push((at, secs(now.position)));
+            }
         }
-        _ => None,
-    });
-    (secs(last) - secs(first)) / secs(last_at.duration_since(first_at))
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let mut rates: Vec<f64> = Vec::new();
+    for (i, earlier) in seen.iter().enumerate() {
+        for later in &seen[i + 1..] {
+            if later.0 - earlier.0 >= secs(over) / 2. {
+                rates.push((later.1 - earlier.1) / (later.0 - earlier.0));
+            }
+        }
+    }
+    rates.sort_by(f64::total_cmp);
+    let measured = rates[rates.len() / 2];
+    assert!(
+        (measured / asked - 1.0).abs() < 0.15,
+        "asked for {asked}, measured {measured:.3} from (clock, file) {seen:.3?}"
+    );
 }
 
 /// The second half of the SyncPlay seam test in `crates/player/tests/seams.rs` (plan §5.7).
@@ -331,11 +354,7 @@ fn the_playback_rate_is_honored() {
         rig.player.set_rate(rate);
         rig.player.load(long()).unwrap();
         rig.loaded();
-        let measured = measured_rate(&rig, Duration::from_millis(over));
-        assert!(
-            (measured / rate - 1.0).abs() < 0.15,
-            "asked for {rate}, measured {measured:.3}"
-        );
+        assert_rate(&rig, Duration::from_millis(over), rate);
         assert_eq!(rig.player.snapshot().rate, rate);
     }
 }
@@ -349,11 +368,7 @@ fn the_rate_can_change_while_playing() {
     rig.player.set_rate(0.5);
     // Skip what was reported at the old rate.
     rig.during(Duration::from_millis(300));
-    let measured = measured_rate(&rig, Duration::from_millis(600));
-    assert!(
-        (measured / 0.5 - 1.0).abs() < 0.15,
-        "measured {measured:.3}"
-    );
+    assert_rate(&rig, Duration::from_millis(600), 0.5);
 }
 
 #[test]
