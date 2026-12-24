@@ -27,7 +27,10 @@ out in `crates/player-mpv/src/ffi.rs`. Its `build.rs` asks `pkg-config` where `m
 libraries are and adds that to the linker's search; without `pkg-config` the linker's own
 places have to do.
 
-Version 0.42.0 is what was built against and run on both systems below.
+Version 0.42.0 is what was built against and run on both systems below. It takes 0.41 or
+later for sound to be handed on undecoded from the middle of a file (docs/decisions/0045):
+an older mpv goes by that switch from the next file on, and one test of `player-mpv` fails
+there (`surround_sound_is_handed_on_undecoded_when_asked_and_only_then`).
 
 ### macOS
 
@@ -63,7 +66,8 @@ pacman -S --needed base-devel rustup git pkgconf cmake clang \
 That set builds and runs; not every package in it was shown to be needed.
 
 Debian and Ubuntu, as `.github/workflows/ci.yml` has it (this built, linted and tested the
-workspace in an `ubuntu:24.04` container):
+workspace in an `ubuntu:24.04` container, whose mpv is 0.37; CI runs on Ubuntu 26.04, whose
+mpv is 0.41):
 
 ```sh
 apt-get install libmpv-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \

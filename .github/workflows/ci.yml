@@ -19,15 +19,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: [ubuntu-26.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       # Installs the toolchain, components and targets named in rust-toolchain.toml.
       - run: rustup toolchain install
       # player-mpv links libmpv and its tests play clips with it (no sound, no picture). The
-      # rest is what GPUI needs to build. This list built, linted and tested the workspace in
-      # an ubuntu:24.04 container, which is why the runner is that one and not the latest.
+      # rest is what GPUI needs to build. Ubuntu 26.04 and not the one before: its mpv is
+      # 0.41, the first to switch to undecoded sound in the middle of a file, which a test
+      # asks of it (docs/building.md); 24.04 has 0.37.
       - if: runner.os == 'Linux'
         run: >
           sudo apt-get update && sudo apt-get install -y --no-install-recommends

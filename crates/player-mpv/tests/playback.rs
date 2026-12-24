@@ -306,9 +306,14 @@ fn a_seek_lands_within_a_frame_and_is_announced() {
     assert_eq!(rig.player.snapshot().position, position);
 }
 
-/// How fast the position moves compared to the clock, measured over at least `over`.
+/// How fast the position moves compared to the clock, measured over at least `over`, from
+/// when it is past the first two frames: a busy machine takes a moment to get a file going
+/// after it says where it starts, and that moment is not the rate.
 fn measured_rate(rig: &Rig, over: Duration) -> f64 {
-    let (first, first_at) = rig.position();
+    let (first, first_at) = rig.wait("a position past the start", |event| match event {
+        PlayerEvent::PositionChanged { pos, at } if pos >= FRAME * 2 => Some((pos, at)),
+        _ => None,
+    });
     let (last, last_at) = rig.wait("a later position", |event| match event {
         PlayerEvent::PositionChanged { pos, at } if at.duration_since(first_at) >= over => {
             Some((pos, at))

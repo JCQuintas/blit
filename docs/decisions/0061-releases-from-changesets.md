@@ -82,13 +82,34 @@ reached npm or GitHub.
   both checkouts clean, format, lints and the 295 tests as before, and cargo reads the
   repository where it does (a build script run again, a package's files listed).
 
+## The first runs
+
+2026-12-24, the push that put `main` on GitHub (`82ce0cc`). Actions takes a SHA-256
+repository: checkout, the three actions of changesets and the pull request they open.
+
+- **Release**: green in under a minute. "version" was the mode, and pull request 1,
+  "Release the next version", has 0.1.0 in `package.json`, `Cargo.toml` and the twelve
+  entries of `Cargo.lock`, `CHANGELOG.md`, and the waiting file gone. Its text says the
+  packages "will be published to npm": the action's own words for every repository, and
+  not so here.
+- **CI**: the page, the browser's lint and Windows green; Linux and macOS each failed one
+  test of `player-mpv`, a different one.
+  - Linux: sound was not handed on undecoded when asked in the middle of a file. Ubuntu
+    24.04 has mpv 0.37, and mpv goes by `audio-spdif` at once only since 0.41 (its
+    `filters/f_decoder_wrapper.c` marks the option for it from that release on). The job
+    runs on Ubuntu 26.04 now, whose mpv is 0.41, and `docs/building.md` says what an older
+    one does.
+  - macOS: playback at twice the speed measured 1.695. The measuring began at the first
+    position a file reports, before it is going, which a runner with three busy cores
+    takes longer over than the Mac here. It begins two frames in now.
+
 ## Left
 
 - **SHA-256 repositories are a preview on GitHub**, "subject to change", and its pages do
   not say what of Actions works with them. Tools that read a repository without Git
   itself may not know the format.
-- **No workflow here has run yet as this is written**: not CI, which was written before
-  there was anywhere to run it, and not this. What the first runs show goes here.
+- **The builds of a release have not run yet**: they wait for the first pull request to
+  be merged. What they show goes here.
 - **CI does not run on the release's pull request**: what the run's own token opens
   starts no workflow. It changes versions and the changelog only, and the builds that
   follow its merge are the check. The guide has the way around it, a token of a GitHub
@@ -112,5 +133,5 @@ reached npm or GitHub.
   sign-in, with every other page of the same account (`docs/web.md`).
 - **Nothing asks a pull request for its file in `.changeset/`.** Changesets has a bot and
   an action for that; work goes straight to `main` here for now.
-- **`ubuntu-latest` is 26.04 by now**, and what CI installs was tried on 24.04: the
-  workflows name 24.04.
+- **Which Ubuntu a job runs on is named**, not "latest": 26.04 where libmpv is installed
+  (above), 24.04 elsewhere, where the jobs were written for it.

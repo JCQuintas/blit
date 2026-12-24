@@ -383,6 +383,7 @@ impl Player for MpvPlayer {
 
     fn set_passthrough(&mut self, on: bool) {
         // Takes hold at once, in the middle of a file too: mpv opens its audio output anew.
+        // That is mpv 0.41 and later; an older one goes by it from the next file on.
         self.set("audio-spdif", if on { PASSED_THROUGH } else { "" });
     }
 
