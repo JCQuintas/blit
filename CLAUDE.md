@@ -91,7 +91,9 @@ Jellyfin client on GPUI (desktop + web).
   controller: `accept`, `back`, `start`, `lb` and the rest of `Button::name` in
   `crates/app/src/pad.rs`), `close` and `quit` can stand among them.
   The player's keys are in `crates/app/src/keys.rs`
-  (docs/decisions/0018, 0032), the grid's in `crates/blitfin/src/browse.rs`. There `m` opens
+  (docs/decisions/0018, 0032; `[` and `]` for slower and faster, and `shift-q` for the
+  list of options, which has "Speed" after the qualities: docs/decisions/0063), the
+  grid's in `crates/blitfin/src/browse.rs`. There `m` opens
   the list of more, and `ctrl-shift-o` asks before it signs out, as `w` does on a series
   before it marks all of it: `down enter` after either (docs/decisions/0057). The list of
   more has "Size" third from its end (`m end up up`, then `left`, `right` or `enter`):

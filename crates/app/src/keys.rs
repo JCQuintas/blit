@@ -27,7 +27,9 @@ actions!(
         ListPick,
         ListLess,
         ListMore,
-        Skip
+        Skip,
+        Slower,
+        Faster
     ]
 );
 
@@ -39,7 +41,7 @@ pub(crate) const PAD_LEGEND: [(crate::pad::Button, &str); 9] = {
         (B::Accept, "pause"),
         (B::West, "subtitles"),
         (B::North, "audio"),
-        (B::Select, "quality"),
+        (B::Select, "options"),
         (B::LeftBumper, "previous"),
         (B::RightBumper, "next"),
         (B::LeftStick, "sound"),
@@ -89,6 +91,18 @@ pub(crate) const KEYS_STEPS_LEGEND: [(&str, &str); 3] = [
     ("esc", "close"),
 ];
 pub(crate) const KEYS_SKIP_LEGEND: [(&str, &str); 2] = [("enter", "skip"), ("space", "pause")];
+/// And on the row that says how fast it plays.
+pub(crate) const KEYS_SPEED_LEGEND: [(&str, &str); 3] = [
+    ("left right", "slower, faster"),
+    ("enter", "next speed"),
+    ("esc", "close"),
+];
+pub(crate) const PAD_SPEED_LEGEND: [(crate::pad::Button, &str); 4] = [
+    (crate::pad::Button::Left, "slower"),
+    (crate::pad::Button::Right, "faster"),
+    (crate::pad::Button::Accept, "next speed"),
+    (crate::pad::Button::Back, "close"),
+];
 
 /// The key context of the player window's root.
 pub(crate) const CONTEXT: &str = "Player";
@@ -109,6 +123,9 @@ pub(crate) fn bind(cx: &mut App) {
         KeyBinding::new("up", VolumeUp, context),
         KeyBinding::new("down", VolumeDown, context),
         KeyBinding::new("m", ToggleMute, context),
+        // As in mpv and VLC. A controller gets to it in the list of options.
+        KeyBinding::new("[", Slower, context),
+        KeyBinding::new("]", Faster, context),
         KeyBinding::new("f", ToggleFullscreen, context),
         // Small and above the other windows, where the platform has a way. A controller
         // gets to it as the last row of the quality list: its buttons are all taken.

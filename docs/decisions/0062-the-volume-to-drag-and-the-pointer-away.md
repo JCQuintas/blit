@@ -65,11 +65,9 @@ the first: the player's sound and its pointer. The rest is under "Left".
 - On Windows nothing says that the pointer left the window from the bar; the window says
   that it left, and the bar then goes at once and not after three seconds. Not run there.
 - A window narrower than 560 points has neither the button nor the line: the keys and the
-  wheel only, and nothing says how loud.
+  wheel only. How loud is said on the picture there since ADR 0063.
 - Still to come from the same look through the screens:
-  - The player: how fast it plays, buttons to step back and forward, playing again at the
-    end, something that turns while it loads, trying again after a problem, a long title
-    cut short, what a key just did said on the picture.
+  - The player's missing parts: done in ADR 0063.
   - Text: a field with a caret that moves, a selection, the clipboard, an input method, the
     pointer of a text field, a way to see a password; for the form to sign in and for
     search, which take typed letters one by one today.

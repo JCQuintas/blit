@@ -140,11 +140,11 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] Click the picture: pause. Double click: full screen and back.
 - [ ] **macOS**: `t` makes the window small (seen in pictures) and it stays above the
   windows of other programs, also after clicking into one of those (never seen); `t` again
-  puts it back at the size it had. The same from the last row of the quality list, by the pointer and
+  puts it back at the size it had. The same from the last row of the list of options, by the pointer and
   by a controller (the small left button, down to the end, A). In Blit that list has this
-  row alone. (0050)
+  row and the speed. (0050, 0063)
 - [ ] In the small window, and in any dragged narrower than 560 points, the bar has pause,
-  the seek bar, the quality list and full screen only, and a list stays within the window
+  the seek bar, the list of options and full screen only, and a list stays within the window
   and scrolls (seen in pictures). With a whole season queued: do the two buttons for the
   one before and after leave the seek bar enough room? Does a long list scroll with the
   wheel? Do the buttons come and go without a jump as the window is dragged? (0050)
@@ -182,6 +182,22 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   with the sound off: it stays off.
 - [ ] Turn the volume down, quit and start again, in each program: it plays as loud as it
   was left. Mute, quit and start again: it starts with the sound on.
+- [ ] `]` three times: it plays faster each time, the voices stay at their pitch, and
+  "1.75×" is said on the picture and after the name. `[` back to 1. The same from "Speed"
+  in the list of options, by the pointer and by a controller (left and right on the row).
+  With sound passed through to a receiver: what happens? (docs/decisions/0063; never
+  tried.)
+- [ ] The two buttons beside pause step ten seconds back and forward.
+- [ ] Give Blit a file and let it play to its end: the name says "over", the button is an
+  arrow that turns back, and space, a click on the picture and the button play it again.
+- [ ] Play something from a server and stop the server: what went wrong is said with a
+  button "Try again". Start the server and press it: it goes on from where it was.
+- [ ] Start something that takes a while to come (a conversion, a slow network): a sign
+  turns in the middle of the picture until it plays, and again whenever it waits for more.
+- [ ] In the small window (`t`), turn the volume by the keys and by a wheel: how loud is
+  said in the middle of the picture for a moment, clear of everything else.
+- [ ] Play something with a very long name: it is cut short with three dots and "playing"
+  is still said after it, in a window as narrow as it gets too.
 - [ ] Open a list (subtitles, quality; in Blitfin genre, year, the things to do), move with
   the keys and rest the pointer on another row: the ring says where the keys are, the
   shade where the pointer is. Is the ring easy enough to see, over a bright picture too?
@@ -339,7 +355,7 @@ Playwright brings, without windows and without sound.
   window; nothing of the desktop shows through while browsing; a fractional display scale
   (0006, 0017).
 - [ ] **Linux, X11**: the picture covers the controls, which is known; keys still work.
-- [ ] **Linux, either**: `t` does nothing and the quality list has no row for a small
+- [ ] **Linux, either**: `t` does nothing and the list of options has no row for a small
   window (0050).
 - [ ] **Windows**: nothing was built or run there yet (0005).
 

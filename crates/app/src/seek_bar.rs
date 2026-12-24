@@ -351,11 +351,13 @@ impl Render for SeekBar {
         let times = times(window);
         let picture = pointed.and_then(|(at, time)| self.picture(at, time, times));
         let pointed = pointed.map(|(at, time)| {
+            // Around the pointer, and no further out than the bar's ends, as the picture.
+            let bar = f32::from(self.width) / times;
+            let left = (bar * at - POINTED_WIDTH / 2.).clamp(0., (bar - POINTED_WIDTH).max(0.));
             div()
                 .absolute()
                 .bottom(sized(22.))
-                .left(relative(at))
-                .ml(sized(-POINTED_WIDTH / 2.))
+                .left(sized(left))
                 .w(sized(POINTED_WIDTH))
                 .flex()
                 .justify_center()

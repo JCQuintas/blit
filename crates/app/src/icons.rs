@@ -24,6 +24,11 @@ pub enum Icon {
     More,
     Up,
     Again,
+    /// A step back through what plays, and one forward.
+    Rewind,
+    Forward,
+    /// Turns while something is waited for.
+    Turning,
 }
 
 const FILES: &[(&str, &str)] = &[
@@ -45,6 +50,9 @@ const FILES: &[(&str, &str)] = &[
     ("more.svg", include_str!("../icons/more.svg")),
     ("up.svg", include_str!("../icons/up.svg")),
     ("again.svg", include_str!("../icons/again.svg")),
+    ("rewind.svg", include_str!("../icons/rewind.svg")),
+    ("forward.svg", include_str!("../icons/forward.svg")),
+    ("turning.svg", include_str!("../icons/turning.svg")),
 ];
 
 impl Icon {
@@ -69,6 +77,9 @@ impl Icon {
             Self::More => "more.svg",
             Self::Up => "up.svg",
             Self::Again => "again.svg",
+            Self::Rewind => "rewind.svg",
+            Self::Forward => "forward.svg",
+            Self::Turning => "turning.svg",
         })
     }
 }

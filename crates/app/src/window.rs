@@ -12,11 +12,11 @@ use crate::{
 use domain::{ItemId, PlayerCapabilities, QueueId, Segment, SegmentKind};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
-    App, Bounds, Context, DispatchPhase, Div, Entity, EventEmitter, FocusHandle, Keystroke,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollDelta, ScrollEvent,
-    ScrollHandle, Stateful, Subscription, Task, TitlebarOptions, WeakEntity, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowOptions, canvas, div, point, prelude::*, px,
-    rgb, rgba, size,
+    Animation, AnimationExt as _, App, Bounds, Context, DispatchPhase, Div, Entity, EventEmitter,
+    FocusHandle, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    ScrollDelta, ScrollEvent, ScrollHandle, Stateful, Subscription, Task, TitlebarOptions,
+    Transformation, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions,
+    canvas, div, percentage, point, prelude::*, px, rgb, rgba, size,
 };
 use platform::{
     now_playing::{NowPlaying, Pressed, Told},
@@ -42,6 +42,10 @@ const VOLUME_STEPS: f32 = 20.;
 /// How long the line is that the volume is dragged along, in pixels before the display's
 /// scale.
 const VOLUME_WIDTH: f32 = 72.;
+/// How fast it can play, 1 being as it was made.
+const SPEEDS: [f64; 7] = [0.5, 0.75, 1., 1.25, 1.5, 1.75, 2.];
+/// How long what a key just did stays said on the picture.
+const SAID_FOR: Duration = Duration::from_millis(1200);
 /// How far a trackpad is stroked for one of those steps, in the same pixels. A wheel says
 /// its notches itself.
 const WHEEL_STEP: f32 = 24.;
@@ -318,7 +322,7 @@ impl Menu {
         match self {
             Self::Tracks(TrackKind::Audio) => "Audio",
             Self::Tracks(_) => "Subtitles",
-            Self::Quality => "Quality",
+            Self::Quality => "Options",
         }
     }
 }
@@ -374,6 +378,8 @@ enum MenuPick {
     SubtitleSize(usize),
     /// Or as big as everything else again.
     SubtitleSizeFollows,
+    /// As fast as this one of [`SPEEDS`].
+    Speed(usize),
 }
 
 /// A row of an open list.
@@ -384,13 +390,15 @@ struct MenuEntry {
     name: String,
     /// It is what is on now.
     on: bool,
+    /// What it stands at, said at the row's end, where it is no one thing to pick.
+    stands: Option<String>,
     pick: MenuPick,
 }
 
 impl MenuEntry {
     /// A row of steps to pick from, not one thing to pick.
     fn is_steps(&self) -> bool {
-        matches!(self.pick, MenuPick::SubtitleSize(_))
+        matches!(self.pick, MenuPick::SubtitleSize(_) | MenuPick::Speed(_))
     }
 }
 
@@ -484,6 +492,10 @@ pub struct PlayerView {
     volume_drag: bool,
     /// How much of a step of the volume a trackpad has been stroked and not yet counted.
     wheel: f32,
+    /// What a key just did, said on the picture for a moment: how loud, how fast.
+    said: Option<String>,
+    /// Counts down to that going away.
+    unsay: Option<Task<()>>,
     /// The list that is open, if one is.
     menu: Option<Menu>,
     /// The row of it the keys are on.
@@ -572,6 +584,8 @@ impl PlayerView {
             loud: 1.,
             volume_drag: false,
             wheel: 0.,
+            said: None,
+            unsay: None,
             menu: None,
             menu_row: 0,
             menu_scroll: ScrollHandle::new(),
@@ -712,19 +726,118 @@ impl PlayerView {
         cx.notify();
     }
 
-    /// Whether the open list is on a row of steps, where left and right pick.
-    fn on_steps(&self) -> bool {
+    /// What the row of the open list that the keys are on does.
+    fn on_row(&self) -> Option<MenuPick> {
         let rows = self.menu.map(|menu| self.menu_entries(menu));
         let row = rows.as_ref().and_then(|rows| rows.get(self.menu_row));
-        row.is_some_and(MenuEntry::is_steps)
+        row.map(|row| row.pick)
     }
 
-    /// One step smaller or bigger, where the open list is on such a row.
+    /// Whether the open list is on a row of steps, where left and right pick.
+    fn on_steps(&self) -> bool {
+        matches!(self.on_row(), Some(MenuPick::SubtitleSize(_)))
+    }
+
+    /// Or on the one that says how fast it plays, where they pick too.
+    fn on_speed(&self) -> bool {
+        matches!(self.on_row(), Some(MenuPick::Speed(_)))
+    }
+
+    /// One step smaller or bigger, slower or faster, where the open list is on such a row.
     fn menu_step(&mut self, up: bool, cx: &mut Context<Self>) {
-        if self.on_steps() {
-            let step = crate::size::beside(self.sizes.subtitles(), up);
-            self.size_subtitles(Some(step), cx);
+        match self.on_row() {
+            Some(MenuPick::SubtitleSize(_)) => {
+                let step = crate::size::beside(self.sizes.subtitles(), up);
+                self.size_subtitles(Some(step), cx);
+            }
+            Some(MenuPick::Speed(_)) => self.speed_step(up, cx),
+            _ => {}
         }
+    }
+
+    /// Which of [`SPEEDS`] it plays at: the nearest, if something else set another.
+    fn speed(&self) -> usize {
+        let rate = self
+            .session
+            .as_ref()
+            .map_or(1., |session| session.state().rate);
+        let nearest = (0..SPEEDS.len()).min_by(|a, b| {
+            let (a, b) = ((SPEEDS[*a] - rate).abs(), (SPEEDS[*b] - rate).abs());
+            a.total_cmp(&b)
+        });
+        nearest.unwrap_or_default()
+    }
+
+    /// Plays as fast as the one of [`SPEEDS`] at `index`, and says so on the picture.
+    fn set_speed(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(rate) = SPEEDS.get(index) else {
+            return;
+        };
+        self.press(PlaybackCommand::SetRate(*rate), cx);
+        self.say(format!("{rate}×"), cx);
+    }
+
+    /// One slower or faster, and no further than the slowest and the fastest.
+    fn speed_step(&mut self, faster: bool, cx: &mut Context<Self>) {
+        let now = self.speed();
+        let to = if faster {
+            (now + 1).min(SPEEDS.len() - 1)
+        } else {
+            now.saturating_sub(1)
+        };
+        self.set_speed(to, cx);
+    }
+
+    /// Says `what` on the picture for a moment: what a key or a wheel just did, which the
+    /// bar may have no room to show, or no part for.
+    fn say(&mut self, what: String, cx: &mut Context<Self>) {
+        self.said = Some(what);
+        // Replacing the task drops the countdown that was running.
+        self.unsay = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SAID_FOR).await;
+            this.update(cx, |this, cx| {
+                this.said = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    /// Says how loud it is now.
+    fn say_sound(&mut self, cx: &mut Context<Self>) {
+        let Some(state) = self.session.as_ref().map(PlaybackSession::state) else {
+            return;
+        };
+        let what = if state.muted {
+            "Sound off".to_owned()
+        } else {
+            format!("Volume {:.0}%", state.volume * 100.)
+        };
+        self.say(what, cx);
+    }
+
+    /// Tries again what went wrong: what plays from where it was, or what there is to play
+    /// at all where that never came.
+    fn retry(&mut self, cx: &mut Context<Self>) {
+        self.problem = None;
+        let Some(session) = &self.session else {
+            return;
+        };
+        if session.state().current.is_some() {
+            self.again(cx);
+        } else {
+            self.open(cx);
+        }
+        cx.notify();
+    }
+
+    /// Nothing plays any more, and there is something that did: it played to its end, or
+    /// could not go on.
+    fn over(&self) -> bool {
+        self.session.as_ref().is_some_and(|session| {
+            session.state().status == Status::Idle && session.queue().current().is_some()
+        })
     }
 
     /// Asks the source what to play first, and plays it.
@@ -821,6 +934,31 @@ impl PlayerView {
         source: CommandSource,
         cx: &mut Context<Self>,
     ) {
+        let going_on = matches!(
+            command,
+            PlaybackCommand::TogglePause | PlaybackCommand::Play
+        );
+        // Asked to go on where something went wrong and nothing plays: tried again. While
+        // it plays all the same, as without a file of subtitles, pause is pause.
+        if going_on && self.problem.is_some() && self.loaded().is_none() {
+            return self.retry(cx);
+        }
+        // And where it played to its end: from its start.
+        let command = if going_on && self.over() {
+            PlaybackCommand::Play
+        } else {
+            command
+        };
+        // What went wrong with one thing is not said over the next.
+        if matches!(
+            command,
+            PlaybackCommand::Play
+                | PlaybackCommand::PlayItem(_)
+                | PlaybackCommand::Next
+                | PlaybackCommand::Previous
+        ) {
+            self.problem = None;
+        }
         let mut anew = false;
         if let PlaybackCommand::SelectTrack(kind, track) = &command {
             let drawn = *kind == TrackKind::Subtitle && self.drawn_on().is_some();
@@ -966,6 +1104,7 @@ impl PlayerView {
         // Counted in whole steps, so that going up and down lands on the same values.
         let to = (volume * VOLUME_STEPS).round() + steps;
         self.set_volume(to / VOLUME_STEPS, steps > 0., source, cx);
+        self.say_sound(cx);
     }
 
     /// Sound off if there is any and on if there is none: at the volume it last had, where
@@ -975,9 +1114,11 @@ impl PlayerView {
             return;
         };
         if state.volume <= 0. {
-            return self.set_volume(self.loud, true, source, cx);
+            self.set_volume(self.loud, true, source, cx);
+        } else {
+            self.dispatch(PlaybackCommand::SetMuted(!state.muted), source, cx);
         }
-        self.dispatch(PlaybackCommand::SetMuted(!state.muted), source, cx);
+        self.say_sound(cx);
     }
 
     /// A wheel turned over the picture or the bar: the volume, a step for each notch, or
@@ -1334,7 +1475,8 @@ impl PlayerView {
                 tracks::of_kind(self.tracks(), kind).count() > 0
                     || (kind == TrackKind::Subtitle && !self.source_drawn().is_empty())
             }
-            Menu::Quality => !self.source.qualities().is_empty() || self.offers_mini(),
+            // How fast it plays is always there to pick.
+            Menu::Quality => true,
         }
     }
 
@@ -1409,6 +1551,7 @@ impl PlayerView {
                     selector: format!("audio-{index}"),
                     name: audio.name,
                     on: audio.on,
+                    stands: None,
                     pick: MenuPick::Audio(index),
                 })
                 .collect(),
@@ -1422,6 +1565,7 @@ impl PlayerView {
                             selector: format!("track-{id}"),
                             name: tracks::label(track, index + 1),
                             on: track.selected,
+                            stands: None,
                             pick: MenuPick::Track(kind, Some(track.id)),
                         }
                     })
@@ -1433,6 +1577,7 @@ impl PlayerView {
                         selector: format!("drawn-{index}"),
                         name: drawn.name,
                         on: drawn.on,
+                        stands: None,
                         pick: MenuPick::Drawn(index),
                     }));
                 }
@@ -1441,6 +1586,7 @@ impl PlayerView {
                     selector: "track-none".to_owned(),
                     name: "None".to_owned(),
                     on: offered.iter().all(|row| !row.on),
+                    stands: None,
                     pick: MenuPick::Track(kind, None),
                 });
                 none.into_iter().chain(offered).collect()
@@ -1455,6 +1601,7 @@ impl PlayerView {
                     selector: format!("quality-{index}"),
                     name: quality.name,
                     on: quality.on,
+                    stands: None,
                     pick: MenuPick::Quality(index),
                 })
                 .collect(),
@@ -1465,6 +1612,7 @@ impl PlayerView {
                 selector: "passthrough".to_owned(),
                 name: "Pass through to a receiver".to_owned(),
                 on: self.passthrough,
+                stands: None,
                 pick: MenuPick::Passthrough,
             });
         }
@@ -1475,6 +1623,7 @@ impl PlayerView {
                 selector: "subtitle-size".to_owned(),
                 name: "Size".to_owned(),
                 on: false,
+                stands: None,
                 // Picked as a row it goes on to the next step, and round.
                 pick: MenuPick::SubtitleSize(crate::size::after(self.sizes.subtitles())),
             });
@@ -1484,9 +1633,22 @@ impl PlayerView {
                     selector: "subtitle-size-follows".to_owned(),
                     name: "Same size as everything else".to_owned(),
                     on: false,
+                    stands: None,
                     pick: MenuPick::SubtitleSizeFollows,
                 });
             }
+        }
+        if menu == Menu::Quality {
+            let speed = self.speed();
+            rows.push(MenuEntry {
+                key: usize::MAX - 1,
+                selector: "speed".to_owned(),
+                name: "Speed".to_owned(),
+                on: false,
+                stands: Some(format!("{}×", SPEEDS[speed])),
+                // Picked as a row it goes on to the next, and round.
+                pick: MenuPick::Speed((speed + 1) % SPEEDS.len()),
+            });
         }
         if menu == Menu::Quality && self.offers_mini() {
             rows.push(MenuEntry {
@@ -1494,6 +1656,7 @@ impl PlayerView {
                 selector: "mini".to_owned(),
                 name: "Small, above other windows".to_owned(),
                 on: self.mini.is_some(),
+                stands: None,
                 pick: MenuPick::Mini,
             });
         }
@@ -1521,6 +1684,7 @@ impl PlayerView {
         match pick {
             MenuPick::SubtitleSize(step) => return self.size_subtitles(Some(step), cx),
             MenuPick::SubtitleSizeFollows => return self.size_subtitles(None, cx),
+            MenuPick::Speed(index) => return self.set_speed(index, cx),
             _ => self.menu = None,
         }
         match pick {
@@ -1537,7 +1701,7 @@ impl PlayerView {
                 self.source.set_passthrough(self.passthrough);
             }
             // Done above.
-            MenuPick::SubtitleSize(_) | MenuPick::SubtitleSizeFollows => {}
+            MenuPick::SubtitleSize(_) | MenuPick::SubtitleSizeFollows | MenuPick::Speed(_) => {}
         }
         cx.notify();
     }
@@ -1561,11 +1725,18 @@ impl PlayerView {
                 .size_4()
                 .text_color(rgb(theme::ACCENT))
                 .when(!row.on, |mark| mark.invisible());
-            let steps = row.is_steps().then(|| {
+            let apart = row.is_steps();
+            let steps = matches!(row.pick, MenuPick::SubtitleSize(_)).then(|| {
                 let pick = cx.listener(|this, step: &usize, _, cx| {
                     this.size_subtitles(Some(*step), cx);
                 });
                 crate::size::steps("subtitle-steps", self.sizes.subtitles(), pick)
+            });
+            let stands = row.stands.map(|stands| {
+                div()
+                    .flex_none()
+                    .text_color(rgb(theme::TEXT_QUIET))
+                    .child(stands)
             });
             let (selector, pick) = (row.selector, row.pick);
             div()
@@ -1591,8 +1762,8 @@ impl PlayerView {
                 .hover(|style| style.bg(rgba(theme::ROW_LIT)))
                 .child(mark)
                 .child(div().flex_1().child(row.name))
-                // A line over the row of steps: what follows is no track to pick.
-                .when(steps.is_some(), |row| {
+                // A line over a row of steps: what follows is no track to pick.
+                .when(apart, |row| {
                     row.relative().mt_1().child(
                         div()
                             .absolute()
@@ -1604,6 +1775,7 @@ impl PlayerView {
                     )
                 })
                 .children(steps)
+                .children(stands)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.menu_pick(pick, window, cx);
                 }))
@@ -1797,10 +1969,17 @@ impl PlayerView {
     }
 
     /// What plays and how, in a line.
+    #[cfg(test)]
     fn status_line(&self) -> String {
+        format!("{}  ·  {}", self.title, self.status())
+    }
+
+    /// What it is doing, and what else there is to say of it: said after its name.
+    fn status(&self) -> String {
         let what = match self.session.as_ref().map(PlaybackSession::state) {
             None => "stopped",
             Some(state) => match state.status {
+                Status::Idle if self.over() => "over",
                 Status::Idle => "idle",
                 Status::Loading => "loading",
                 Status::Loaded if state.buffering => "buffering",
@@ -1815,8 +1994,12 @@ impl PlayerView {
             .and_then(|current| self.notes.get(&current));
         // Said only when it happens: asking for it is not enough (`Player::set_passthrough`).
         let passed = self.passed_through().then_some("sound passed through");
-        let mut line = format!("{}  ·  {what}", self.title);
-        for more in note.map(String::as_str).into_iter().chain(passed) {
+        // How fast, where that is not as it was made.
+        let speed = SPEEDS[self.speed()];
+        let speed = (speed != 1.).then(|| format!("{speed}×"));
+        let mut line = what.to_owned();
+        let more = note.map(String::as_str).into_iter().chain(passed);
+        for more in more.chain(speed.as_deref()) {
             line.push_str("  ·  ");
             line.push_str(more);
         }
@@ -1834,6 +2017,8 @@ impl PlayerView {
     fn heading(&self, cx: &mut Context<Self>) -> Div {
         let says: &[(pad::Button, &str)] = if self.on_steps() {
             &keys::PAD_STEPS_LEGEND
+        } else if self.on_speed() {
+            &keys::PAD_SPEED_LEGEND
         } else if self.menu.is_some() {
             &keys::PAD_LIST_LEGEND
         } else if self.skippable().is_some() {
@@ -1843,6 +2028,8 @@ impl PlayerView {
         };
         let keys: &[(&str, &str)] = if self.on_steps() {
             &keys::KEYS_STEPS_LEGEND
+        } else if self.on_speed() {
+            &keys::KEYS_SPEED_LEGEND
         } else if self.menu.is_some() {
             &keys::KEYS_LIST_LEGEND
         } else if self.skippable().is_some() {
@@ -1888,17 +2075,50 @@ impl PlayerView {
             .gap_1()
             .child(
                 div()
+                    .max_w_full()
                     .flex()
                     .items_center()
                     .gap_2()
                     .children(back)
-                    .child(plate().child(self.status_line())),
+                    // A long name is cut short, and what it is doing stays said after it.
+                    .child(
+                        plate()
+                            .min_w_0()
+                            .flex()
+                            .child(div().min_w_0().truncate().child(self.title.clone()))
+                            .child(div().flex_none().child(format!("  ·  {}", self.status()))),
+                    ),
             )
-            .children(
-                self.problem
-                    .clone()
-                    .map(|problem| plate().text_color(rgb(theme::WRONG)).child(problem)),
-            )
+            .children(self.problem.clone().map(|problem| {
+                // Tried again by a click here, and by the keys and buttons that play where
+                // nothing plays any more.
+                let again = self.session.is_some().then(|| {
+                    div()
+                        .id("retry")
+                        .debug_selector(|| "retry".to_owned())
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .text_color(rgb(theme::TEXT))
+                        .bg(rgba(theme::ROW_LIT))
+                        .hover(|style| style.bg(rgb(theme::LINE)))
+                        .occlude()
+                        .child(Icon::Again.element().size_4().text_color(rgb(theme::TEXT)))
+                        .child("Try again")
+                        .on_click(cx.listener(|this, _, _, cx| this.retry(cx)))
+                });
+                plate()
+                    .max_w_full()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().min_w_0().text_color(rgb(theme::WRONG)).child(problem))
+                    .children(again)
+            }))
             // What a controller's buttons do, once one has been used, or the keys.
             .children(pressing.then(|| {
                 plate()
@@ -1996,9 +2216,18 @@ impl PlayerView {
                     cx.listener(|this, _, _, cx| this.press(PlaybackCommand::Previous, cx)),
                 )
             }))
+            // A step back and one forward, as the arrow keys do. Not in a narrow window.
+            .children((wide && self.loaded().is_some()).then(|| {
+                button("rewind", Icon::Rewind, "Back 10 seconds", "left")
+                    .on_click(cx.listener(|this, _, _, cx| this.step(false, cx)))
+            }))
             .child(
                 if playing {
                     button("pause", Icon::Pause, "Pause", "space")
+                } else if self.problem.is_some() && self.loaded().is_none() {
+                    button("pause", Icon::Again, "Try again", "space")
+                } else if self.over() {
+                    button("pause", Icon::Again, "Play again", "space")
                 } else {
                     button("pause", Icon::Play, "Play", "space")
                 }
@@ -2006,6 +2235,10 @@ impl PlayerView {
                     this.press(PlaybackCommand::TogglePause, cx);
                 })),
             )
+            .children((wide && self.loaded().is_some()).then(|| {
+                button("forward", Icon::Forward, "Forward 10 seconds", "right")
+                    .on_click(cx.listener(|this, _, _, cx| this.step(true, cx)))
+            }))
             .children(several.then(|| {
                 button("next", Icon::Next, "Next", "n")
                     .on_click(cx.listener(|this, _, _, cx| this.press(PlaybackCommand::Next, cx)))
@@ -2034,7 +2267,7 @@ impl PlayerView {
                 }),
             )
             .children(self.offers(Menu::Quality).then(|| {
-                button("quality", Icon::Quality, "Quality", "shift-q")
+                button("quality", Icon::Quality, "Options", "shift-q")
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Quality, cx)))
             }))
             .children(wide.then(|| {
@@ -2265,6 +2498,57 @@ impl Render for PlayerView {
         let next = next.map(|(title, seconds)| self.next_card(title, seconds, cx));
         let skip = self.skippable();
         let skip_card = skip.map(|segment| self.skip_card(segment, cx));
+        // What a key or a wheel just did, in the middle of the picture for a moment: clear
+        // of what is said along the top and of the bar, in a small window too.
+        let said = self.said.clone().map(|said| {
+            div()
+                .debug_selector(|| "said".to_owned())
+                .px_3()
+                .py_1()
+                .rounded_md()
+                .bg(rgba(theme::OVER))
+                .text_color(rgb(theme::TEXT))
+                .text_lg()
+                .child(said)
+        });
+        // Something that turns while there is nothing to see yet, or no more for now.
+        let state = self.session.as_ref().map(PlaybackSession::state);
+        let waiting = state.is_some_and(|state| match state.status {
+            Status::Loading => true,
+            Status::Loaded => state.buffering,
+            Status::Idle => false,
+        });
+        let turning = (waiting && self.problem.is_none()).then(|| {
+            let turning = Icon::Turning
+                .element()
+                .size(sized(32.))
+                .text_color(rgb(theme::TEXT))
+                .with_animation(
+                    "turning",
+                    Animation::new(Duration::from_secs(1)).repeat(),
+                    |icon, turned| {
+                        icon.with_transformation(Transformation::rotate(percentage(turned)))
+                    },
+                );
+            div()
+                .debug_selector(|| "turning".to_owned())
+                .p_3()
+                .rounded_full()
+                .bg(rgba(theme::OVER_THIN))
+                .child(turning)
+        });
+        let middle = (said.is_some() || turning.is_some()).then(|| {
+            div()
+                .absolute()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_2()
+                .children(turning)
+                .children(said)
+        });
         let picture = self.picture.as_ref();
         // Where the picture is below the window, the window paints nothing over it.
         let see_through = picture.is_some_and(Picture::shows_through_the_window);
@@ -2311,6 +2595,8 @@ impl Render for PlayerView {
             .on_action(cx.listener(|this, _: &keys::ToggleMute, _, cx| {
                 this.toggle_mute(CommandSource::LocalUi, cx);
             }))
+            .on_action(cx.listener(|this, _: &keys::Slower, _, cx| this.speed_step(false, cx)))
+            .on_action(cx.listener(|this, _: &keys::Faster, _, cx| this.speed_step(true, cx)))
             .on_action(cx.listener(|this, _: &keys::ToggleFullscreen, window, cx| {
                 this.toggle_fullscreen(window, cx);
             }))
@@ -2366,6 +2652,7 @@ impl Render for PlayerView {
             .when(!see_through, |root| root.bg(gpui::black()))
             .children(picture.and_then(Picture::element))
             // Drawn after the video and above it: the controls are GPUI's.
+            .children(middle)
             .children(heading)
             .children(controls)
             .children(next)
@@ -2897,6 +3184,7 @@ mod tests {
         assert_eq!(size(cx), before);
         press(pad::Button::Select, cx);
         assert_eq!(cx.debug_bounds("mini"), None);
+        press(pad::Button::Back, cx);
 
         // Where it has: by the key, small in the shape it had, and back.
         view.update(cx, |this, cx| {
@@ -2927,14 +3215,16 @@ mod tests {
         cx.run_until_parked();
         assert!(cx.debug_bounds("mute").is_some());
 
-        // By a controller: the last row of the quality list, which is there for it alone
-        // when the source has no qualities. The same row puts it back.
+        // By a controller: the last row of the list of options, after how fast it plays.
+        // The same row puts it back.
         press(pad::Button::Select, cx);
         assert!(cx.debug_bounds("mini").is_some());
+        press(pad::Button::Down, cx);
         press(pad::Button::Accept, cx);
         assert_eq!(size(cx), small);
         assert_eq!(cx.debug_bounds("mini"), None, "the list closes");
         press(pad::Button::Select, cx);
+        press(pad::Button::Down, cx);
         press(pad::Button::Accept, cx);
         assert_eq!(size(cx), before);
 
@@ -3545,9 +3835,30 @@ mod tests {
             [Call::SelectTrack(TrackKind::Audio, Some(TrackId(2)))]
         );
         assert_eq!(list(cx).0, None);
-        // This source has no qualities to choose from.
+        // This source has no qualities to choose from: how fast it plays is what the list
+        // of options has, a row where left and right pick, and enter the next, and round.
         cx.simulate_keystrokes("shift-q");
-        assert_eq!(list(cx).0, None);
+        assert_eq!(list(cx), (Some(Menu::Quality), 0));
+        let rate = |cx: &mut VisualTestContext| {
+            view.read_with(cx, |this, _| this.session.as_ref().unwrap().state().rate)
+        };
+        cx.simulate_keystrokes("right");
+        assert_eq!(rate(cx), 1.25);
+        press(B::Left, cx);
+        press(B::Left, cx);
+        assert_eq!(rate(cx), 0.75);
+        press(B::Accept, cx);
+        assert_eq!(rate(cx), 1.);
+        // The list stays for more of it, and what was picked was said on the picture.
+        assert_eq!(list(cx), (Some(Menu::Quality), 0));
+        assert!(cx.debug_bounds("said").is_some());
+        cx.simulate_keystrokes("escape");
+        // And by the keys with no list open, no further than the fastest.
+        cx.simulate_keystrokes("] ] ] ] ] ] ]");
+        assert_eq!(rate(cx), 2.);
+        cx.simulate_keystrokes("[");
+        assert_eq!(rate(cx), 1.75);
+        assert!(view.read_with(cx, |this, _| this.status().ends_with("1.75×")));
     }
 
     #[gpui::test]
@@ -3695,8 +4006,13 @@ mod tests {
             cx.simulate_click(at, Modifiers::none());
         };
 
-        // A source with one quality to its name has no button for choosing it.
-        assert_eq!(cx.debug_bounds("quality"), None);
+        // A source with one quality to its name has none to choose: the list of options
+        // has how fast it plays, and that is all.
+        click("quality", cx);
+        assert!(cx.debug_bounds("speed").is_some());
+        assert_eq!(cx.debug_bounds("quality-0"), None);
+        click("quality", cx);
+        assert_eq!(cx.debug_bounds("speed"), None);
 
         // The list opens on its button and closes on it again, on escape, and on a click
         // beside it, none of which touches playback.
@@ -3909,6 +4225,121 @@ mod tests {
         );
         let told = view.read_with(cx, |this, _| this.told()).unwrap();
         assert_eq!((told.position, told.paused), (FAKE_DURATION, true));
+    }
+
+    #[gpui::test]
+    fn what_played_to_its_end_plays_again(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+        let loads = |handle: &FakeHandle| {
+            let calls = handle.calls().into_iter();
+            calls.filter(|call| matches!(call, Call::Load(_))).count()
+        };
+
+        handle.finish_current();
+        hear(&view, &handle, cx);
+        handle.clear_calls();
+        assert!(view.read_with(cx, |this, _| this.status().starts_with("over")));
+        // Nothing to step through or to wait for, and the button says what it would do.
+        assert_eq!(cx.debug_bounds("rewind"), None);
+        assert_eq!(cx.debug_bounds("turning"), None);
+
+        // By the key that plays, from the start.
+        cx.simulate_keystrokes("space");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("turning").is_some(), "it loads");
+        hear(&view, &handle, cx);
+        assert_eq!(loads(&handle), 1);
+        assert!(view.read_with(cx, |this, _| this.status().starts_with("playing")));
+
+        // And by the button.
+        handle.finish_current();
+        hear(&view, &handle, cx);
+        handle.clear_calls();
+        let play = cx.debug_bounds("pause").unwrap().center();
+        cx.simulate_click(play, Modifiers::none());
+        hear(&view, &handle, cx);
+        assert_eq!(loads(&handle), 1);
+    }
+
+    #[gpui::test]
+    fn what_went_wrong_is_tried_again_and_not_said_over_the_next(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing_items(2, PlayerOptions::default(), cx);
+        let wrong = |cx: &mut VisualTestContext| {
+            view.update(cx, |this, cx| {
+                this.problem = Some("the file went away".to_owned());
+                cx.notify();
+            });
+            cx.run_until_parked();
+        };
+        let said = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.problem.clone());
+        let loads = |handle: &FakeHandle| {
+            let calls = handle.calls().into_iter();
+            calls.filter(|call| matches!(call, Call::Load(_))).count()
+        };
+
+        // While it plays all the same, pause is pause, and the problem stays said.
+        wrong(cx);
+        cx.simulate_keystrokes("space space");
+        assert_eq!(
+            handle.calls(),
+            [Call::SetPaused(true), Call::SetPaused(false)]
+        );
+        assert!(said(cx).is_some());
+        // Its button tries again: what plays is asked for anew.
+        handle.clear_calls();
+        let retry = cx.debug_bounds("retry").unwrap().center();
+        cx.simulate_click(retry, Modifiers::none());
+        hear(&view, &handle, cx);
+        assert_eq!(said(cx), None);
+        assert_eq!(loads(&handle), 1);
+        assert!(!handle.calls().contains(&Call::SetPaused(true)));
+
+        // Where nothing plays any more, the key that plays tries again.
+        view.update(cx, |this, cx| this.press(PlaybackCommand::Stop, cx));
+        hear(&view, &handle, cx);
+        wrong(cx);
+        handle.clear_calls();
+        cx.simulate_keystrokes("space");
+        hear(&view, &handle, cx);
+        assert_eq!(said(cx), None);
+        assert_eq!(loads(&handle), 1);
+
+        // And it is not said over the next thing.
+        wrong(cx);
+        cx.simulate_keystrokes("n");
+        assert_eq!(said(cx), None);
+    }
+
+    #[gpui::test]
+    fn the_bar_steps_as_the_arrows_do_and_what_a_key_did_is_said(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+        let click = |on: &'static str, cx: &mut VisualTestContext| {
+            let at = cx.debug_bounds(on).unwrap().center();
+            cx.simulate_click(at, Modifiers::none());
+        };
+
+        click("forward", cx);
+        click("forward", cx);
+        click("rewind", cx);
+        assert_eq!(seeks(&handle), [STEP, STEP * 2, STEP]);
+        // A step shows on the bar, and is not said.
+        assert_eq!(cx.debug_bounds("said"), None);
+
+        // How loud is said, for a window with no room for the line too, and goes away.
+        cx.simulate_keystrokes("down");
+        let said = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.said.clone());
+        assert_eq!(said(cx).as_deref(), Some("Volume 95%"));
+        assert!(cx.debug_bounds("said").is_some());
+        cx.simulate_keystrokes("m");
+        assert_eq!(said(cx).as_deref(), Some("Sound off"));
+        cx.executor()
+            .advance_clock(SAID_FOR + Duration::from_millis(100));
+        cx.run_until_parked();
+        assert_eq!(said(cx), None);
+        // Not what a drag does: the line shows that under the pointer.
+        let half = on_the_volume(0.5, cx);
+        cx.simulate_click(half, Modifiers::none());
+        assert_eq!(said(cx), None);
     }
 
     #[gpui::test]
