@@ -8,10 +8,19 @@ name: Release
 # builds, which are this repository's own, and their files go into the release.
 #
 # The actions are named by the commit their release v2.2.0 is.
+#
+# A pull request that changes how packages are made runs the builds too, and only them:
+# nothing is tagged or released from one, and what was built is among the run's files.
 
 on:
   push:
     branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - tools/package/**
+      - tools/release/**
+      - web/build.sh
 
 permissions: {}
 
@@ -46,7 +55,7 @@ jobs:
   # on that pull request.
   version:
     needs: select-mode
-    if: needs.select-mode.outputs.mode == 'version'
+    if: github.event_name == 'push' && needs.select-mode.outputs.mode == 'version'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -71,7 +80,7 @@ jobs:
   # macOS or a later one (docs/decisions/0052): the oldest runner there is, then.
   macos:
     needs: select-mode
-    if: needs.select-mode.outputs.mode == 'publish'
+    if: needs.select-mode.outputs.mode == 'publish' || github.event_name == 'pull_request'
     runs-on: macos-15
     timeout-minutes: 90
     permissions:
@@ -94,7 +103,7 @@ jobs:
   # GitHub says that file is. A new one: both lines together.
   windows:
     needs: select-mode
-    if: needs.select-mode.outputs.mode == 'publish'
+    if: needs.select-mode.outputs.mode == 'publish' || github.event_name == 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 90
     permissions:
@@ -124,7 +133,7 @@ jobs:
   # Arch, where Flatpak may make its own sandbox, each on a machine of its own.
   flatpak:
     needs: select-mode
-    if: needs.select-mode.outputs.mode == 'publish'
+    if: needs.select-mode.outputs.mode == 'publish' || github.event_name == 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -152,7 +161,7 @@ jobs:
   # Blitfin as a page (docs/web.md), as CI builds it, in one file to unpack.
   web:
     needs: select-mode
-    if: needs.select-mode.outputs.mode == 'publish'
+    if: needs.select-mode.outputs.mode == 'publish' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -183,7 +192,7 @@ jobs:
   # failure, the action finds the tag and does nothing, and the files are sent anew.
   publish:
     needs: [select-mode, macos, windows, flatpak, web]
-    if: needs.select-mode.outputs.mode == 'publish'
+    if: github.event_name == 'push' && needs.select-mode.outputs.mode == 'publish'
     runs-on: ubuntu-24.04
     permissions:
       contents: write

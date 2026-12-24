@@ -41,6 +41,10 @@ itself has for it, not ones written here.
   (`docs/linux-runs.md`), and `target/web` as CI builds it, in one `.tar.gz`. The last job
   waits for all of them, so nothing is tagged where a build failed, and sends the files
   into the release right after the action made it, with `SHA256SUMS`.
+- **A pull request that changes how packages are made runs the builds too, and nothing
+  after them** (`release.yml` itself, `tools/package/`, `tools/release/`, `web/build.sh`):
+  no tag and no release, and what was built is among the run's files for a while. So a
+  change there is tried before it is what a release depends on.
 - **libmpv for Windows is the mpv project's own build of its release 0.42.0**, the version
   the other systems have, fetched from that project's releases by the runner and checked
   against the SHA-256 GitHub gives for the file. Not the build of the day that the virtual
