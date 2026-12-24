@@ -88,4 +88,4 @@ the end of a line (ADR 0028), under the pointer of everything else.
 - Browsing has no tests with a window: what the keys do in the search was run by script.
 - Still to come from the same look through the screens: browsing (what a button looks like
   pressed and while it works, bars that show how far a list goes, the pointer's back
-  button, how small the window may get).
+  button, how small the window may get). Done in ADR 0065.

@@ -1,7 +1,24 @@
 //! The few small pictures the programs' own controls need, built into them.
 
-use gpui::{AssetSource, SharedString, Svg, svg};
-use std::borrow::Cow;
+use crate::{size::sized, theme};
+use gpui::{
+    Animation, AnimationExt as _, AssetSource, IntoElement, SharedString, Styled as _, Svg,
+    Transformation, percentage, rgb, svg,
+};
+use std::{borrow::Cow, time::Duration};
+
+/// The sign that turns while something is waited for, `points` across.
+pub fn turning(points: f32) -> impl IntoElement {
+    Icon::Turning
+        .element()
+        .size(sized(points))
+        .text_color(rgb(theme::TEXT))
+        .with_animation(
+            "turning",
+            Animation::new(Duration::from_secs(1)).repeat(),
+            |icon, turned| icon.with_transformation(Transformation::rotate(percentage(turned))),
+        )
+}
 
 #[derive(Clone, Copy)]
 pub enum Icon {

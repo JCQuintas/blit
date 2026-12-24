@@ -12,11 +12,11 @@ use crate::{
 use domain::{ItemId, PlayerCapabilities, QueueId, Segment, SegmentKind};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
-    Animation, AnimationExt as _, App, Bounds, Context, DispatchPhase, Div, Entity, EventEmitter,
-    FocusHandle, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    App, Bounds, Context, DispatchPhase, Div, Entity, EventEmitter, FocusHandle, Keystroke,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels,
     ScrollDelta, ScrollEvent, ScrollHandle, Stateful, Subscription, Task, TitlebarOptions,
-    Transformation, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions,
-    canvas, div, percentage, point, prelude::*, px, rgb, rgba, size,
+    WeakEntity, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions, canvas, div,
+    point, prelude::*, px, rgb, rgba, size,
 };
 use platform::{
     now_playing::{NowPlaying, Pressed, Told},
@@ -54,6 +54,8 @@ const WHEEL_STEP: f32 = 24.;
 const CONTROLS_HEIGHT: f32 = 76.;
 /// How wide the window is while it is small and above the others, in the same pixels.
 const MINI_WIDTH: f32 = 400.;
+/// How small the window may be made, wide and high.
+const SMALLEST: (f32, f32) = (320., 180.);
 /// A window narrower than this, in the same pixels, has no room for every button of the
 /// control bar and a seek bar worth aiming at.
 const NARROW: f32 = 560.;
@@ -1278,6 +1280,7 @@ impl PlayerView {
             .cursor_pointer()
             .bg(rgba(theme::OVER))
             .hover(|style| style.bg(rgb(theme::LINE)))
+            .active(|style| style.bg(rgb(theme::PRESSED)))
             .text_color(rgb(theme::TEXT))
             .text_sm()
             // A click here is for the card, not for the picture behind it.
@@ -1335,6 +1338,7 @@ impl PlayerView {
                 .cursor_pointer()
                 .bg(rgba(theme::ON_PICTURE))
                 .hover(|style| style.bg(rgba(theme::ON_PICTURE_HOVER)))
+                .active(|style| style.bg(rgba(theme::ON_PICTURE_PRESSED)))
                 .child(label)
                 .child(crate::legend::cap(press))
         };
@@ -1760,6 +1764,7 @@ impl PlayerView {
                 })
                 .when(index == self.menu_row, |row| row.bg(rgba(theme::ROW_LIT)))
                 .hover(|style| style.bg(rgba(theme::ROW_LIT)))
+                .active(|style| style.bg(rgba(theme::ROW_PRESSED)))
                 .child(mark)
                 .child(div().flex_1().child(row.name))
                 // A line over a row of steps: what follows is no track to pick.
@@ -1809,7 +1814,7 @@ impl PlayerView {
                     .text_color(rgb(theme::TEXT_QUIET))
                     .child(menu.title()),
             )
-            .child(
+            .child(crate::scrollbar::beside(
                 div()
                     .id("menu-rows")
                     .flex_1()
@@ -1819,7 +1824,9 @@ impl PlayerView {
                     .flex()
                     .flex_col()
                     .children(rows),
-            )
+                "menu-bar",
+                &self.menu_scroll,
+            ))
     }
 
     /// Answers what the session asks for until it asks for nothing more, then tells the source
@@ -2049,6 +2056,7 @@ impl PlayerView {
                 .bg(rgba(theme::OVER_THIN))
                 .cursor_pointer()
                 .hover(|style| style.bg(rgb(theme::LINE)))
+                .active(|style| style.bg(rgb(theme::PRESSED)))
                 // A click here is for the button, not for the picture behind it.
                 .occlude()
                 .child(Icon::Back.element().size_5().text_color(rgb(theme::TEXT)))
@@ -2106,6 +2114,7 @@ impl PlayerView {
                         .text_color(rgb(theme::TEXT))
                         .bg(rgba(theme::ROW_LIT))
                         .hover(|style| style.bg(rgb(theme::LINE)))
+                        .active(|style| style.bg(rgb(theme::PRESSED)))
                         .occlude()
                         .child(Icon::Again.element().size_4().text_color(rgb(theme::TEXT)))
                         .child("Try again")
@@ -2182,6 +2191,7 @@ impl PlayerView {
                 .cursor_pointer()
                 .when(lit, |button| button.bg(rgba(theme::ROW_LIT)))
                 .hover(|style| style.bg(rgba(theme::ROW_LIT)))
+                .active(|style| style.bg(rgba(theme::ROW_PRESSED)))
                 .child(icon.element().size_5().text_color(rgb(theme::TEXT)))
                 .tooltip(move |_, cx| cx.new(|_| Tip(says, key, true)).into())
         };
@@ -2519,23 +2529,12 @@ impl Render for PlayerView {
             Status::Idle => false,
         });
         let turning = (waiting && self.problem.is_none()).then(|| {
-            let turning = Icon::Turning
-                .element()
-                .size(sized(32.))
-                .text_color(rgb(theme::TEXT))
-                .with_animation(
-                    "turning",
-                    Animation::new(Duration::from_secs(1)).repeat(),
-                    |icon, turned| {
-                        icon.with_transformation(Transformation::rotate(percentage(turned)))
-                    },
-                );
             div()
                 .debug_selector(|| "turning".to_owned())
                 .p_3()
                 .rounded_full()
                 .bg(rgba(theme::OVER_THIN))
-                .child(turning)
+                .child(crate::icons::turning(32.))
         });
         let middle = (said.is_some() || turning.is_some()).then(|| {
             div()
@@ -2629,6 +2628,11 @@ impl Render for PlayerView {
                     cx.emit(Back);
                 }
             }))
+            // A pointer's button for going back is the key for it.
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                |_, window, cx| window.dispatch_action(Box::new(keys::Back), cx),
+            )
             .on_mouse_move(cx.listener(|this, _, _, cx| {
                 pad::pointer_moved(cx);
                 this.wake(cx);
@@ -2728,6 +2732,9 @@ pub fn run<V: Render>(
         };
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            // No smaller than something can still be found in: the small window of the
+            // player is above this.
+            window_min_size: Some(size(px(SMALLEST.0), px(SMALLEST.1))),
             titlebar: Some(TitlebarOptions {
                 title: Some(name.into()),
                 ..Default::default()
@@ -4587,6 +4594,11 @@ mod tests {
         let button = cx.debug_bounds("back").unwrap().center();
         cx.simulate_click(button, Modifiers::none());
         assert_eq!(backs.get(), 2);
+        // And a pointer's own button for going back, wherever the pointer is.
+        let back = MouseButton::Navigate(NavigationDirection::Back);
+        cx.simulate_mouse_down(point(px(200.), px(200.)), back, Modifiers::none());
+        cx.simulate_mouse_up(point(px(200.), px(200.)), back, Modifiers::none());
+        assert_eq!(backs.get(), 3);
         assert_eq!(handle.calls(), []);
     }
 

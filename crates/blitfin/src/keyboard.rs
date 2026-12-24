@@ -138,7 +138,10 @@ impl Keyboard {
                 .id(("key", row * ACROSS + column))
                 .cursor_pointer()
                 // Not the key the board is on: that one keeps its own colour.
-                .when(!on, |key| key.hover(|style| style.bg(rgb(theme::RAISED))))
+                .when(!on, |key| {
+                    key.hover(|style| style.bg(rgb(theme::RAISED)))
+                        .active(|style| style.bg(rgb(theme::PRESSED)))
+                })
                 .on_click(click(row, column))
                 .h(sized(36.))
                 .w(sized(if wide { 92. } else { 44. }))

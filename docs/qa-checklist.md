@@ -487,6 +487,22 @@ signing out and of one button's name. Not on Linux.
   keyboard with a mouse (seen in the page), and with a finger (never).
 - [ ] Start with `--item` and a name nothing has: the words, and "Go to home" by click, by
   enter and by a controller's buttons.
+- [ ] Hold the pointer's button down on a button, on a row of a list, on a card (0065): each
+  is a step brighter than under the pointer alone, a card's edge the accent. Never seen: a
+  scripted run holds nothing down. Are the steps enough to see, and not too much?
+- [ ] In a library of many (0065): the bar at the right edge. Take it and drag, also with
+  the pointer off it meanwhile; press beside it; let go over another window and come back.
+  The same at home, on a page with many sections, in "Genre" of a big library, in the
+  player's list of subtitles in a small window, in Blit's list of a full folder. Never
+  done by hand.
+- [ ] A mouse with a button for going back (0065): out of a library, out of a search, out
+  of the player (a list first, then full screen, then back), up a folder in Blit. In a
+  browser: does the page stay?
+- [ ] Make the window as small as it goes: 320 by 180 points, and something still to find
+  in it. The player's small window (`t`) still comes out 400 wide.
+- [ ] Open a big library on a slow server: the sign turns where the cards will be, with
+  "asking the server" (seen, with the server held still). An empty library: "nothing here"
+  in the middle (the words seen for a search alone).
 
 ## The icons (0059)
 

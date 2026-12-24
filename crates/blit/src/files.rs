@@ -253,6 +253,7 @@ impl Files {
                 })
                 .when(on, |row| row.bg(rgb(theme::RAISED)))
                 .hover(|style| style.bg(rgb(theme::RAISED)))
+                .active(|style| style.bg(rgb(theme::PRESSED)))
                 .child(name)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.selected = index;
@@ -268,7 +269,9 @@ impl Render for Files {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let words = |words: String, colour: u32| {
             div()
-                .p_3()
+                // As far in as the names of a list's rows.
+                .px_5()
+                .py_3()
                 .text_sm()
                 .text_color(rgb(colour))
                 .child(words)
@@ -283,14 +286,22 @@ impl Render for Files {
                 "nothing to play in this folder".to_owned(),
                 theme::TEXT_QUIET,
             ),
-            _ => uniform_list(
-                "files",
-                count,
-                cx.processor(|this, rows: Range<usize>, _, cx| this.rows(rows, cx)),
-            )
-            .track_scroll(&self.scroll)
-            .size_full()
-            .into_any_element(),
+            _ => {
+                let list = uniform_list(
+                    "files",
+                    count,
+                    cx.processor(|this, rows: Range<usize>, _, cx| this.rows(rows, cx)),
+                )
+                .track_scroll(&self.scroll)
+                .flex_1()
+                // The rows end where the bar begins.
+                .pl_2()
+                .pr(sized(app::scrollbar::WIDTH));
+                let scroll = self.scroll.0.borrow().base_handle.clone();
+                app::scrollbar::beside(list, "files-bar", &scroll)
+                    .size_full()
+                    .into_any_element()
+            }
         };
         // What the buttons of the controller last used do, or else the keys.
         let says = [
@@ -321,6 +332,11 @@ impl Render for Files {
             .on_action(cx.listener(|this, _: &Last, _, cx| this.move_to(usize::MAX, cx)))
             .on_action(cx.listener(|this, _: &Open, _, cx| this.open(cx)))
             .on_action(cx.listener(|this, _: &Parent, _, cx| this.parent(cx)))
+            // A pointer's button for going back is the key for it.
+            .on_mouse_down(
+                gpui::MouseButton::Navigate(gpui::NavigationDirection::Back),
+                cx.listener(|this, _, _, cx| this.parent(cx)),
+            )
             .child(
                 div()
                     .flex_none()
@@ -341,6 +357,7 @@ impl Render for Files {
                             .rounded_md()
                             .cursor_pointer()
                             .hover(|style| style.bg(rgb(theme::RAISED)))
+                            .active(|style| style.bg(rgb(theme::PRESSED)))
                             .child(Icon::Up.element().size_5().text_color(rgb(theme::TEXT)))
                             .on_click(cx.listener(|this, _, _, cx| this.parent(cx))),
                     )
@@ -364,7 +381,7 @@ impl Render for Files {
                             .child(format!("in {}", parent.display()))
                     })),
             )
-            .child(div().flex_1().min_h_0().px_2().child(body))
+            .child(div().flex_1().min_h_0().child(body))
             .child(
                 div()
                     .flex_none()

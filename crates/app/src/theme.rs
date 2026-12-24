@@ -11,6 +11,8 @@ pub const SURFACE: u32 = 0x111827;
 pub const RAISED: u32 = 0x1f2937;
 /// A line around something; and a button that cannot be pressed now.
 pub const LINE: u32 = 0x374151;
+/// Under the pointer while its button is held down: a step on from under the pointer.
+pub const PRESSED: u32 = 0x4b5563;
 /// A line that is all there is to find something by: the edge of what is typed into, of a
 /// key's cap. Four to one against the ground, where the other is under two.
 pub const LINE_STRONG: u32 = 0x6b7280;
@@ -49,8 +51,15 @@ pub const OVER_THIN: u32 = 0x1118_27d9;
 pub const ON_FILL_LINE: u32 = 0xffff_ff99;
 pub const ON_PICTURE: u32 = 0xffff_ff1a;
 pub const ON_PICTURE_HOVER: u32 = 0xffff_ff33;
+/// And while the pointer's button is held down on it.
+pub const ON_PICTURE_PRESSED: u32 = 0xffff_ff4d;
 /// The row of a list over the picture that the selection or the pointer is on.
 pub const ROW_LIT: u32 = 0xffff_ff26;
+/// And while the pointer's button is held down on it.
+pub const ROW_PRESSED: u32 = 0xffff_ff40;
+/// The bar that says how far a list goes, and the same under the pointer or held.
+pub const BAR: u32 = 0xffff_ff33;
+pub const BAR_LIT: u32 = 0xffff_ff73;
 /// The part of the seek bar not yet played.
 pub const TRACK: u32 = 0xffff_ff40;
 /// Behind a mark on a card's picture, to tell it from the picture.

@@ -72,4 +72,5 @@ the first: the player's sound and its pointer. The rest is under "Left".
     pointer of a text field, a way to see a password; for the form to sign in and for
     search. Done in ADR 0064.
   - Browsing: what a button looks like pressed and while it works, bars that show how far a
-    list is scrolled, a mouse's button to go back, the smallest size of a window.
+    list is scrolled, a mouse's button to go back, the smallest size of a window. Done in
+    ADR 0065.

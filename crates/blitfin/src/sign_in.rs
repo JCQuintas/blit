@@ -725,6 +725,7 @@ impl SignInForm {
             })
             .cursor_pointer()
             .hover(|style| style.bg(rgb(theme::RAISED)))
+            .active(|style| style.bg(rgb(theme::PRESSED)))
             .child(label)
             .on_click(cx.listener(move |this, _, _, cx| this.pick(index, cx)))
     }
@@ -788,6 +789,7 @@ impl Render for SignInForm {
                 button
                     .cursor_pointer()
                     .hover(|style| style.bg(rgb(theme::ACCENT_FILL_OVER)))
+                    .active(|style| style.bg(rgb(theme::ACCENT_DIM)))
             })
             .when(self.busy, |button| button.text_color(rgb(theme::TEXT_SOFT)))
             .child(if self.busy {
@@ -839,6 +841,7 @@ impl Render for SignInForm {
                             .text_color(rgb(theme::TEXT))
                             .cursor_pointer()
                             .hover(|style| style.bg(rgb(theme::RAISED)))
+                            .active(|style| style.bg(rgb(theme::PRESSED)))
                             .child("Give up")
                             .child(legend::cap(pad::press_name(pad::Button::Back, "esc", cx)))
                             .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),

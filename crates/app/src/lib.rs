@@ -12,6 +12,7 @@ pub mod logging;
 mod on_top;
 pub mod pad;
 mod picture;
+pub mod scrollbar;
 mod seek_bar;
 mod shot;
 pub mod size;
@@ -22,7 +23,7 @@ mod tracks;
 mod wheel;
 mod window;
 
-pub use icons::Icon;
+pub use icons::{Icon, turning};
 pub use picture::toggle_fullscreen;
 pub use shot::screenshot;
 pub use source::{Drawn, Located, Numbered, Opened, Pending, Previews, Quality, Source};

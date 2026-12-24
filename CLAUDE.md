@@ -185,6 +185,7 @@ Jellyfin client on GPUI (desktop + web).
   What is typed is typed into `app::field::TextField` (`crates/app/src/field.rs`,
   docs/decisions/0064), which has the caret, the selection, the clipboard and the pointer
   of a place to type: a screen does not gather text from key presses. What can be clicked
-  has `cursor_pointer` and answers the pointer (`hover`).
+  has `cursor_pointer` and answers the pointer: `hover`, and `active` for while it is
+  pressed (docs/decisions/0065). What scrolls has `app::scrollbar` beside it.
 - Logging goes through the `log` crate. Never log an address with its query or a header: both
   can carry an access token.

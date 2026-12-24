@@ -16,9 +16,9 @@ use domain::{
 };
 use gpui::{
     AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, Image, ImageFormat,
-    KeyBinding, KeyDownEvent, MouseButton, ObjectFit, ScrollHandle, ScrollStrategy, Stateful, Task,
-    UniformListScrollHandle, Window, actions, div, img, prelude::*, px, relative, rgb, rgba,
-    uniform_list,
+    KeyBinding, KeyDownEvent, MouseButton, NavigationDirection, ObjectFit, ScrollHandle,
+    ScrollStrategy, Stateful, Task, UniformListScrollHandle, Window, actions, div, img, prelude::*,
+    px, relative, rgb, rgba, uniform_list,
 };
 use images::{ImageRequest, Images, blurhash};
 use jellyfin::{ItemQuery, Only, SortBy};
@@ -1360,8 +1360,8 @@ impl Browse {
                 } else {
                     card.map_or("open", go_word)
                 },
-                // Out of the field only to something.
-                !in_box || card.is_some(),
+                // Only to something: out of the field, and where nothing has come yet.
+                card.is_some(),
             ),
             (Some(B::West), None, "keys", searching),
             (Some(B::West), Some("w"), "watched", page && grid),
@@ -1598,7 +1598,8 @@ impl Browse {
             (None, None) => words("asking the server".to_owned(), false),
             (None, Some(names)) => {
                 let (count, shown) = (names.len(), names.len().min(room));
-                uniform_list(
+                let scroll = choice.scroll.0.borrow().base_handle.clone();
+                let list = uniform_list(
                     "choice",
                     count,
                     cx.processor(move |this, rows: Range<usize>, _, cx| {
@@ -1606,8 +1607,12 @@ impl Browse {
                     }),
                 )
                 .track_scroll(&choice.scroll)
-                .h(sized(CHOICE_ROW * shown as f32))
-                .into_any_element()
+                .h(sized(CHOICE_ROW * shown as f32));
+                div()
+                    .relative()
+                    .child(list)
+                    .child(app::scrollbar::bar("choice-bar", &scroll))
+                    .into_any_element()
             }
         };
         Some(
@@ -1686,6 +1691,7 @@ impl Browse {
                 })
                 .when(Some(index) == selected, |row| row.bg(rgb(theme::RAISED)))
                 .hover(|style| style.bg(rgb(theme::RAISED)))
+                .active(|style| style.bg(rgb(theme::PRESSED)))
                 // A tick by what is chosen now, where the list is of something chosen.
                 .when(current.is_some(), |row| {
                     let tick = (Some(index) == current).then(|| {
@@ -2599,6 +2605,7 @@ impl Browse {
             )
             .child(
                 div()
+                    .id(("picture", index))
                     .relative()
                     .w_full()
                     .h(sized(shape.height))
@@ -2611,11 +2618,13 @@ impl Browse {
                     } else {
                         rgb(theme::GROUND)
                     })
-                    // The card under the pointer shows that it is.
+                    // The card under the pointer shows that it is, and that it is pressed.
                     .when(!selected, |picture| {
-                        picture.group_hover("card", |style| {
-                            style.border_color(rgb(theme::LINE_STRONG))
-                        })
+                        picture
+                            .group_hover("card", |style| {
+                                style.border_color(rgb(theme::LINE_STRONG))
+                            })
+                            .group_active("card", |style| style.border_color(rgb(theme::ACCENT)))
                     })
                     // The picture covers the blur once it is there.
                     .children(
@@ -2703,6 +2712,7 @@ impl Browse {
                                         .group_hover("card", |style| style.visible())
                                 })
                                 .hover(|style| style.bg(rgb(theme::ACCENT_FILL)))
+                                .active(|style| style.bg(rgb(theme::ACCENT_FILL_OVER)))
                                 .child(Icon::More.element().size_4().text_color(rgb(theme::WHITE)))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     // Not for the card as well, which would play it.
@@ -2953,6 +2963,7 @@ impl Browse {
                     .border_color(rgb(theme::ACCENT_FILL))
                     .text_color(rgb(theme::WHITE))
                     .hover(|style| style.bg(rgb(theme::ACCENT_FILL_OVER)))
+                    .active(|style| style.bg(rgb(theme::ACCENT_DIM)))
             } else {
                 button
                     .bg(rgb(theme::SURFACE))
@@ -2962,6 +2973,7 @@ impl Browse {
                         theme::LINE_STRONG
                     }))
                     .hover(|style| style.bg(rgb(theme::RAISED)))
+                    .active(|style| style.bg(rgb(theme::PRESSED)))
             }
         });
         div()
@@ -3016,6 +3028,7 @@ impl Browse {
                 .rounded_md()
                 .cursor_pointer()
                 .hover(|style| style.bg(rgb(theme::RAISED)))
+                .active(|style| style.bg(rgb(theme::PRESSED)))
                 .child(Icon::Back.element().size_5().text_color(rgb(theme::TEXT)))
                 .on_click(cx.listener(|this, _, _, cx| this.back(cx)))
         });
@@ -3046,6 +3059,7 @@ impl Browse {
                 .text_color(rgb(theme::TEXT_SOFT))
                 .cursor_pointer()
                 .hover(|style| style.bg(rgb(theme::RAISED)))
+                .active(|style| style.bg(rgb(theme::PRESSED)))
                 .child(icon.element().size_4().text_color(rgb(theme::TEXT_SOFT)))
                 .child(label)
         };
@@ -3097,6 +3111,7 @@ impl Browse {
                 .text_sm()
                 .cursor_pointer()
                 .hover(|style| style.bg(rgb(theme::RAISED)))
+                .active(|style| style.bg(rgb(theme::PRESSED)))
                 .child(div().text_color(rgb(theme::TEXT_QUIET)).child(name))
                 .child(
                     div()
@@ -3125,8 +3140,9 @@ impl Browse {
         let order =
             choices.then(|| choice("order", Pick::Order, self.order.label().to_owned(), false));
         let (mut status, wrong) = self.status();
-        // What went wrong has a line of its own, under this one.
-        if wrong {
+        // What went wrong has a line of its own, under this one; and that there is nothing
+        // is said where the cards would be.
+        if wrong || self.nothing_yet().is_some() {
             status.clear();
         }
         // Without room for the choices, the status says what they leave of the library.
@@ -3230,6 +3246,32 @@ impl Browse {
 }
 
 impl Browse {
+    /// What stands where the cards would be while there are none: something that turns
+    /// while the server is asked, and the words for nothing having come of it.
+    fn nothing_yet(&self) -> Option<Div> {
+        let level = self.level();
+        if self.card_count() > 0 || level.about.is_some() {
+            return None;
+        }
+        // What went wrong has a line of its own at the top.
+        let (status, wrong) = self.status();
+        let typed = !level.search.as_ref().is_some_and(String::is_empty);
+        let asking = level.total.is_none() && !wrong && typed;
+        Some(
+            div()
+                .debug_selector(|| "nothing-yet".to_owned())
+                .flex_1()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_3()
+                .text_color(rgb(theme::TEXT_QUIET))
+                .children(asking.then(|| app::turning(32.)))
+                .children((!wrong).then_some(status)),
+        )
+    }
+
     /// What went wrong, in a line of its own under the top one, whole; and beside it a way
     /// to ask again where the level would not load.
     fn trouble_line(&self, cx: &mut Context<Self>) -> Option<Div> {
@@ -3255,6 +3297,7 @@ impl Browse {
                 .text_sm()
                 .cursor_pointer()
                 .hover(|style| style.bg(rgb(theme::RAISED)))
+                .active(|style| style.bg(rgb(theme::PRESSED)))
                 .child(Icon::Again.element().size_4().text_color(rgb(theme::TEXT)))
                 .child("Try again")
                 .children(press)
@@ -3320,15 +3363,21 @@ impl Render for Browse {
         // In the lengths this is written in, which the window may draw bigger.
         let width = f32::from(window.viewport_size().width) / size::times(window);
         self.columns = shape.columns(width);
-        let cards: AnyElement = if self.at_home() {
-            self.home(window, cx).into_any_element()
+        // Each with the bar that says how far it goes (`app::scrollbar`).
+        let cards: AnyElement = if let Some(nothing) = self.nothing_yet() {
+            nothing.into_any_element()
+        } else if self.at_home() {
+            let home = self.home(window, cx);
+            app::scrollbar::beside(home, "home-bar", &self.home_scroll).into_any_element()
         } else if self.level().about.is_some() {
-            self.page(window, cx).into_any_element()
+            let page = self.page(window, cx);
+            let scroll = self.level().page_scroll.clone();
+            app::scrollbar::beside(page, ("page-bar", depth), &scroll).into_any_element()
         } else {
             let rows = self.card_count().div_ceil(self.columns);
             // A list of its own per level: rows differ in height between levels, and each
             // level keeps its own place.
-            uniform_list(
+            let list = uniform_list(
                 ("grid", depth),
                 rows,
                 cx.processor(move |this, rows: Range<usize>, window, cx| {
@@ -3336,8 +3385,9 @@ impl Render for Browse {
                 }),
             )
             .track_scroll(&self.level().scroll)
-            .flex_1()
-            .into_any_element()
+            .flex_1();
+            let scroll = self.level().scroll.0.borrow().base_handle.clone();
+            app::scrollbar::beside(list, ("grid-bar", depth), &scroll).into_any_element()
         };
         div()
             .size_full()
@@ -3410,6 +3460,11 @@ impl Render for Browse {
                 }
             }))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
+            // A pointer's button for going back is the key for it.
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|this, _, _, cx| this.back(cx)),
+            )
             .on_action(cx.listener(|this, _: &SignOut, _, cx| {
                 this.choose(Pick::SignOut, cx);
             }))

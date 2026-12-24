@@ -763,6 +763,7 @@ impl Render for Root {
                         .text_color(rgb(theme::WHITE))
                         .cursor_pointer()
                         .hover(|style| style.bg(rgb(theme::ACCENT_FILL_OVER)))
+                        .active(|style| style.bg(rgb(theme::ACCENT_DIM)))
                         .child("Go to home")
                         .child(legend::cap_on_fill(pad::press_name(
                             pad::Button::Accept,
