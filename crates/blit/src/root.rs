@@ -8,8 +8,21 @@ use crate::{
 use app::{Back, Check, Finished, PlayerOptions, PlayerView};
 use futures::StreamExt as _;
 use gpui::{Context, Entity, ExternalPaths, Subscription, Task, Window, div, prelude::*};
+use platform::storage::FileValues;
 use std::path::PathBuf;
 use url::Url;
+
+/// Where Blit keeps the little that it keeps, which is how loud it plays:
+/// `BLIT_CONFIG_DIR`, or the place the system has for such things.
+fn settings_dir() -> Option<PathBuf> {
+    let env = |name: &str| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    env("BLIT_CONFIG_DIR")
+        .or_else(|| platform::storage::settings_dir(crate::IDENTIFIER, "Blit", env))
+}
 
 enum Screen {
     Files {
@@ -42,6 +55,15 @@ impl Root {
     ) -> Self {
         files::bind_keys(cx);
         let scripted = check.is_some();
+        // A scripted run plays as it always does, and leaves what is kept alone.
+        if !scripted {
+            match settings_dir() {
+                Some(dir) => app::sound::keep(FileValues::new(dir), cx),
+                None => log::warn!(
+                    "how loud it is will not be kept: the environment names no home directory"
+                ),
+            }
+        }
         if let Some(check) = check {
             let this = cx.weak_entity();
             check.start(window, cx, move |_, cx| {

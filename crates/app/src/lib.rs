@@ -14,9 +14,11 @@ mod picture;
 mod seek_bar;
 mod shot;
 pub mod size;
+pub mod sound;
 mod source;
 pub mod theme;
 mod tracks;
+mod wheel;
 mod window;
 
 pub use icons::Icon;

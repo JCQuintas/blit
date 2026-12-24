@@ -161,9 +161,27 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] Sweep the pointer along the bar of something long (more than 17 minutes, so more than
   one sheet of pictures): pictures keep coming, without a pause worth noticing.
 - [ ] Drag on the bar and leave it upwards while holding: the picture stays with the pointer.
-- [ ] Leave the pointer still: the controls go away after three seconds and come back when it
-  moves. Does the pointer itself stay visible over the picture? (It does; hiding it is not
-  built.)
+- [ ] Leave the pointer still on the picture: the controls go away after three seconds, and
+  the pointer with them; both come back when it moves (docs/decisions/0062). Nobody has
+  seen this: a scripted run has no pointer of the system's and keeps its controls up. Try
+  it in a window and in full screen, and with the pointer over another program's window
+  while this one plays: there it must stay.
+- [ ] Leave the pointer still on the control bar: the bar stays, for as long as the pointer
+  is there. Move it off the window through the bar's lower edge: the bar goes after three
+  seconds (on Windows at once).
+- [ ] The pointer is a hand over the seek bar and over the volume's line, and over every
+  button of the bar.
+- [ ] Drag along the volume's line: the sound follows while dragging, also with the pointer
+  off the line. Drag it to nothing and press the button beside it: the volume is back where
+  the drag began.
+- [ ] Turn a wheel over the picture and over the bar: pushed away is louder, a notch a
+  step. On a Mac with "natural scrolling" on and with it off: the same way both times. On
+  a trackpad: two fingers pushed away is louder. Elsewhere, with a desktop that turns the
+  wheel around, it goes the other way: nothing says so there (docs/decisions/0062).
+- [ ] With the sound off, turn it up (key, wheel or line): the sound is on. Turn it down
+  with the sound off: it stays off.
+- [ ] Turn the volume down, quit and start again, in each program: it plays as loud as it
+  was left. Mute, quit and start again: it starts with the sound on.
 - [ ] Open a list (subtitles, quality; in Blitfin genre, year, the things to do), move with
   the keys and rest the pointer on another row: the ring says where the keys are, the
   shade where the pointer is. Is the ring easy enough to see, over a bright picture too?

@@ -13,7 +13,7 @@ mod web;
 
 pub use memory::MemoryStore;
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{FileBlobs, FileSecrets, FileValues, KeychainSecrets};
+pub use native::{FileBlobs, FileSecrets, FileValues, KeychainSecrets, settings_dir};
 use std::{fmt, future::Future, pin::Pin};
 #[cfg(target_arch = "wasm32")]
 pub use web::PageValues;
@@ -51,6 +51,19 @@ pub trait KvStore {
     fn set<'a>(&'a self, key: &'a str, value: &'a str) -> Stored<'a, ()>;
     /// Deleting what is not there is not an error.
     fn delete<'a>(&'a self, key: &'a str) -> Stored<'a, ()>;
+}
+
+/// A store that several hold is one all the same.
+impl<S: KvStore + ?Sized> KvStore for std::rc::Rc<S> {
+    fn get<'a>(&'a self, key: &'a str) -> Stored<'a, Option<String>> {
+        (**self).get(key)
+    }
+    fn set<'a>(&'a self, key: &'a str, value: &'a str) -> Stored<'a, ()> {
+        (**self).set(key, value)
+    }
+    fn delete<'a>(&'a self, key: &'a str) -> Stored<'a, ()> {
+        (**self).delete(key)
+    }
 }
 
 /// Bigger data that can be fetched again, such as images. A cache may forget anything at any

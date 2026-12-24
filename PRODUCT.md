@@ -64,7 +64,7 @@ Jellyfin code.
   where it was left, skipping intros and credits, what is next, small pictures along the
   seek bar, a limit on quality, surround sound passed through undecoded.
 - **Blit does**: plays what it is given, lists what a folder has to play, and keeps nothing
-  between runs.
+  between runs but how loud it plays.
 - **Both**: every screen, list and action is reachable with a game controller, with the
   keyboard and with a pointer, and each screen says what the keys or buttons do there
   (`docs/decisions/0035`, `0057`). Everything can be drawn bigger in six steps, the

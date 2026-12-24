@@ -119,6 +119,11 @@ Jellyfin client on GPUI (desktop + web).
   own if they have one (docs/decisions/0058; theirs is the last rows of the player's
   subtitle list). Nothing is drawn bigger than the window has room for, so a step shows
   in a big window only: remove it before a scripted run that compares pictures.
+  `k-sound` is how loud things play, in hundredths (docs/decisions/0062). Blit keeps that
+  too, and nothing else: under `dev.jcquintas.blit`, or where `BLIT_CONFIG_DIR` says. A
+  scripted run plays at full volume and neither takes nor keeps it; in the player a wheel
+  turns the volume, and the pointer goes away with the controls, which only a run by hand
+  shows.
   `k-skip-segments` is `1` where intros, credits and the like are skipped unasked
   (docs/decisions/0046). The test server knows of none, which takes a plugin:
   `spikes/fixtures/segments_proxy.py <port> <seconds> <server> Intro:2-8 Outro:15-20`

@@ -21,18 +21,7 @@ fn config_dir_from(env: impl Fn(&str) -> Option<PathBuf>) -> Result<PathBuf, Str
     if let Some(dir) = env("BLITFIN_CONFIG_DIR") {
         return Ok(dir);
     }
-    let dir = if cfg!(target_os = "macos") {
-        env("HOME").map(|home| home.join("Library/Application Support").join(IDENTIFIER))
-    } else if cfg!(windows) {
-        env("APPDATA").map(|roaming| roaming.join("Blitfin"))
-    } else {
-        // A relative XDG_CONFIG_HOME is to be ignored, says the XDG base directory specification.
-        env("XDG_CONFIG_HOME")
-            .filter(|dir| dir.is_absolute())
-            .or_else(|| env("HOME").map(|home| home.join(".config")))
-            .map(|config| config.join("blitfin"))
-    };
-    dir.ok_or_else(|| {
+    platform::storage::settings_dir(IDENTIFIER, "Blitfin", env).ok_or_else(|| {
         "cannot tell where settings go: the environment names no home directory".to_owned()
     })
 }

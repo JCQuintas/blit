@@ -4,17 +4,19 @@ use crate::{
     icons::{Icon, Icons},
     keys, pad,
     picture::{self, Picture, TRANSPARENT_WINDOW},
-    seek_bar::{SeekBar, SeekTo},
+    seek_bar::{self, SeekBar, SeekTo},
+    sound::{self, Sound},
     source::{Drawn, Located, Numbered, Opened, Previews, Quality, Source},
     tracks,
 };
 use domain::{ItemId, PlayerCapabilities, QueueId, Segment, SegmentKind};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
-    App, Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Keystroke, MouseButton,
-    MouseDownEvent, ScrollHandle, Stateful, Subscription, Task, TitlebarOptions, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowOptions, div, point, prelude::*, px, rgb, rgba,
-    size,
+    App, Bounds, Context, DispatchPhase, Div, Entity, EventEmitter, FocusHandle, Keystroke,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollDelta, ScrollEvent,
+    ScrollHandle, Stateful, Subscription, Task, TitlebarOptions, WeakEntity, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowOptions, canvas, div, point, prelude::*, px,
+    rgb, rgba, size,
 };
 use platform::{
     now_playing::{NowPlaying, Pressed, Told},
@@ -37,6 +39,12 @@ use std::{
 const STEP: Duration = Duration::from_secs(10);
 /// How many key presses it takes from silent to full volume.
 const VOLUME_STEPS: f32 = 20.;
+/// How long the line is that the volume is dragged along, in pixels before the display's
+/// scale.
+const VOLUME_WIDTH: f32 = 72.;
+/// How far a trackpad is stroked for one of those steps, in the same pixels. A wheel says
+/// its notches itself.
+const WHEEL_STEP: f32 = 24.;
 /// How much of the window's bottom the control bar takes with the space under it and a little
 /// above, in pixels before the display's scale.
 const CONTROLS_HEIGHT: f32 = 76.;
@@ -463,6 +471,19 @@ pub struct PlayerView {
     idle: bool,
     /// Counts down to `idle`.
     hide: Option<Task<()>>,
+    /// The pointer was put out of sight with the controls, and has not moved since.
+    pointer_away: bool,
+    /// The pointer is on the control bar, moving or not: what somebody is about to press
+    /// is not taken away from under the pointer.
+    on_bar: bool,
+    /// The pointer is on the picture.
+    on_picture: bool,
+    /// The volume to come back to from silence: the last one that was above nothing.
+    loud: f32,
+    /// The pointer is held down on the volume's line.
+    volume_drag: bool,
+    /// How much of a step of the volume a trackpad has been stroked and not yet counted.
+    wheel: f32,
     /// The list that is open, if one is.
     menu: Option<Menu>,
     /// The row of it the keys are on.
@@ -545,6 +566,12 @@ impl PlayerView {
             focus,
             idle: false,
             hide: None,
+            pointer_away: false,
+            on_bar: false,
+            on_picture: false,
+            loud: 1.,
+            volume_drag: false,
+            wheel: 0.,
             menu: None,
             menu_row: 0,
             menu_scroll: ScrollHandle::new(),
@@ -573,7 +600,7 @@ impl PlayerView {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut this = Self::without_player(source, options, window, cx);
-        this.hold(player);
+        this.hold(player, cx);
         this.open(cx);
         this
     }
@@ -599,7 +626,7 @@ impl PlayerView {
             Err(problem) => self.problem = Some(problem),
         }
 
-        self.hold(Box::new(player));
+        self.hold(Box::new(player), cx);
         // A scripted run leaves the system's list of what plays alone, unless it is asked
         // to: the machine it runs on may be playing somebody's music.
         if !silent || std::env::var("BLIT_MEDIA_CONTROLS").is_ok_and(|asked| asked == "1") {
@@ -620,7 +647,7 @@ impl PlayerView {
     }
 
     /// The session around a player, which is told what was chosen about its sound.
-    fn hold(&mut self, player: Box<dyn player::Player>) {
+    fn hold(&mut self, player: Box<dyn player::Player>, cx: &App) {
         let mut session = PlaybackSession::new(player, Box::new(LocalAuthority));
         if self.passthrough {
             session.set_passthrough(true);
@@ -629,6 +656,33 @@ impl PlayerView {
             session.set_subtitle_scale(self.sizes.subtitle_scale());
         }
         self.session = Some(session);
+        self.take_sound(cx);
+    }
+
+    /// Takes the sound that is picked now, and tells the player where it is another than
+    /// it has: what was picked the last time something played, here or in an earlier run
+    /// (docs/decisions/0062). Not in a scripted run, which makes no sound and is to find
+    /// things as they always are.
+    fn take_sound(&mut self, cx: &App) {
+        if self.options.scripted {
+            return;
+        }
+        let picked = sound::picked(cx);
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        let (volume, muted) = (session.state().volume, session.state().muted);
+        if volume != picked.volume {
+            let louder = PlaybackCommand::SetVolume(picked.volume);
+            session.dispatch(louder, CommandSource::LocalUi, Instant::now());
+            if picked.volume > 0. {
+                self.loud = picked.volume;
+            }
+        }
+        if muted != picked.muted {
+            let muted = PlaybackCommand::SetMuted(picked.muted);
+            session.dispatch(muted, CommandSource::LocalUi, Instant::now());
+        }
     }
 
     /// Takes the sizes that are picked now, and tells the player the subtitles' if it is
@@ -776,6 +830,11 @@ impl PlayerView {
         }
         if let Some(session) = &mut self.session {
             session.dispatch(command, source, Instant::now());
+            // How loud it is now is how loud the next thing plays, whoever turned it.
+            let (volume, muted) = (session.state().volume, session.state().muted);
+            if !self.options.scripted {
+                sound::pick(Sound { volume, muted }, cx);
+            }
         }
         if anew {
             return self.again(cx);
@@ -812,9 +871,9 @@ impl PlayerView {
         let command = match request {
             Request::Command(command) => Some(command),
             Request::Track(kind, number) => self.numbered(kind, number, cx),
-            Request::VolumeUp => self.volume_step(1.),
-            Request::VolumeDown => self.volume_step(-1.),
-            Request::ToggleMute => self.mute_toggle(),
+            Request::VolumeUp => return self.change_volume(1., source, cx),
+            Request::VolumeDown => return self.change_volume(-1., source, cx),
+            Request::ToggleMute => return self.toggle_mute(source, cx),
             Request::StepBack => self.step_command(false, STEP),
             Request::StepForward => self.step_command(true, STEP),
         };
@@ -875,31 +934,72 @@ impl PlayerView {
         Some(PlaybackCommand::Seek(target))
     }
 
-    /// The command for one step louder (`1.`) or quieter (`-1.`).
-    fn volume_step(&self, steps: f32) -> Option<PlaybackCommand> {
-        let state = self.session.as_ref()?.state();
-        // Counted in whole steps, so that going up and down lands on the same values.
-        let steps = (state.volume * VOLUME_STEPS).round() + steps;
-        Some(PlaybackCommand::SetVolume(
-            (steps / VOLUME_STEPS).clamp(0., 1.),
-        ))
-    }
-
-    /// The command that mutes if there is sound and unmutes if there is none.
-    fn mute_toggle(&self) -> Option<PlaybackCommand> {
-        let state = self.session.as_ref()?.state();
-        Some(PlaybackCommand::SetMuted(!state.muted))
-    }
-
-    fn change_volume(&mut self, steps: f32, cx: &mut Context<Self>) {
-        if let Some(command) = self.volume_step(steps) {
-            self.press(command, cx);
+    /// Sets the volume, 0 to 1. With `heard`, above nothing that is sound on again as
+    /// well: whoever turns it up, or puts it somewhere, wants to hear it. Whoever turns it
+    /// down with the sound off may be making sure of it before the sound comes back.
+    fn set_volume(
+        &mut self,
+        volume: f32,
+        heard: bool,
+        source: CommandSource,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(muted) = self.session.as_ref().map(|session| session.state().muted) else {
+            return;
+        };
+        let volume = volume.clamp(0., 1.);
+        // Not on the way of a drag, which goes through every volume down to nothing.
+        if volume > 0. && !self.volume_drag {
+            self.loud = volume;
+        }
+        self.dispatch(PlaybackCommand::SetVolume(volume), source, cx);
+        if heard && muted && volume > 0. {
+            self.dispatch(PlaybackCommand::SetMuted(false), source, cx);
         }
     }
 
-    fn toggle_mute(&mut self, cx: &mut Context<Self>) {
-        if let Some(command) = self.mute_toggle() {
-            self.press(command, cx);
+    /// So many steps louder, or quieter for fewer than none.
+    fn change_volume(&mut self, steps: f32, source: CommandSource, cx: &mut Context<Self>) {
+        let Some(volume) = self.session.as_ref().map(|session| session.state().volume) else {
+            return;
+        };
+        // Counted in whole steps, so that going up and down lands on the same values.
+        let to = (volume * VOLUME_STEPS).round() + steps;
+        self.set_volume(to / VOLUME_STEPS, steps > 0., source, cx);
+    }
+
+    /// Sound off if there is any and on if there is none: at the volume it last had, where
+    /// it was turned all the way down.
+    fn toggle_mute(&mut self, source: CommandSource, cx: &mut Context<Self>) {
+        let Some(state) = self.session.as_ref().map(PlaybackSession::state) else {
+            return;
+        };
+        if state.volume <= 0. {
+            return self.set_volume(self.loud, true, source, cx);
+        }
+        self.dispatch(PlaybackCommand::SetMuted(!state.muted), source, cx);
+    }
+
+    /// A wheel turned over the picture or the bar: the volume, a step for each notch, or
+    /// for as far on a trackpad. Not with a list open, which scrolls by itself.
+    fn wheel(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
+        if self.menu.is_some() {
+            return;
+        }
+        let turned = match event.delta {
+            ScrollDelta::Lines(lines) => lines.y,
+            ScrollDelta::Pixels(pixels) => f32::from(pixels.y) / WHEEL_STEP,
+        };
+        // Pushed away is louder, also where the system turns the wheel around.
+        self.wheel += if crate::wheel::turned_around() {
+            -turned
+        } else {
+            turned
+        };
+        let steps = self.wheel.trunc();
+        if steps != 0. {
+            self.wheel -= steps;
+            self.change_volume(steps, CommandSource::LocalUi, cx);
         }
     }
 
@@ -932,6 +1032,8 @@ impl PlayerView {
             || self.problem.is_some()
             || self.menu.is_some()
             || self.seek_bar.read(cx).dragging()
+            || self.volume_drag
+            || self.on_bar
     }
 
     /// What the file offers to choose from.
@@ -1806,8 +1908,33 @@ impl PlayerView {
             }))
     }
 
+    /// The volume as a line to drag, as the seek bar is one: `level` of the way along.
+    fn volume_bar(level: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+        let view = cx.weak_entity();
+        div()
+            .id("volume")
+            .debug_selector(|| "volume".to_owned())
+            .relative()
+            .flex_none()
+            .w(sized(VOLUME_WIDTH))
+            .h(sized(seek_bar::LINE_HEIGHT))
+            // Room for the knob at either end.
+            .mx_2()
+            .cursor_pointer()
+            .child(seek_bar::line(level, true))
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bar, (), window, _| follow_volume(bar, view, window),
+                )
+                .absolute()
+                .size_full(),
+            )
+            .tooltip(|_, cx| cx.new(|_| Tip("Volume", "up down", true)).into())
+    }
+
     /// The bottom of the window: pause, the seek bar, sound, full screen.
-    fn controls(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn controls(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let state = self.session.as_ref().map(PlaybackSession::state);
         let playing = self.loaded().is_some_and(|state| !state.paused);
         let (volume, muted) = state.map_or((1., false), |state| (state.volume, state.muted));
@@ -1839,6 +1966,7 @@ impl PlayerView {
                 .tooltip(move |_, cx| cx.new(|_| Tip(says, key, true)).into())
         };
         div()
+            .id("controls")
             .absolute()
             .left_3()
             .right_3()
@@ -1855,6 +1983,13 @@ impl PlayerView {
             // A click here is for the controls, not for what is behind them.
             .occlude()
             .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
+            // Leaving it is a sign of life like any: the bar goes a while after, not at
+            // once.
+            .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                this.on_bar = *on;
+                this.wake(cx);
+            }))
+            .on_scroll(cx.listener(|this, event, _, cx| this.wheel(event, cx)))
             // Offered when there is more than one thing to play.
             .children(several.then(|| {
                 button("previous", Icon::Previous, "Previous", "p").on_click(
@@ -1902,20 +2037,18 @@ impl PlayerView {
                 button("quality", Icon::Quality, "Quality", "shift-q")
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Quality, cx)))
             }))
-            .children((wide && volume < 1.).then(|| {
-                div()
-                    .flex_none()
-                    .text_sm()
-                    .child(format!("{:.0}%", volume * 100.))
-            }))
             .children(wide.then(|| {
                 if muted || volume <= 0. {
                     button("mute", Icon::Muted, "Sound on", "m")
                 } else {
                     button("mute", Icon::Volume, "Mute", "m")
                 }
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx)))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.toggle_mute(CommandSource::LocalUi, cx);
+                }))
             }))
+            // With the sound off the line is empty, whatever the volume waits at.
+            .children(wide.then(|| Self::volume_bar(if muted { 0. } else { volume }, cx)))
             .child(
                 if picture::is_fullscreen(window) {
                     button("fullscreen", Icon::Windowed, "Leave full screen", "f")
@@ -2033,6 +2166,62 @@ impl Drop for PlayerView {
     }
 }
 
+/// Listens to the pointer for one frame's line of the volume, which follows it at once,
+/// held down. Moves and the release are followed all over the window, so a drag that
+/// leaves the line goes on.
+fn follow_volume(bar: Bounds<Pixels>, view: WeakEntity<PlayerView>, window: &mut Window) {
+    let at = move |x| seek_bar::fraction_at(x, bar);
+    let pressed = view.clone();
+    window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+        if phase == DispatchPhase::Bubble
+            && event.button == MouseButton::Left
+            && bar.contains(&event.position)
+        {
+            pressed
+                .update(cx, |this, cx| {
+                    this.volume_drag = true;
+                    this.set_volume(at(event.position.x), true, CommandSource::LocalUi, cx);
+                })
+                .ok();
+        }
+    });
+    let moved = view.clone();
+    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+        if phase != DispatchPhase::Bubble {
+            return;
+        }
+        moved
+            .update(cx, |this, cx| {
+                if !this.volume_drag {
+                    return;
+                }
+                // The release can be lost, for one when it happens over another window.
+                if event.dragging() {
+                    this.set_volume(at(event.position.x), true, CommandSource::LocalUi, cx);
+                } else {
+                    this.volume_drag = false;
+                    cx.notify();
+                }
+            })
+            .ok();
+    });
+    window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+        if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
+            view.update(cx, |this, cx| {
+                if std::mem::take(&mut this.volume_drag) {
+                    let volume = this.session.as_ref().map(|session| session.state().volume);
+                    if let Some(volume) = volume.filter(|volume| *volume > 0.) {
+                        this.loud = volume;
+                    }
+                    this.wake(cx);
+                    cx.notify();
+                }
+            })
+            .ok();
+        }
+    });
+}
+
 impl Render for PlayerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(picture) = &self.picture {
@@ -2040,7 +2229,21 @@ impl Render for PlayerView {
         }
         self.fullscreen = picture::is_fullscreen(window);
         self.take_sizes(cx);
+        self.take_sound(cx);
+        // Windows says that the pointer left the window, and nothing to what was under it.
+        if cfg!(target_os = "windows") && !window.is_window_hovered() {
+            self.on_bar = false;
+            self.on_picture = false;
+        }
         let shown = self.controls_shown(cx);
+        // With the controls out of the way the pointer is too, until it moves: it would
+        // lie on the picture. Only where it is on the picture: elsewhere it is not ours.
+        if shown {
+            self.pointer_away = false;
+        } else if !self.pointer_away && self.on_picture {
+            self.pointer_away = true;
+            window.defer(cx, pad::pointer_away);
+        }
         // Subtitles keep clear of the control bar while it shows.
         let height = f32::from(window.viewport_size().height);
         let covered = if shown && height > 0. {
@@ -2066,6 +2269,7 @@ impl Render for PlayerView {
         // Where the picture is below the window, the window paints nothing over it.
         let see_through = picture.is_some_and(Picture::shows_through_the_window);
         div()
+            .id("player")
             .size_full()
             .relative()
             .track_focus(&self.focus)
@@ -2099,12 +2303,14 @@ impl Render for PlayerView {
             .on_action(cx.listener(|this, _: &keys::StepBack, _, cx| this.step(false, cx)))
             .on_action(cx.listener(|this, _: &keys::StepForward, _, cx| this.step(true, cx)))
             .on_action(cx.listener(|this, _: &keys::VolumeUp, _, cx| {
-                this.change_volume(1., cx);
+                this.change_volume(1., CommandSource::LocalUi, cx);
             }))
             .on_action(cx.listener(|this, _: &keys::VolumeDown, _, cx| {
-                this.change_volume(-1., cx);
+                this.change_volume(-1., CommandSource::LocalUi, cx);
             }))
-            .on_action(cx.listener(|this, _: &keys::ToggleMute, _, cx| this.toggle_mute(cx)))
+            .on_action(cx.listener(|this, _: &keys::ToggleMute, _, cx| {
+                this.toggle_mute(CommandSource::LocalUi, cx);
+            }))
             .on_action(cx.listener(|this, _: &keys::ToggleFullscreen, window, cx| {
                 this.toggle_fullscreen(window, cx);
             }))
@@ -2141,6 +2347,8 @@ impl Render for PlayerView {
                 pad::pointer_moved(cx);
                 this.wake(cx);
             }))
+            .on_hover(cx.listener(|this, on: &bool, _, _| this.on_picture = *on))
+            .on_scroll(cx.listener(|this, event, _, cx| this.wheel(event, cx)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
@@ -3764,6 +3972,142 @@ mod tests {
         cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
 
         assert_eq!(handle.calls(), [Call::Seek(FAKE_DURATION)]);
+    }
+
+    /// A point on the volume's line, `along` of the way from its left end.
+    fn on_the_volume(along: f32, cx: &mut VisualTestContext) -> Point<Pixels> {
+        let bar = cx.debug_bounds("volume").unwrap();
+        point(bar.origin.x + bar.size.width * along, bar.center().y)
+    }
+
+    /// The volume in hundredths and whether the sound is off, as the session has them.
+    fn sound_of(view: &Entity<PlayerView>, cx: &mut VisualTestContext) -> (i32, bool) {
+        view.read_with(cx, |this, _| {
+            let state = this.session.as_ref().unwrap().state();
+            ((state.volume * 100.).round() as i32, state.muted)
+        })
+    }
+
+    #[gpui::test]
+    fn the_volume_follows_a_drag_along_its_line_at_once(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+        let half = on_the_volume(0.5, cx);
+        // Above the line and before its left end: silence, and still the drag.
+        let out = on_the_volume(0., cx) + point(px(-40.), px(-200.));
+
+        cx.simulate_mouse_down(half, MouseButton::Left, Modifiers::none());
+        assert_eq!(sound_of(&view, cx), (50, false));
+        cx.simulate_mouse_move(out, MouseButton::Left, Modifiers::none());
+        assert_eq!(sound_of(&view, cx), (0, false));
+        cx.simulate_mouse_up(out, MouseButton::Left, Modifiers::none());
+        // Nothing of it reached the picture behind, which a click pauses.
+        assert!(!handle.calls().contains(&Call::SetPaused(true)));
+
+        // Let go, the pointer moves nothing any more.
+        handle.clear_calls();
+        cx.simulate_mouse_move(half, None, Modifiers::none());
+        assert_eq!(handle.calls(), []);
+        // From silence the button goes back to where the drag began, not to the last
+        // little that the drag went through.
+        cx.simulate_keystrokes("m");
+        assert_eq!(sound_of(&view, cx), (100, false));
+    }
+
+    #[gpui::test]
+    fn turning_it_up_is_sound_on_again(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+
+        cx.simulate_keystrokes("down down m");
+        assert_eq!(sound_of(&view, cx), (90, true));
+        handle.clear_calls();
+        cx.simulate_keystrokes("up");
+        assert_eq!(
+            handle.calls(),
+            [Call::SetVolume(0.95), Call::SetMuted(false)]
+        );
+        // Turning it down leaves the sound off.
+        cx.simulate_keystrokes("m down");
+        assert_eq!(sound_of(&view, cx), (90, true));
+    }
+
+    #[gpui::test]
+    fn a_wheel_turns_the_volume_a_step_for_each_notch(cx: &mut TestAppContext) {
+        let (view, _handle, cx) = playing(cx);
+        let turn = |delta, on, cx: &mut VisualTestContext| {
+            cx.simulate_event(gpui::ScrollEvent {
+                position: on,
+                delta,
+                ..Default::default()
+            });
+        };
+        let picture = point(px(200.), px(200.));
+        let lines = |lines| ScrollDelta::Lines(point(0., lines));
+
+        turn(lines(-2.), picture, cx);
+        assert_eq!(sound_of(&view, cx), (90, false));
+        // Over the bar as over the picture.
+        let bar = cx.debug_bounds("mute").unwrap().center();
+        turn(lines(1.), bar, cx);
+        assert_eq!(sound_of(&view, cx), (95, false));
+        // A trackpad says how far in pixels, and less than a step waits for the rest.
+        let pixels = |pixels: f32| ScrollDelta::Pixels(point(px(0.), px(pixels)));
+        turn(pixels(-WHEEL_STEP / 2.), picture, cx);
+        assert_eq!(sound_of(&view, cx), (95, false));
+        turn(pixels(-WHEEL_STEP / 2.), picture, cx);
+        assert_eq!(sound_of(&view, cx), (90, false));
+        // With a list open the wheel is the list's.
+        view.update(cx, |this, _| this.menu = Some(Menu::Quality));
+        turn(lines(-1.), picture, cx);
+        assert_eq!(sound_of(&view, cx), (90, false));
+    }
+
+    #[gpui::test]
+    fn what_plays_next_is_as_loud_as_what_played_last(cx: &mut TestAppContext) {
+        let quiet = Sound {
+            volume: 0.4,
+            muted: true,
+        };
+        cx.update(|cx| sound::pick(quiet, cx));
+        let (view, _handle, cx) = playing(cx);
+        assert_eq!(sound_of(&view, cx), (40, true));
+
+        // And what is turned here is what is picked for the next.
+        cx.simulate_keystrokes("up");
+        let picked = cx.update(|_, cx| sound::picked(cx));
+        assert_eq!((picked.volume, picked.muted), (0.45, false));
+    }
+
+    #[gpui::test]
+    fn a_scripted_run_plays_at_full_volume_and_picks_nothing(cx: &mut TestAppContext) {
+        let quiet = Sound {
+            volume: 0.4,
+            muted: true,
+        };
+        cx.update(|cx| sound::pick(quiet, cx));
+        let scripted = PlayerOptions {
+            scripted: true,
+            ..PlayerOptions::default()
+        };
+        let (view, _handle, cx) = playing_with(scripted, cx);
+        assert_eq!(sound_of(&view, cx), (100, false));
+        cx.simulate_keystrokes("down");
+        assert_eq!(cx.update(|_, cx| sound::picked(cx)), quiet);
+    }
+
+    #[gpui::test]
+    fn putting_the_pointer_away_is_no_key_to_anybody(cx: &mut TestAppContext) {
+        let (_view, handle, cx) = playing(cx);
+        cx.executor()
+            .advance_clock(HIDE_AFTER + Duration::from_millis(100));
+        cx.run_until_parked();
+        assert_eq!(handle.covered_bottom(), 0.);
+
+        cx.update(pad::pointer_away);
+        cx.run_until_parked();
+        // The controls stay away, nothing was done, and nobody is taken to be at the keys.
+        assert_eq!(handle.covered_bottom(), 0.);
+        assert_eq!(handle.calls(), []);
+        assert!(!cx.update(|_, cx| cx.has_global::<pad::KeysInUse>()));
     }
 
     #[gpui::test]

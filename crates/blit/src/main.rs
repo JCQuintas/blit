@@ -22,6 +22,11 @@ mod root;
 #[cfg(target_arch = "wasm32")]
 fn main() {}
 
+/// What a desktop knows the program by (docs/decisions/0007): the name of its entry
+/// there, and of its package.
+#[cfg(not(target_arch = "wasm32"))]
+const IDENTIFIER: &str = "dev.jcquintas.blit";
+
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> std::process::ExitCode {
     const USAGE: &str = "usage: blit [<file, folder or address>]
@@ -33,9 +38,7 @@ for a scripted run: --check <seconds> [--shot <png>] [--keys \"<keys>\"]";
         app::Check::take(&mut args).and_then(|check| Ok((direct::Start::from_args(&args)?, check)));
     match parsed {
         Ok((start, check)) => {
-            // What a desktop knows the program by (docs/decisions/0007): the name of its
-            // entry there, and of its package.
-            app::run("Blit", "dev.jcquintas.blit", move |window, cx| {
+            app::run("Blit", IDENTIFIER, move |window, cx| {
                 root::Root::new(start, check, window, cx)
             });
             std::process::ExitCode::SUCCESS

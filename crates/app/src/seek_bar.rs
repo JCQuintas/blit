@@ -222,8 +222,39 @@ pub(crate) fn clock(time: Duration) -> String {
     }
 }
 
+/// How tall a line to drag is to the pointer, which is more than is drawn of it.
+pub(crate) const LINE_HEIGHT: f32 = 16.;
+
+/// A line to drag, `filled` of the way from its left end, with a knob there if `knob`. It
+/// fills what it is put in, which is [`LINE_HEIGHT`] tall.
+pub(crate) fn line(filled: f32, knob: bool) -> Div {
+    let line = || {
+        div()
+            .absolute()
+            .top(sized(6.))
+            .left_0()
+            .h(sized(4.))
+            .rounded_full()
+    };
+    div()
+        .absolute()
+        .size_full()
+        .child(line().right_0().bg(rgba(theme::TRACK)))
+        .child(line().w(relative(filled)).bg(rgb(theme::WHITE)))
+        .children(knob.then(|| {
+            div()
+                .absolute()
+                .top(sized(2.))
+                .left(relative(filled))
+                .ml(sized(-6.))
+                .size(sized(12.))
+                .rounded_full()
+                .bg(rgb(theme::WHITE))
+        }))
+}
+
 /// How far along a bar a pointer at `x` is, 0 to 1. Beside the bar counts as its nearer end.
-fn fraction_at(x: Pixels, bar: Bounds<Pixels>) -> f32 {
+pub(crate) fn fraction_at(x: Pixels, bar: Bounds<Pixels>) -> f32 {
     if bar.size.width <= px(0.) {
         return 0.;
     }
@@ -347,54 +378,27 @@ impl Render for SeekBar {
             .child(
                 // Taller than the line that is drawn, so it is easy to hit.
                 div()
+                    .id("seek-track")
                     .relative()
                     .flex_1()
-                    .h(sized(16.))
+                    .h(sized(LINE_HEIGHT))
                     .debug_selector(|| "seek-track".to_owned())
-                    .child(
-                        div()
-                            .absolute()
-                            .top(sized(6.))
-                            .left_0()
-                            .right_0()
-                            .h(sized(4.))
-                            .rounded_full()
-                            .bg(rgba(theme::TRACK)),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .top(sized(6.))
-                            .left_0()
-                            .w(relative(filled))
-                            .h(sized(4.))
-                            .rounded_full()
-                            .bg(rgb(theme::WHITE)),
-                    )
+                    // Something to take hold of, where there is a length to go along.
+                    .when(length.is_some(), Styled::cursor_pointer)
+                    .child(line(filled, length.is_some()))
                     .children(pointed)
                     .children(picture)
                     .when_some(length, |track, length| {
-                        track
-                            .child(
-                                div()
-                                    .absolute()
-                                    .top(sized(2.))
-                                    .left(relative(filled))
-                                    .ml(sized(-6.))
-                                    .size(sized(12.))
-                                    .rounded_full()
-                                    .bg(rgb(theme::WHITE)),
+                        track.child(
+                            canvas(
+                                |_, _, _| (),
+                                move |bar, (), window, _| {
+                                    follow_pointer(bar, length, view, window);
+                                },
                             )
-                            .child(
-                                canvas(
-                                    |_, _, _| (),
-                                    move |bar, (), window, _| {
-                                        follow_pointer(bar, length, view, window);
-                                    },
-                                )
-                                .absolute()
-                                .size_full(),
-                            )
+                            .absolute()
+                            .size_full(),
+                        )
                     }),
             )
             .child(label().child(length.map_or_else(|| "--:--".to_owned(), clock)))

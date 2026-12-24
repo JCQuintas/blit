@@ -139,6 +139,10 @@ impl Root {
         browse::bind_keys(cx);
         sign_in::bind_keys(cx);
         keep_sizes(cx);
+        match kept::values() {
+            Ok(values) => app::sound::keep(values, cx),
+            Err(problem) => log::warn!("how loud it is will not be kept: {problem}"),
+        }
         // Any of them leads on from what failed: there is one thing to do there.
         cx.bind_keys(
             ["enter", "escape", "padaccept", "padback"]

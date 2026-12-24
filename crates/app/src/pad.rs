@@ -300,6 +300,24 @@ pub fn pointer_moved(cx: &mut App) {
     }
 }
 
+/// Puts the pointer out of sight until it moves, as over a picture nobody is steering.
+///
+/// GPUI does that by itself when something is typed, on every system it runs on, and has
+/// no other way to ask for it: so something is typed that is nothing, and that nobody is
+/// told was a key. Only for a screen without a field to type into: there, nothing typed
+/// would take the place of what is selected.
+// ponytail: leans on what GPUI does at a typed key; its own call for this, once it has one.
+pub fn pointer_away(window: &mut Window, cx: &mut App) {
+    let nothing = Keystroke {
+        modifiers: gpui::Modifiers::default(),
+        key: "pointer-away".to_owned(),
+        key_char: Some(String::new()),
+    };
+    cx.set_global(Arriving);
+    window.dispatch_keystroke(nothing, cx);
+    cx.remove_global::<Arriving>();
+}
+
 /// Gives the window a press as the key it stands for.
 pub fn press(press: Press, window: &mut Window, cx: &mut App) {
     if cx.try_global::<InUse>() != Some(&InUse(press.kind)) {

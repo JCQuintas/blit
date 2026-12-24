@@ -156,6 +156,29 @@ fn delete(path: &Path) -> Result<()> {
     }
 }
 
+/// Where a program keeps its settings by each platform's own convention: `identifier`
+/// under Application Support on macOS, `name` under the roaming profile on Windows, and
+/// `name` in small letters under `XDG_CONFIG_HOME` elsewhere. `env` is the environment,
+/// and `None` the answer where that names no home.
+pub fn settings_dir(
+    identifier: &str,
+    name: &str,
+    env: impl Fn(&str) -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        env("HOME").map(|home| home.join("Library/Application Support").join(identifier))
+    } else if cfg!(windows) {
+        env("APPDATA").map(|roaming| roaming.join(name))
+    } else {
+        // A relative XDG_CONFIG_HOME is to be ignored, says the XDG base directory
+        // specification.
+        env("XDG_CONFIG_HOME")
+            .filter(|dir| dir.is_absolute())
+            .or_else(|| env("HOME").map(|home| home.join(".config")))
+            .map(|config| config.join(name.to_lowercase()))
+    }
+}
+
 /// One file per key in a directory, which is created when first written to.
 pub struct FileValues {
     dir: PathBuf,
