@@ -43,6 +43,13 @@ Jellyfin client on GPUI (desktop + web).
 - `tools/package/windows.ps1 -Mpv <folder>`: on Windows, makes a folder and a zip of each
   program under `target\package\`, libmpv inside, from the folder mpv's own libmpv for
   Windows was unpacked into (docs/decisions/0060; `-Only blit`, `-DebugBuild`).
+- `.changeset/`, `package.json`, `tools/release/version.mjs`, `.github/workflows/release.yml`:
+  how a release is made (docs/decisions/0061). A change that somebody using the programs
+  would notice comes with a file in `.changeset/` (`npx changeset` after `npm ci`, or by
+  hand: `.changeset/README.md`). The version is `package.json`'s, raised by the pull request
+  the workflow opens; `node tools/release/version.mjs` writes it into `Cargo.toml` and
+  `Cargo.lock` (`--check` says whether they agree), so it is not edited there by hand.
+  Merging that pull request releases: pull `main` afterwards.
 - `tools/bench/bench.py`: measures both programs (memory, processor, start, frames) in
   scripted runs of the release builds and writes a table under `docs/bench/`
   (docs/decisions/0054; `--help` has its options). The screen has to be unlocked.

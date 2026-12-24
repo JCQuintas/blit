@@ -51,8 +51,8 @@ Jellyfin code.
 ## Capabilities and Constraints
 
 - **Where it runs**: macOS and Linux (Wayland and X11); Blitfin also as a page in a
-  browser. Windows is planned and not built (`docs/decisions/0005`). No phone or tablet
-  programs are planned.
+  browser. Windows builds and runs, its controls not yet drawn over the picture
+  (`docs/decisions/0060`). No phone or tablet programs are planned.
 - **How it is drawn**: with GPUI, natively on a desktop and into one canvas in a browser.
   No web view, no HTML or CSS for the screens: a tool that inspects a page finds a canvas
   and a video element, nothing else. `web` above is the nearest of the values on offer; the
@@ -74,9 +74,9 @@ Jellyfin code.
 - **Later, and left room for**: music, and watching together (SyncPlay).
 - **Decided about the screens** (2026-12-17): picking a film plays it at once, its page is
   asked for; at home the libraries come last, under the shelves of what is new.
-- **Undecided**: how the page is hosted beyond static files; a Windows package; whether and
-  where the programs are handed out to others (nothing is released, and the repository is
-  not public); the identifiers below are "for now".
+- **Undecided**: how the page is hosted beyond static files; an installer for Windows;
+  where the programs are handed out beyond the releases of their repository on GitHub
+  (`docs/decisions/0061`); the identifiers below are "for now".
 
 ## Brand Commitments
 

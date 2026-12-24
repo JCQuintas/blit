@@ -56,4 +56,5 @@ modules:
           - .claude
           - target
           - spikes
+          - node_modules
           - web/node_modules
