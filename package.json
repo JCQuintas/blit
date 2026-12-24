@@ -1,6 +1,6 @@
 {
   "name": "blit",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "What a release is made with (docs/decisions/0061). The programs are Rust: Cargo.toml.",
   "license": "GPL-3.0-or-later",
