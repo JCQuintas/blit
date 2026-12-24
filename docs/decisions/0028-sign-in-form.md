@@ -57,7 +57,7 @@ A live test signs in, signs out, and finds the token refused afterwards.
 - **Nothing was typed by hand.** The scripted typing goes through GPUI's key dispatch; whether
   a real keyboard's characters arrive the same way on each platform was not tried.
 - No cursor movement, no selection, no undo, no input methods or dead keys, no way to see
-  the password.
+  the password. (All but undoing came with ADR 0064.)
 - No list of the servers and users already known, and no switching between them other than
   signing out and in.
 - The "Sign out" button was not clicked, only its key pressed.

@@ -14,6 +14,15 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   password on the keyboard. Every character arrives, also ones that need shift or a dead key.
 - [ ] Paste an address with the platform's paste key.
 - [ ] Click each field and the "Sign in" button.
+- [ ] In a field (0064): the pointer is the one of a place to type. Left, right, home and
+  end move the caret, with option (control off macOS) by words; with shift they select, and
+  so does the pointer held down, twice on a word, three times anywhere. Cut, copy, paste,
+  select all. Type a letter with a dead key (´ then e) and, where there is one, with an
+  input method: it is underlined until it is done. An address longer than the field moves
+  under it.
+- [ ] The password is dots; "Show", `cmd-e` (`ctrl-e`) and a controller's small left button
+  show it, and copying from it copies nothing while it is dots. Sent off, the button says
+  "Signing in…" and the next password is dots again.
 - [ ] A wrong password says so and leaves the address and the name.
 - [ ] Quit and start again: home shows without the form.
 - [ ] Without `BLITFIN_SECRETS=file`: the token is in the system's keychain (Keychain Access on
@@ -59,6 +68,10 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] Resize the window: the grid reflows, pictures stay sharp.
 - [ ] Press `/` and type part of a name on the keyboard: results come as the typing pauses.
   Escape leaves the search.
+- [ ] In the search (0064): left and right move the caret and no card is lit; down or enter
+  light the first card, and from there the arrows go over the cards and enter opens. Up
+  from the first row is the field again, and so is typing a letter. Click into the field,
+  drag over its text. Backspace with nothing left leaves the search.
 - [ ] On something half-watched, enter goes on from there and shift-enter starts it over.
 - [ ] Play an episode from "Next up" on home and let it end: the next one follows. Play the
   last episode of a season: the first of the next season follows.
@@ -267,7 +280,8 @@ and with controllers made up in a Linux kernel (docs/linux-runs.md).
   brings a board of keys, the bumpers switch to capitals and to signs, the triggers go to the
   field before and after, the small right button puts the board away and then signs in.
 - [ ] The small left button in the grid searches with the board of keys; typing on it finds
-  things as typing on a keyboard does.
+  things as typing on a keyboard does. Put away, the keys are on what was found; up from
+  the first row, left and right move the caret, and the board types where it stands.
 - [ ] A line at the bottom of the grid, under the title in the player and under the form
   says what the buttons do, in the words printed on the controller in the hand (A and B, ✕
   and ○, Nintendo's). It is not there before a controller is used.
@@ -316,7 +330,8 @@ Playwright brings, without windows and without sound.
 - [ ] Reload the page: home shows without the form. Sign out: the form is back, and after a
   reload too.
 - [ ] Text in the form: paste an address, a name with an accent, a password manager's
-  filling in (the fields are drawn, not the browser's own: it may offer nothing).
+  filling in (the fields are drawn, not the browser's own: it may offer nothing). Copy
+  out of a field and paste elsewhere. In Firefox too, which no scripted run typed in (0064).
 - [ ] Click the picture: pause. Double click, `f` and the button: full screen with the
   picture and the controls both, and escape leaves it.
 - [ ] Subtitles: on, they stand over the control bar while it shows and at the bottom when
@@ -371,7 +386,8 @@ Playwright brings, without windows and without sound.
   change nothing: it is the receiver's then (0045).
 - Nothing says that an intro was skipped unasked: the picture jumps. And one choice covers
   every kind, the credits of a movie included (0046).
-- The form's text field has no cursor to move and no selection (0028).
+- A field has no undoing and no menu under the right button, and tab does not reach the
+  form's buttons (0064).
 - A level's cards take their shape from its first item (0023).
 - Picking a movie plays it at once; its page is a key away (`i`). Other clients show the page
   first. Asked, and it stays so. (0031, 0058)

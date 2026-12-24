@@ -2,21 +2,22 @@
 //! offers who signed in from here before, to go back to, and the servers that answer on the
 //! network.
 //!
-//! GPUI has no text field to take, so there is a small one here: it takes what is typed and
-//! pasted at its end and gives up its last character to backspace. No cursor to move, no
-//! selection, and no composing of characters out of several keys.
+//! The fields are `app::field`'s (docs/decisions/0064): the one the keys are on has them
+//! itself, with its caret and its selection, unless something else here does: the row of
+//! what is offered, the board of keys, a code that is waited for.
 
 use crate::{
     keyboard::{Keyboard, Typed},
     nearby,
     server::Kept,
 };
+use app::field::{Changed, TextField};
 use app::theme;
 use app::{legend, pad, size, size::sized};
 use futures::StreamExt as _;
 use gpui::{
-    App, Context, Div, EventEmitter, FocusHandle, KeyBinding, KeyDownEvent, Stateful, Task, Window,
-    actions, div, prelude::*, px, rgb,
+    App, Context, Div, Entity, EventEmitter, FocusHandle, KeyBinding, KeyDownEvent, MouseButton,
+    Stateful, Task, Window, actions, div, prelude::*, rgb,
 };
 use jellyfin::NearbyServer;
 use std::{net::SocketAddr, time::Duration};
@@ -34,7 +35,8 @@ actions!(
         Code,
         Cancel,
         Smaller,
-        Bigger
+        Bigger,
+        Reveal
     ]
 );
 
@@ -58,6 +60,14 @@ const SIZE_KEYS: [(&str, &str); 2] = if cfg!(target_os = "macos") {
     [("ctrl--", "ctrl -"), ("ctrl-=", "ctrl +")]
 };
 
+/// The key that shows the password as it is typed, and hides it again: as it is bound, and
+/// as it is said.
+const REVEAL_KEY: (&str, &str) = if cfg!(target_os = "macos") {
+    ("cmd-e", "cmd E")
+} else {
+    ("ctrl-e", "ctrl E")
+};
+
 /// The key context of the form.
 const CONTEXT: &str = "SignIn";
 /// And while the board of keys is on screen: no bindings, every key is for the board or is
@@ -78,11 +88,10 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("tab", NextField, context),
         KeyBinding::new("shift-tab", PreviousField, context),
         KeyBinding::new("enter", Submit, context),
-        KeyBinding::new(PASTE_KEY, Paste, context),
-        // No field has anything to move through, so the arrows go from field to field, and
-        // along the row of what is offered above them; they are a controller's ways to
-        // move. Its buttons (`app::pad`): one brings the board of keys to type with, or
-        // takes what is offered; one sends the form off.
+        // Up and down go from field to field; left and right along the row of what is
+        // offered above them, and in a field they are the field's own, through its text.
+        // They are a controller's ways to move. Its buttons (`app::pad`): one brings the
+        // board of keys to type with, or takes what is offered; one sends the form off.
         KeyBinding::new("up", PreviousField, context),
         KeyBinding::new("down", NextField, context),
         KeyBinding::new("left", Left, context),
@@ -97,7 +106,14 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new(SIZE_KEYS[1].0, Bigger, context),
         KeyBinding::new("padlb", Smaller, context),
         KeyBinding::new("padrb", Bigger, context),
+        KeyBinding::new(REVEAL_KEY.0, Reveal, context),
+        KeyBinding::new("padselect", Reveal, context),
     ]);
+    // For while the keys are not in a field, which pastes by itself. A browser hands over
+    // what is pasted only where nothing takes the key.
+    if cfg!(not(target_arch = "wasm32")) {
+        cx.bind_keys([KeyBinding::new(PASTE_KEY, Paste, context)]);
+    }
     let waiting = Some(WAITING);
     cx.bind_keys([
         KeyBinding::new("escape", Cancel, waiting),
@@ -187,7 +203,7 @@ pub(crate) struct Cancelled;
 impl EventEmitter<Cancelled> for SignInForm {}
 
 pub(crate) struct SignInForm {
-    fields: [String; 3],
+    fields: [Entity<TextField>; 3],
     /// Which field takes what is typed.
     current: usize,
     /// What went wrong the last time, or what is missing.
@@ -214,9 +230,30 @@ pub(crate) struct SignInForm {
 impl SignInForm {
     /// A form with the address and the name filled in as far as they are known.
     pub(crate) fn new(address: &str, user: &str, cx: &mut Context<Self>) -> Self {
-        let fields = [address.to_owned(), user.to_owned(), String::new()];
+        let field = |text: &str, make: fn(TextField) -> TextField, cx: &mut Context<Self>| {
+            let field = cx.new(|cx| {
+                let mut field = make(TextField::new(cx));
+                field.set_text(text, cx);
+                field
+            });
+            // What is typed is for a field, wherever the keys were, and takes back what
+            // was said to be wrong.
+            cx.subscribe(&field, |this, _, _: &Changed, cx| {
+                (this.problem, this.picking) = (None, None);
+                cx.notify();
+            })
+            .detach();
+            field
+        };
+        let fields = [
+            field(address, |field| field.like(ADDRESS_LIKE), cx),
+            field(user, |field| field, cx),
+            field("", TextField::secret, cx),
+        ];
         // Start where something is missing.
-        let current = fields.iter().position(String::is_empty).unwrap_or(PASSWORD);
+        let known = [address, user];
+        let current = known.iter().position(|text| text.is_empty());
+        let current = current.unwrap_or(PASSWORD);
         Self {
             fields,
             current,
@@ -230,6 +267,16 @@ impl SignInForm {
             _looking: None,
             focus: cx.focus_handle(),
         }
+    }
+
+    /// What the field at `index` has in it.
+    fn text(&self, index: usize, cx: &App) -> String {
+        self.fields[index].read(cx).text().to_owned()
+    }
+
+    /// Puts `text` into the field at `index`, in place of what it has.
+    fn fill(&self, index: usize, text: &str, cx: &mut Context<Self>) {
+        self.fields[index].update(cx, |field, cx| field.set_text(text, cx));
     }
 
     /// Asks `whom` on the network for servers, and offers those that answer.
@@ -271,8 +318,8 @@ impl SignInForm {
     /// Offers who signed in from here before. Whoever is in the fields already comes last:
     /// it is the others that are asked for.
     pub(crate) fn offer(&mut self, mut kept: Vec<Kept>, cx: &mut Context<Self>) {
-        let (address, user) = (&self.fields[ADDRESS], &self.fields[USER]);
-        kept.sort_by_key(|kept| kept.address == *address && kept.user == *user);
+        let (address, user) = (self.text(ADDRESS, cx), self.text(USER, cx));
+        kept.sort_by_key(|kept| kept.address == address && kept.user == user);
         kept.truncate(MOST_KEPT);
         (self.kept, self.picking) = (kept, None);
         self.offered(cx);
@@ -287,8 +334,8 @@ impl SignInForm {
     /// are and nothing is said to be wrong: who is back, or is at a server that was found,
     /// has one press to make. What is typed goes to the field all the same.
     fn offered(&mut self, cx: &mut Context<Self>) {
-        let untouched = self.fields[self.current].is_empty()
-            && self.fields[PASSWORD].is_empty()
+        let untouched = self.text(self.current, cx).is_empty()
+            && self.text(PASSWORD, cx).is_empty()
             && self.problem.is_none()
             && self.keyboard.is_none()
             && !self.busy;
@@ -319,11 +366,13 @@ impl SignInForm {
         self.picking = None;
         if let Some(kept) = self.kept.get(index) {
             // No password: the sign-in that was kept is tried before one is needed.
-            self.fields = [kept.address.clone(), kept.user.clone(), String::new()];
+            self.fill(ADDRESS, &kept.address, cx);
+            self.fill(USER, &kept.user, cx);
+            self.fill(PASSWORD, "", cx);
             return self.submit(cx);
         }
         if let Some(address) = self.offer_address(index).map(str::to_owned) {
-            self.fields[ADDRESS] = address;
+            self.fill(ADDRESS, &address, cx);
             self.problem = None;
             // What is missing next is who signs in.
             self.current = USER;
@@ -349,14 +398,14 @@ impl SignInForm {
     pub(crate) fn refused(&mut self, problem: String, cx: &mut Context<Self>) {
         // The password went with the attempt and has to be typed again; the keys go to
         // what the refusal is about, which may be the address.
-        let about = plainly(&problem, &self.fields[ADDRESS]).0;
+        let about = plainly(&problem, &self.text(ADDRESS, cx)).0;
         (self.busy, self.problem, self.code) = (false, Some(problem), None);
         (self.current, self.picking) = (about.unwrap_or(PASSWORD), None);
         cx.notify();
     }
 
     /// For a scripted run: what the form shows, without the password.
-    pub(crate) fn summary(&self) -> String {
+    pub(crate) fn summary(&self, cx: &App) -> String {
         let offered = if self.offers() == 0 {
             String::new()
         } else {
@@ -370,9 +419,9 @@ impl SignInForm {
         };
         format!(
             "address={:?} user={:?} password={} busy={} problem={:?}{}{offered}",
-            self.fields[ADDRESS],
-            self.fields[USER],
-            if self.fields[PASSWORD].is_empty() {
+            self.text(ADDRESS, cx),
+            self.text(USER, cx),
+            if self.text(PASSWORD, cx).is_empty() {
                 "empty"
             } else {
                 "given"
@@ -396,18 +445,18 @@ impl SignInForm {
             return;
         }
         let on = self.picking.take();
-        if let Some(address) = on.and_then(|index| self.offer_address(index)) {
-            self.fields[ADDRESS] = address.to_owned();
+        let offered = on.and_then(|index| self.offer_address(index));
+        if let Some(address) = offered.map(str::to_owned) {
+            self.fill(ADDRESS, &address, cx);
         }
-        if self.fields[ADDRESS].trim().is_empty() {
+        let address = self.text(ADDRESS, cx).trim().to_owned();
+        if address.is_empty() {
             self.current = ADDRESS;
             self.problem = Some(format!("{} is missing", LABELS[ADDRESS]));
             return cx.notify();
         }
         (self.busy, self.problem, self.keyboard) = (true, None, None);
-        cx.emit(ByCode {
-            address: self.fields[ADDRESS].trim().to_owned(),
-        });
+        cx.emit(ByCode { address });
         cx.notify();
     }
 
@@ -440,36 +489,57 @@ impl SignInForm {
         cx.notify();
     }
 
-    /// Adds text at the end of the current field. Line breaks and the like are not text for a
-    /// field of one line.
+    /// Types text into the current field, where its caret is: for while the keys are not
+    /// the field's own.
     fn insert(&mut self, text: &str, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
         // What is typed is for a field, wherever the keys were.
-        self.picking = None;
-        let field = &mut self.fields[self.current];
-        field.extend(text.chars().filter(|character| !character.is_control()));
-        self.problem = None;
+        (self.picking, self.problem) = (None, None);
+        self.fields[self.current].update(cx, |field, cx| field.insert(text, cx));
         cx.notify();
     }
 
-    fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+    /// Whether the field the keys are on is to have them itself: nothing else here does.
+    fn in_field(&self) -> bool {
+        let elsewhere = self.picking.is_some() || self.keyboard.is_some() || self.code.is_some();
+        !self.busy && !elsewhere
+    }
+
+    /// Shows the password as it is, or hides it again.
+    fn reveal(&mut self, cx: &mut Context<Self>) {
+        self.fields[PASSWORD].update(cx, |field, cx| field.reveal(!field.revealed(), cx));
+        cx.notify();
+    }
+
+    /// A key that no binding took, while the keys are not a field's own: on the row of what
+    /// is offered, or with the board of keys on screen.
+    fn key_down(&mut self, event: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
+        // A field that has the keys takes what is typed by itself.
+        let field = self.fields[self.current].read(cx).focus_handle();
+        if field.is_focused(window) {
+            return;
+        }
         // Shortcuts are not typing.
         if key.modifiers.platform || key.modifiers.control {
             return;
+        }
+        // The one button the board has no use for.
+        if key.key == "padselect" && self.keyboard.is_some() {
+            return self.reveal(cx);
         }
         // The board on screen is asked first: the keys that are a controller's are its own.
         let typed = self.keyboard.as_mut().and_then(|board| board.key(&key.key));
         match typed {
             Some(Typed::Text(character)) => self.insert(&character.to_string(), cx),
-            Some(Typed::Erase) => self.erase(),
+            Some(Typed::Erase) => self.erase(cx),
             Some(Typed::Done) => self.keyboard = None,
             Some(Typed::NextField) => self.step(true, cx),
             Some(Typed::PreviousField) => self.step(false, cx),
             Some(Typed::Nothing) => {}
-            None if key.key == "backspace" => self.erase(),
+            None if key.key == "backspace" => self.erase(cx),
             None => {
                 if let Some(typed) = &key.key_char {
                     self.insert(&typed.clone(), cx);
@@ -486,18 +556,18 @@ impl SignInForm {
         };
         match board.click(row, column) {
             Typed::Text(character) => self.insert(&character.to_string(), cx),
-            Typed::Erase => self.erase(),
+            Typed::Erase => self.erase(cx),
             Typed::Done => self.keyboard = None,
             Typed::Nothing | Typed::NextField | Typed::PreviousField => {}
         }
         cx.notify();
     }
 
-    /// Takes the last character of the current field. From the row of what is offered it
-    /// only goes back to the field: nothing there was looked at.
-    fn erase(&mut self) {
+    /// Takes the character before the caret of the current field. From the row of what is
+    /// offered it only goes back to the field: nothing there was looked at.
+    fn erase(&mut self, cx: &mut Context<Self>) {
         if !self.busy && self.picking.take().is_none() {
-            self.fields[self.current].pop();
+            self.fields[self.current].update(cx, |field, cx| field.erase(cx));
         }
     }
 
@@ -530,7 +600,7 @@ impl SignInForm {
         // The password may be empty: some users have none.
         let missing = [ADDRESS, USER]
             .into_iter()
-            .find(|field| self.fields[*field].trim().is_empty());
+            .find(|field| self.text(*field, cx).trim().is_empty());
         if let Some(missing) = missing {
             self.current = missing;
             self.problem = Some(format!("{} is missing", LABELS[missing]));
@@ -538,11 +608,15 @@ impl SignInForm {
             return;
         }
         (self.busy, self.problem, self.keyboard) = (true, None, None);
+        // Not kept here once it is on its way, and the next one is not shown unasked.
+        let password = self.fields[PASSWORD].update(cx, |field, cx| {
+            field.reveal(false, cx);
+            field.take(cx)
+        });
         cx.emit(Filled {
-            address: self.fields[ADDRESS].trim().to_owned(),
-            user: self.fields[USER].trim().to_owned(),
-            // Not kept here once it is on its way.
-            password: std::mem::take(&mut self.fields[PASSWORD]),
+            address: self.text(ADDRESS, cx).trim().to_owned(),
+            user: self.text(USER, cx).trim().to_owned(),
+            password,
         });
         cx.notify();
     }
@@ -552,31 +626,54 @@ impl SignInForm {
         // then, and the ring is the offer's.
         let current = index == self.current && !self.busy;
         let ringed = current && self.picking.is_none();
-        let text = &self.fields[index];
-        let shown = if index == PASSWORD {
-            "•".repeat(text.chars().count())
-        } else {
-            text.clone()
-        };
-        let like = (index == ADDRESS && text.is_empty()).then_some(ADDRESS_LIKE);
         // What went wrong is said under the field it is about.
+        let address = self.text(ADDRESS, cx);
         let said = self
             .problem
             .as_ref()
-            .map(|problem| plainly(problem, &self.fields[ADDRESS]));
+            .map(|problem| plainly(problem, &address));
         let wrong = said
             .filter(|(about, _)| *about == Some(index))
             .map(|(_, said)| said);
+        // A password can be looked at while it is typed: with a board of keys on a
+        // television there is no other way to see a slip.
+        let reveal = (index == PASSWORD).then(|| {
+            let revealed = self.fields[PASSWORD].read(cx).revealed();
+            div()
+                .id("reveal")
+                .debug_selector(|| "reveal".to_owned())
+                .flex_none()
+                .h_full()
+                .px_3()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_sm()
+                .text_color(rgb(theme::TEXT_QUIET))
+                .cursor_pointer()
+                .hover(|style| style.text_color(rgb(theme::TEXT)))
+                .child(if revealed { "Hide" } else { "Show" })
+                .child(legend::cap(pad::press_name(
+                    pad::Button::Select,
+                    REVEAL_KEY.1,
+                    cx,
+                )))
+                .on_click(cx.listener(|this, _, _, cx| this.reveal(cx)))
+        });
         div()
             .id(("field", index))
             .debug_selector(|| format!("field-{index}"))
             .flex()
             .flex_col()
             .gap_1()
-            .on_click(cx.listener(move |this, _, _, cx| {
-                (this.current, this.picking) = (index, None);
-                cx.notify();
-            }))
+            // As the button goes down, which is when the field itself takes the keys.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    (this.current, this.picking) = (index, None);
+                    cx.notify();
+                }),
+            )
             .child(
                 div()
                     .text_sm()
@@ -586,10 +683,10 @@ impl SignInForm {
             .child(
                 div()
                     .h(sized(36.))
-                    .px_3()
                     .flex()
                     .items_center()
                     .rounded_md()
+                    .overflow_hidden()
                     .bg(rgb(theme::SURFACE))
                     .border_1()
                     .border_color(rgb(if ringed {
@@ -599,16 +696,8 @@ impl SignInForm {
                     } else {
                         theme::LINE_STRONG
                     }))
-                    .child(shown)
-                    // Where the next character goes.
-                    .when(current, |field| {
-                        field.child(div().w(px(1.)).h(sized(18.)).bg(rgb(theme::TEXT)))
-                    })
-                    .children(
-                        like.map(|like| {
-                            div().pl_1().text_color(rgb(theme::TEXT_QUIET)).child(like)
-                        }),
-                    ),
+                    .child(self.fields[index].clone())
+                    .children(reveal),
             )
             .children(wrong.map(|said| {
                 div()
@@ -635,28 +724,45 @@ impl SignInForm {
                 rgb(theme::LINE)
             })
             .cursor_pointer()
+            .hover(|style| style.bg(rgb(theme::RAISED)))
             .child(label)
             .on_click(cx.listener(move |this, _, _, cx| this.pick(index, cx)))
     }
 }
 
 impl Render for SignInForm {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The keys are the current field's own, or the form's: whichever, while they are
+        // here at all.
+        let field = self.fields[self.current].read(cx).focus_handle();
+        let wanted = if self.in_field() {
+            field
+        } else {
+            self.focus.clone()
+        };
+        if self.focus.contains_focused(window, cx) && !wanted.is_focused(window) {
+            window.focus(&wanted, cx);
+        }
+        let (off, current) = (self.busy || self.code.is_some(), self.current);
+        for (index, field) in self.fields.iter().enumerate() {
+            field.update(cx, |field, cx| {
+                field.turn_off(off, cx);
+                // Where the next character goes shows while the keys are elsewhere too.
+                field.hold_caret(index == current, cx);
+            });
+        }
         let fields: Vec<_> = (0..self.fields.len())
             .map(|index| self.field(index, cx))
             .collect();
+        let address = self.text(ADDRESS, cx);
         let unplaced = self.problem.as_ref().and_then(|problem| {
-            let (about, said) = plainly(problem, &self.fields[ADDRESS]);
+            let (about, said) = plainly(problem, &address);
             about.is_none().then_some(said)
         });
-        let (note, wrong) = match (unplaced, self.busy) {
-            (Some(problem), _) => (problem, true),
-            // Said under its field.
-            (None, _) if self.problem.is_some() => (String::new(), false),
-            // The code says what is waited for.
-            (None, true) if self.code.is_none() => ("signing in".to_owned(), false),
-            (None, _) => (String::new(), false),
-        };
+        // What is about no field is said under the form. The rest is said under its field,
+        // and the button says that the form was sent off.
+        let wrong = unplaced.is_some();
+        let note = unplaced.unwrap_or_default();
         let typing = self.keyboard.is_some();
         let kind = cx
             .try_global::<pad::InUse>()
@@ -677,8 +783,18 @@ impl Render for SignInForm {
             } else {
                 rgb(theme::ACCENT_FILL)
             })
-            .cursor_pointer()
-            .child("Sign in")
+            // Sent off, it says so and is nothing to press.
+            .when(!self.busy, |button| {
+                button
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgb(theme::ACCENT_FILL_OVER)))
+            })
+            .when(self.busy, |button| button.text_color(rgb(theme::TEXT_SOFT)))
+            .child(if self.busy {
+                "Signing in…"
+            } else {
+                "Sign in"
+            })
             .on_click(cx.listener(|this, _, _, cx| this.submit(cx)));
         let quiet = rgb(theme::TEXT_QUIET);
         let with_code = div()
@@ -687,6 +803,7 @@ impl Render for SignInForm {
             .text_sm()
             .text_color(rgb(theme::ACCENT))
             .cursor_pointer()
+            .hover(|style| style.underline())
             .child("Or with a code (Quick Connect)")
             .on_click(cx.listener(|this, _, _, cx| this.by_code(cx)));
         // A code on screen takes the place of the fields: there is nothing to fill in.
@@ -848,12 +965,15 @@ impl Render for SignInForm {
             .on_action(cx.listener(|this, _: &Right, _, cx| this.along(true, cx)))
             .on_action(cx.listener(|this, _: &Submit, _, cx| this.accept(cx)))
             .on_action(cx.listener(|this, _: &Keys, _, cx| this.keys(cx)))
+            .on_action(cx.listener(|this, _: &Reveal, _, cx| this.reveal(cx)))
             .on_action(cx.listener(|this, _: &Paste, _, cx| {
                 if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
                     this.insert(&text, cx);
                 }
             }))
-            .on_key_down(cx.listener(|this, event, _, cx| this.key_down(event, cx)))
+            .on_key_down(cx.listener(|this, event, window, cx| {
+                this.key_down(event, window, cx);
+            }))
             .child(
                 div()
                     .flex_1()
@@ -892,10 +1012,12 @@ mod tests {
         let (address, user) = (address.to_owned(), user.to_owned());
         let (view, cx) = cx.add_window_view(|window, cx| {
             bind_keys(cx);
+            app::field::bind_keys(cx);
             let form = SignInForm::new(&address, &user, cx);
             window.focus(&form.focus, cx);
             form
         });
+        cx.run_until_parked();
         let sent = Sent::default();
         let heard = sent.clone();
         cx.update(|_, cx| {
@@ -912,7 +1034,7 @@ mod tests {
     }
 
     fn fields(view: &Entity<SignInForm>, cx: &mut VisualTestContext) -> [String; 3] {
-        view.read_with(cx, |form, _| form.fields.clone())
+        view.read_with(cx, |form, cx| [0, 1, 2].map(|index| form.text(index, cx)))
     }
 
     #[gpui::test]
@@ -956,8 +1078,8 @@ mod tests {
         // Nothing is sent without a name, and the name is where typing goes next.
         cx.simulate_keystrokes("shift-tab backspace backspace backspace enter");
         assert!(sent.borrow().is_empty());
-        assert!(view.read_with(cx, |form, _| {
-            form.summary().contains("User name is missing")
+        assert!(view.read_with(cx, |form, cx| {
+            form.summary(cx).contains("User name is missing")
         }));
         cx.simulate_keystrokes("b o enter");
         assert_eq!(sent.borrow()[0].1, "bo");
@@ -1012,7 +1134,7 @@ mod tests {
             .detach();
         });
         let says = |what: &str, cx: &mut VisualTestContext| {
-            view.read_with(cx, |form, _| form.summary().contains(what))
+            view.read_with(cx, |form, cx| form.summary(cx).contains(what))
         };
 
         // Without an address there is nobody to ask for a code.
@@ -1107,11 +1229,12 @@ mod tests {
             user: user.to_owned(),
         };
         view.update(cx, |form, cx| {
-            form.fields = ["http://h:1".to_owned(), "ana".to_owned(), String::new()];
+            form.fill(ADDRESS, "http://h:1", cx);
+            form.fill(USER, "ana", cx);
             form.offer(vec![kept("ana"), kept("bo")], cx);
         });
         assert!(cx.debug_bounds("offer-3").is_some() && cx.debug_bounds("offer-4").is_none());
-        assert!(view.read_with(cx, |form, _| form.summary().contains("kept=2 nearby=2")));
+        assert!(view.read_with(cx, |form, cx| form.summary(cx).contains("kept=2 nearby=2")));
         cx.simulate_keystrokes("up enter");
         let wanted = ("http://h:1".to_owned(), "bo".to_owned(), String::new());
         assert_eq!(*sent.borrow(), [wanted]);
@@ -1184,6 +1307,35 @@ mod tests {
         assert_eq!(sent.borrow()[0].1, "ana");
         // No password is a password too.
         assert_eq!(sent.borrow()[0].2, "");
+    }
+
+    #[gpui::test]
+    fn a_field_has_a_caret_to_move_and_the_password_can_be_looked_at(cx: &mut TestAppContext) {
+        let (view, sent, cx) = form("http://a.b", "", cx);
+        let shown = |cx: &mut VisualTestContext| {
+            view.read_with(cx, |form, cx| form.fields[PASSWORD].read(cx).revealed())
+        };
+        // Left and right go through the text of the field the keys are in, and what is
+        // typed goes where they went.
+        cx.simulate_keystrokes("a a left n right tab s e c r e t home shift-s");
+        assert_eq!(fields(&view, cx), ["http://a.b", "ana", "Ssecret"]);
+        // The password shows when asked: by its key, by a click, and by the one button a
+        // controller has left over while the board of keys is there.
+        assert!(!shown(cx));
+        cx.simulate_keystrokes(REVEAL_KEY.0);
+        assert!(shown(cx));
+        let button = cx.debug_bounds("reveal").unwrap().center();
+        cx.simulate_click(button, Modifiers::none());
+        assert!(!shown(cx));
+        cx.simulate_keystrokes("padaccept padselect");
+        assert!(shown(cx) && cx.debug_bounds("keyboard").is_some());
+        // The board types where the caret was left, and its arrows are its own.
+        cx.simulate_keystrokes("left padaccept padstart");
+        assert_eq!(fields(&view, cx)[PASSWORD], "Sqsecret");
+        // Sent off, the next password is not shown unasked.
+        cx.simulate_keystrokes("enter");
+        assert_eq!(sent.borrow()[0].2, "Sqsecret");
+        assert!(!shown(cx));
     }
 
     #[test]

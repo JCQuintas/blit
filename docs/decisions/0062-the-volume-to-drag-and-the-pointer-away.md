@@ -70,6 +70,6 @@ the first: the player's sound and its pointer. The rest is under "Left".
   - The player's missing parts: done in ADR 0063.
   - Text: a field with a caret that moves, a selection, the clipboard, an input method, the
     pointer of a text field, a way to see a password; for the form to sign in and for
-    search, which take typed letters one by one today.
+    search. Done in ADR 0064.
   - Browsing: what a button looks like pressed and while it works, bars that show how far a
     list is scrolled, a mouse's button to go back, the smallest size of a window.

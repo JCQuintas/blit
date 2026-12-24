@@ -98,7 +98,11 @@ Jellyfin client on GPUI (desktop + web).
   before it marks all of it: `down enter` after either (docs/decisions/0057). The list of
   more has "Size" third from its end (`m end up up`, then `left`, `right` or `enter`):
   how big everything is drawn, in six steps (docs/decisions/0058); the form to sign in has
-  it as `cmd--` and `cmd-=` (`ctrl` off macOS). How many times
+  it as `cmd--` and `cmd-=` (`ctrl` off macOS), and `cmd-e` there shows the password.
+  The form's fields and the search's are `app::field` (docs/decisions/0064): `left`,
+  `right`, `home` and `end` move the caret in them, so in a search (`/`) they go over the
+  cards only after `down` or `enter` took the keys out of the field (`up` from the first
+  row puts them back, and a run says `keys=field` while they are in it). How many times
   `down` it is from the top of home to the libraries depends on the window's width; `end` is
   the last card there, the server's folder for playlists, so `end left enter` opens the last
   library ("Stacks" on the test server) and `end left left left enter` the first, Movies;
@@ -178,5 +182,9 @@ Jellyfin client on GPUI (desktop + web).
   (docs/decisions/0058). A line one pixel thin is the exception. What the keys
   or a controller's buttons do on a screen is said by `legend::line` (`crates/app/src/legend.rs`),
   and whatever a key does there has something to click as well (docs/decisions/0057).
+  What is typed is typed into `app::field::TextField` (`crates/app/src/field.rs`,
+  docs/decisions/0064), which has the caret, the selection, the clipboard and the pointer
+  of a place to type: a screen does not gather text from key presses. What can be clicked
+  has `cursor_pointer` and answers the pointer (`hover`).
 - Logging goes through the `log` crate. Never log an address with its query or a header: both
   can carry an access token.

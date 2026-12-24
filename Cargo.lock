@@ -221,6 +221,7 @@ dependencies = [
  "player-html",
  "player-mpv",
  "raw-window-handle",
+ "unicode-segmentation",
  "web-sys",
  "web-time",
  "windows 0.62.2",

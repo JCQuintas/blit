@@ -30,6 +30,8 @@ pub const ACCENT_FILL: u32 = 0x2563eb;
 pub const ACCENT_FILL_OVER: u32 = 0x1d4ed8;
 /// The same held back: a key that is on, a button that enter would not press.
 pub const ACCENT_DIM: u32 = 0x1e3a8a;
+/// Behind what is selected of a text in a field. The text on it is seven to one.
+pub const SELECTED: u32 = 0x2563_eb99;
 /// What stands on a fill, and the seek bar.
 pub const WHITE: u32 = 0xffffff;
 

@@ -136,6 +136,7 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        app::field::bind_keys(cx);
         browse::bind_keys(cx);
         sign_in::bind_keys(cx);
         keep_sizes(cx);
@@ -678,7 +679,7 @@ impl Root {
                 false
             }
             Screen::SigningIn { form, .. } => {
-                println!("check: screen=sign-in {}", form.read(cx).summary());
+                println!("check: screen=sign-in {}", form.read(cx).summary(cx));
                 false
             }
             Screen::Browsing => self

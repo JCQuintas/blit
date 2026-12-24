@@ -4,6 +4,7 @@
 //! A program brings a [`Source`], which says where the things it plays come from, and calls
 //! [`run`]. Nothing in here knows about any server (docs/decisions/0016).
 
+pub mod field;
 mod icons;
 mod keys;
 pub mod legend;

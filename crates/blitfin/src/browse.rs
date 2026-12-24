@@ -7,6 +7,7 @@ use crate::{
     keyboard::{Keyboard, Typed},
     server::{Connection, Mark},
 };
+use app::field::{Changed, TextField};
 use app::theme;
 use app::{Icon, legend, pad, size, size::sized};
 use domain::{
@@ -14,8 +15,8 @@ use domain::{
     UserData,
 };
 use gpui::{
-    AnyElement, App, Context, Div, EventEmitter, FocusHandle, Image, ImageFormat, KeyBinding,
-    KeyDownEvent, MouseButton, ObjectFit, ScrollHandle, ScrollStrategy, Stateful, Task,
+    AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, Image, ImageFormat,
+    KeyBinding, KeyDownEvent, MouseButton, ObjectFit, ScrollHandle, ScrollStrategy, Stateful, Task,
     UniformListScrollHandle, Window, actions, div, img, prelude::*, px, relative, rgb, rgba,
     uniform_list,
 };
@@ -67,6 +68,8 @@ const CONTEXT: &str = "Browse";
 /// The key context of the grid while it is searched: what is typed is the search, so the keys
 /// that are letters elsewhere do nothing else here.
 const SEARCHING: &str = "BrowseSearch";
+/// What the search's field shows while nothing is typed.
+const SEARCH_LIKE: &str = "Part of a name";
 /// How long nothing has to be typed before the server is asked.
 const SEARCH_PAUSE: Duration = Duration::from_millis(300);
 /// The key context of the grid while the board of keys is on screen for a search: no
@@ -978,6 +981,12 @@ pub(crate) struct Browse {
     choice: Option<Choice>,
     /// The board of keys, while somebody types what to search for with a controller.
     keyboard: Option<Keyboard>,
+    /// Where what is searched for is typed. One for every search: it has the text of the
+    /// one that is looked at.
+    search_field: Entity<TextField>,
+    /// The keys are in that field, not on what was found: left and right go through its
+    /// text, and no card is lit (docs/decisions/0064).
+    in_box: bool,
     /// Where home, which is longer than a window, is scrolled to.
     home_scroll: ScrollHandle,
     /// An episode was picked, and the episodes of its series are being asked for.
@@ -1006,6 +1015,17 @@ impl Browse {
             }
             Err(problem) => (None, Some(problem)),
         };
+        let search_field = cx.new(|cx| TextField::new(cx).like(SEARCH_LIKE));
+        // What is typed there is what is searched for, asked about once the typing pauses.
+        cx.subscribe(&search_field, |this, field, _: &Changed, cx| {
+            let typed = field.read(cx).text().to_owned();
+            if let Some(term) = &mut this.level_mut().search {
+                *term = typed;
+                this.search_soon(cx);
+                cx.notify();
+            }
+        })
+        .detach();
         let mut this = Self {
             connection,
             images,
@@ -1018,6 +1038,8 @@ impl Browse {
             narrowed: HashMap::new(),
             choice: None,
             keyboard: None,
+            search_field,
+            in_box: false,
             home_scroll: ScrollHandle::new(),
             sending_for_series: Task::ready(()),
             marks_to_send: VecDeque::new(),
@@ -1326,17 +1348,29 @@ impl Browse {
         let (searching, on_page) = (level.search.is_some(), level.about.is_some());
         let grid = !searching && !on_page;
         let about = if searching { "alt-enter" } else { "i" };
+        // In the search's field no card is lit: the first press goes to what was found.
+        let in_box = searching && self.in_box;
         // A controller's button, a key, what they do, and whether they do it here.
         let all = [
             (
                 Some(B::Accept),
                 Some("enter"),
-                card.map_or("open", go_word),
-                true,
+                if in_box {
+                    "to what was found"
+                } else {
+                    card.map_or("open", go_word)
+                },
+                // Out of the field only to something.
+                !in_box || card.is_some(),
             ),
             (Some(B::West), None, "keys", searching),
             (Some(B::West), Some("w"), "watched", page && grid),
-            (Some(B::North), Some(about), "about", page && !on_page),
+            (
+                Some(B::North),
+                Some(about),
+                "about",
+                page && !on_page && !in_box,
+            ),
             (
                 Some(B::LeftStick),
                 Some("f"),
@@ -1435,6 +1469,9 @@ impl Browse {
                 from.saturating_sub(by)
             }
         };
+        if self.choice.is_none() {
+            self.leave_field(cx);
+        }
         let Some(choice) = &mut self.choice else {
             let target = step(self.level().selected, 3 * self.columns);
             return self.select(target, cx);
@@ -1967,6 +2004,9 @@ impl Browse {
             .collect();
         let board = if self.keyboard.is_some() {
             " keyboard=open"
+        } else if self.in_box {
+            // The keys are in the search's field, not on a card.
+            " keys=field"
         } else {
             ""
         };
@@ -2056,11 +2096,33 @@ impl Browse {
         if self.choice.is_some() {
             return self.choice_move(down, cx);
         }
+        // Out of the search's field there is only down, to what was found.
+        if self.leave_field(cx) {
+            return;
+        }
         let counts: Vec<usize> = self.sections().iter().map(|(_, count)| *count).collect();
         let rows = rows(&counts, self.columns);
-        if let Some(target) = vertical(&rows, self.level().selected, down) {
-            self.select(target, cx);
+        match vertical(&rows, self.level().selected, down) {
+            Some(target) => self.select(target, cx),
+            // Up from the first row of what was found is the field again.
+            None if !down && self.level().search.is_some() => {
+                self.in_box = true;
+                cx.notify();
+            }
+            None => {}
         }
+    }
+
+    /// From the search's field to what was found, if the keys are in the field. Says
+    /// whether they were: the press that brought them out does nothing else.
+    fn leave_field(&mut self, cx: &mut Context<Self>) -> bool {
+        let was = self.level().search.is_some() && self.in_box;
+        // With nothing found there is nowhere to go.
+        if was && self.card_count() > 0 {
+            self.in_box = false;
+            cx.notify();
+        }
+        was
     }
 
     /// Goes into what opens, plays what plays.
@@ -2071,8 +2133,9 @@ impl Browse {
         let Some(item) = self.card_item(index).cloned() else {
             return;
         };
-        // A list left open does not come along, nor the board of keys.
-        (self.choice, self.keyboard) = (None, None);
+        // A list left open does not come along, nor the board of keys; and back from what
+        // is opened, the keys are on its card.
+        (self.choice, self.keyboard, self.in_box) = (None, None, false);
         let level = self.level_mut();
         (level.selected, level.moved) = (index, true);
         if item.kind == ItemKind::Person {
@@ -2112,6 +2175,8 @@ impl Browse {
         {
             return;
         }
+        // Back from the page, the keys are on its card.
+        self.in_box = false;
         let level = self.level_mut();
         (level.selected, level.moved) = (index, true);
         let mut page = Level::new(item.name.clone(), None);
@@ -2269,14 +2334,31 @@ impl Browse {
         let mut level = Level::new("Search".to_owned(), None);
         level.search = Some(String::new());
         self.levels.push(level);
+        self.search_field
+            .update(cx, |field, cx| field.set_text("", cx));
         // With the board of keys, for somebody who has been using a controller.
         self.keyboard = cx.try_global::<pad::InUse>().map(|_| Keyboard::default());
+        self.in_box = true;
         self.reload(cx);
     }
 
-    /// A key while searching: it is typed into what is searched for, which the server is
-    /// asked about once the typing pauses. Backspace with nothing left to take ends the search.
-    fn search_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+    /// Types into what is searched for, where the caret is.
+    fn search_type(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.search_field
+            .update(cx, |field, cx| field.insert(text, cx));
+    }
+
+    /// Takes the character before the caret of what is searched for. Says whether there
+    /// was one.
+    fn search_erase(&mut self, cx: &mut Context<Self>) -> bool {
+        self.search_field.update(cx, |field, cx| field.erase(cx))
+    }
+
+    /// A key that no binding took. While searching with the keys on what was found, or on
+    /// the board of keys, it is typed into what is searched for, and the keys are the
+    /// field's again; the field takes what is typed while it has them itself. Backspace
+    /// with nothing left to take ends the search.
+    fn search_key(&mut self, event: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         if key.modifiers.platform || key.modifiers.control {
             return;
@@ -2294,34 +2376,40 @@ impl Browse {
             }
             return;
         }
+        if self.level().search.is_none() {
+            return;
+        }
+        // The field has the keys: backspace comes on from it only with nothing to take.
+        if self.search_field.read(cx).focus_handle().is_focused(window) {
+            if key.key == "backspace" {
+                self.back(cx);
+            }
+            return;
+        }
         // The board on screen is asked first: the keys that are a controller's are its own.
         let typed = self.keyboard.as_mut().and_then(|board| board.key(&key.key));
-        if typed == Some(Typed::Done) {
-            self.keyboard = None;
-        }
         cx.notify();
-        let Some(term) = &mut self.level_mut().search else {
-            return;
-        };
         match typed {
-            Some(Typed::Text(character)) => term.push(character),
+            Some(Typed::Text(character)) => self.search_type(&character.to_string(), cx),
             Some(Typed::Erase) => {
-                term.pop();
+                self.search_erase(cx);
             }
-            Some(_) => return,
+            // The board put away, the keys are on what was found with it, if anything was.
+            Some(Typed::Done) => (self.keyboard, self.in_box) = (None, self.card_count() == 0),
+            Some(_) => {}
             None if key.key == "backspace" => {
-                if term.pop().is_none() {
-                    return self.back(cx);
+                self.in_box = true;
+                if !self.search_erase(cx) {
+                    self.back(cx);
                 }
             }
-            None => match &key.key_char {
-                Some(typed) => {
-                    term.extend(typed.chars().filter(|character| !character.is_control()));
+            None => {
+                if let Some(typed) = key.key_char.clone() {
+                    self.in_box = true;
+                    self.search_type(&typed, cx);
                 }
-                None => return,
-            },
+            }
         }
-        self.search_soon(cx);
     }
 
     /// Asks the server for what is searched for once the typing has paused.
@@ -2339,21 +2427,15 @@ impl Browse {
             return;
         };
         let typed = board.click(row, column);
-        if typed == Typed::Done {
-            self.keyboard = None;
-        }
         cx.notify();
-        let Some(term) = &mut self.level_mut().search else {
-            return;
-        };
         match typed {
-            Typed::Text(character) => term.push(character),
+            Typed::Text(character) => self.search_type(&character.to_string(), cx),
             Typed::Erase => {
-                term.pop();
+                self.search_erase(cx);
             }
-            _ => return,
+            Typed::Done => (self.keyboard, self.in_box) = (None, self.card_count() == 0),
+            _ => {}
         }
-        self.search_soon(cx);
     }
 
     /// Back up one level, unless this is home.
@@ -2483,7 +2565,9 @@ impl Browse {
         let loaded = picture.and_then(|picture| picture.loaded.clone());
         let item = self.card_item(index)?;
         let pictureless = picture.is_none();
-        let selected = index == self.level().selected;
+        // While the keys are in the search's field, no card has them.
+        let in_box = self.level().search.is_some() && self.in_box && self.keyboard.is_none();
+        let selected = index == self.level().selected && !in_box;
         let (progress, played) = (progress(item), item.user_data.played);
         let favourite = item.user_data.favorite;
         // Away from its season, an episode says which series it is of.
@@ -3095,20 +3179,35 @@ impl Browse {
                     .debug_selector(|| "path".to_owned())
                     .children(crumbs),
             )
-            // What is searched for, as it is typed.
-            .children(self.level().search.as_ref().map(|term| {
+            // What is searched for, as it is typed. Lit while the keys are its own, or the
+            // board's that types into it.
+            .children(self.level().search.is_some().then(|| {
+                let typing = self.in_box || self.keyboard.is_some();
                 div()
+                    .id("search-field")
+                    .debug_selector(|| "search-field".to_owned())
                     .h(sized(32.))
-                    .min_w(sized(220.))
-                    .px_3()
+                    .w(sized(260.))
                     .flex()
                     .items_center()
                     .rounded_md()
+                    .overflow_hidden()
                     .bg(rgb(theme::SURFACE))
                     .border_1()
-                    .border_color(rgb(theme::ACCENT))
-                    .child(term.clone())
-                    .child(div().w(px(1.)).h(sized(18.)).bg(rgb(theme::TEXT)))
+                    .border_color(rgb(if typing {
+                        theme::ACCENT
+                    } else {
+                        theme::LINE_STRONG
+                    }))
+                    // As the button goes down, which is when the field itself takes the keys.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.in_box = true;
+                            cx.notify();
+                        }),
+                    )
+                    .child(self.search_field.clone())
             }))
             .child(
                 div()
@@ -3187,6 +3286,29 @@ impl Render for Browse {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let depth = self.levels.len() - 1;
         let searching = self.level().search.is_some();
+        // The field has the text of the search that is looked at, which may be one come
+        // back to.
+        if let Some(term) = &self.level().search
+            && self.search_field.read(cx).text() != term
+        {
+            let term = term.clone();
+            self.search_field
+                .update(cx, |field, cx| field.set_text(&term, cx));
+        }
+        // The keys are the field's own, or the grid's: whichever, while they are here at all.
+        let typing = searching && self.keyboard.is_some();
+        let in_box = searching && self.in_box && !typing && self.choice.is_none();
+        let wanted = if in_box {
+            self.search_field.read(cx).focus_handle()
+        } else {
+            self.focus.clone()
+        };
+        if self.focus.contains_focused(window, cx) && !wanted.is_focused(window) {
+            window.focus(&wanted, cx);
+        }
+        // Where the next character goes shows while the board types too.
+        self.search_field
+            .update(cx, |field, cx| field.hold_caret(typing, cx));
         let shape = if self.at_home() {
             WIDE
         } else if searching {
@@ -3258,9 +3380,13 @@ impl Render for Browse {
             .on_action(cx.listener(|this, _: &ChangeOrder, _, cx| this.change_order(cx)))
             .on_action(cx.listener(|this, _: &ChangeShown, _, cx| this.change_shown(cx)))
             .on_action(cx.listener(|this, _: &About, _, cx| {
-                this.about(this.level().selected, cx);
+                if !this.leave_field(cx) {
+                    this.about(this.level().selected, cx);
+                }
             }))
-            .on_key_down(cx.listener(|this, event, _, cx| this.search_key(event, cx)))
+            .on_key_down(cx.listener(|this, event, window, cx| {
+                this.search_key(event, window, cx);
+            }))
             .on_action(cx.listener(|this, _: &MoveLeft, _, cx| this.sideways(-1, cx)))
             .on_action(cx.listener(|this, _: &MoveRight, _, cx| this.sideways(1, cx)))
             .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.updown(false, cx)))
@@ -3273,10 +3399,15 @@ impl Render for Browse {
                 if this.card_count() == 0 && this.level().problem.is_some() {
                     return this.retry(cx);
                 }
-                this.open(this.level().selected, false, cx);
+                // Out of the search's field first: no card was lit to open.
+                if !this.leave_field(cx) {
+                    this.open(this.level().selected, false, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &OpenFromStart, _, cx| {
-                this.open(this.level().selected, true, cx);
+                if !this.leave_field(cx) {
+                    this.open(this.level().selected, true, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &Back, _, cx| this.back(cx)))
             .on_action(cx.listener(|this, _: &SignOut, _, cx| {
