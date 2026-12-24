@@ -1,58 +1,67 @@
 name: Release
 
-# docs/decisions/0061. On every push to main, one of three things:
-# - changes wait in .changeset/: a pull request that takes them into the next version is
-#   opened, or brought up to date;
-# - none wait and the version package.json has was never released, which is what merging
-#   that pull request leaves: the packages are built and a release is made of them;
-# - otherwise nothing.
+# docs/decisions/0061. Laid out as changesets' own guide has it for what is not published
+# to npm ("Publish Git Tags Only", changesets.dev/guide/automating), with its three
+# actions: one says what a push to main calls for, one opens the pull request that takes
+# the changes waiting in .changeset/ into the next version, one tags that version and makes
+# its release once the pull request is merged. Between the first and the last are the
+# builds, which are this repository's own, and their files go into the release.
+#
+# The actions are named by the commit their release v2.2.0 is.
 
 on:
   push:
     branches: [main]
 
-permissions:
-  contents: read
+permissions: {}
 
-# One at a time, and none stopped halfway through a release.
+# One at a time for the branch, and none stopped halfway through a release.
 concurrency:
-  group: release
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.ref }}
 
 jobs:
-  plan:
+  # "version": changes wait. "publish": none wait and the version package.json has is not
+  # tagged. "none": neither.
+  select-mode:
+    runs-on: ubuntu-24.04
+    outputs:
+      mode: ${{ steps.select-mode.outputs.mode }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      # Nothing of a package's own runs on installing, here and below.
+      - run: npm ci --ignore-scripts
+      - id: select-mode
+        uses: changesets/action/select-mode@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
+
+  # Needs "Allow GitHub Actions to create and approve pull requests" in the repository's
+  # settings for Actions. What this token opens starts no other workflow: CI does not run
+  # on that pull request.
+  version:
+    needs: select-mode
+    if: needs.select-mode.outputs.mode == 'version'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
       pull-requests: write
-    outputs:
-      version: ${{ steps.plan.outputs.version }}
-      due: ${{ steps.plan.outputs.due }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - id: plan
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version="$(node -p "require('./package.json').version")"
-          waiting="$(find .changeset -name '*.md' ! -name README.md | wc -l | tr -d ' ')"
-          due=false
-          if [ "$waiting" -eq 0 ] && ! gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            due=true
-          fi
-          echo "version $version, $waiting waiting, a release due: $due"
-          { echo "version=$version"; echo "waiting=$waiting"; echo "due=$due"; } >> "$GITHUB_OUTPUT"
-      # Nothing of a package's own runs on installing: this job may write to the repository.
-      - if: steps.plan.outputs.waiting != '0'
-        run: npm ci --ignore-scripts
-      # Needs "Allow GitHub Actions to create and approve pull requests" in the repository's
-      # settings for Actions. What this token opens starts no other workflow: CI does not
-      # run on that pull request.
-      - if: steps.plan.outputs.waiting != '0'
-        uses: changesets/action/version@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      # `npm run bump` is `changeset version` and then the same version into Cargo's files.
+      - uses: changesets/action/version@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           script: npm run bump
           pr-title: Release the next version
@@ -61,18 +70,22 @@ jobs:
   # The libraries are Homebrew's, so the result is for the runner's processor and for its
   # macOS or a later one (docs/decisions/0052): the oldest runner there is, then.
   macos:
-    needs: plan
-    if: needs.plan.outputs.due == 'true'
+    needs: select-mode
+    if: needs.select-mode.outputs.mode == 'publish'
     runs-on: macos-15
     timeout-minutes: 90
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - run: rustup toolchain install
       - run: brew install mpv
       - run: python3 tools/package/macos.py
       - uses: actions/upload-artifact@v7
         with:
-          name: macos
+          name: package-macos
           path: target/package/*.dmg
           if-no-files-found: error
 
@@ -80,15 +93,19 @@ jobs:
   # (docs/decisions/0060), taken from where it publishes it and checked against what
   # GitHub says that file is. A new one: both lines together.
   windows:
-    needs: plan
-    if: needs.plan.outputs.due == 'true'
+    needs: select-mode
+    if: needs.select-mode.outputs.mode == 'publish'
     runs-on: windows-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
     env:
       MPV: https://github.com/mpv-player/mpv/releases/download/v0.42.0/libmpv-v0.42.0-x86_64-w64-mingw32-gpl.zip
       MPV_SHA256: b99e0d183024ae479d1b36a93fa262c0297dfb025b99715b98da377ffb6c2913
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - run: rustup toolchain install
       - name: libmpv
         run: |
@@ -99,43 +116,51 @@ jobs:
       - run: powershell -ExecutionPolicy Bypass -File tools\package\windows.ps1 -Mpv "$env:RUNNER_TEMP\mpv"
       - uses: actions/upload-artifact@v7
         with:
-          name: windows
+          name: package-windows
           path: target/package/*.zip
           if-no-files-found: error
 
   # As the Flatpaks were built by hand (docs/linux-runs.md): in a privileged container of
   # Arch, where Flatpak may make its own sandbox, each on a machine of its own.
   flatpak:
-    needs: plan
-    if: needs.plan.outputs.due == 'true'
+    needs: select-mode
+    if: needs.select-mode.outputs.mode == 'publish'
     strategy:
       fail-fast: false
       matrix:
         program: [blit, blitfin]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    permissions:
+      contents: read
     container:
       image: archlinux:latest
       options: --privileged
     steps:
       - run: pacman -Syu --noconfirm flatpak flatpak-builder git
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - run: flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       - run: tools/package/flatpak.sh ${{ matrix.program }}
       - uses: actions/upload-artifact@v7
         with:
-          name: flatpak-${{ matrix.program }}
+          name: package-flatpak-${{ matrix.program }}
           path: target/package/*.flatpak
           if-no-files-found: error
 
   # Blitfin as a page (docs/web.md), as CI builds it, in one file to unpack.
   web:
-    needs: plan
-    if: needs.plan.outputs.due == 'true'
+    needs: select-mode
+    if: needs.select-mode.outputs.mode == 'publish'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - run: rustup toolchain install
       # The tool has to be of the version Cargo.lock has for the crate.
       - run: cargo install wasm-bindgen-cli --locked --version "$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)"
@@ -145,31 +170,42 @@ jobs:
           BLITFIN_WEB_BUDGET: 6000000
       - run: |
           mkdir -p target/package
-          tar -czf "target/package/Blitfin-${{ needs.plan.outputs.version }}-web.tar.gz" -C target web
+          tar -czf "target/package/Blitfin-$(node -p "require('./package.json').version")-web.tar.gz" -C target web
       - uses: actions/upload-artifact@v7
         with:
-          name: web
+          name: package-web
           path: target/package/*.tar.gz
           if-no-files-found: error
 
-  # Only once every package is there: the tag and the release are made together, with what
-  # CHANGELOG.md says of the version. A job that failed can be run again from the run's page.
-  release:
-    needs: [plan, macos, windows, flatpak, web]
+  # Only once every package is there. Changesets' action tags the version (`v<version>`:
+  # the package is private, so that is all its `publish` does) and makes the release, with
+  # what CHANGELOG.md says of the version. The files follow at once. Run again after a
+  # failure, the action finds the tag and does nothing, and the files are sent anew.
+  publish:
+    needs: [select-mode, macos, windows, flatpak, web]
+    if: needs.select-mode.outputs.mode == 'publish'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      # By name: the action above keeps a file of its own among the run's.
       - uses: actions/download-artifact@v8
         with:
-          path: packages
+          pattern: package-*
+          path: ${{ runner.temp }}/packages
           merge-multiple: true
+      - uses: changesets/action/publish@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
       - env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.plan.outputs.version }}
+        working-directory: ${{ runner.temp }}/packages
         run: |
-          (cd packages && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
-          node tools/release/version.mjs --notes > "$RUNNER_TEMP/notes.md"
-          gh release create "v$VERSION" packages/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "v$(node -p "require('$GITHUB_WORKSPACE/package.json').version")" ./* \
+            --repo "$GITHUB_REPOSITORY" --clobber

@@ -4,7 +4,6 @@
 //
 //   node tools/release/version.mjs            writes it
 //   node tools/release/version.mjs --check    exits with 1 where the three differ
-//   node tools/release/version.mjs --notes    prints what CHANGELOG.md says of this version
 import { readFileSync, writeFileSync } from "node:fs";
 
 const root = new URL("../../", import.meta.url);
@@ -28,19 +27,7 @@ const lock = read("Cargo.lock")
   )
   .join("\n[[package]]\n");
 
-const mode = process.argv[2];
-if (mode === "--notes") {
-  // From this version's heading to the next version's.
-  const lines = read("CHANGELOG.md").split("\n");
-  const from = lines.indexOf(`## ${version}`);
-  if (from < 0) {
-    console.error(`CHANGELOG.md says nothing of ${version}`);
-    process.exit(1);
-  }
-  const length = lines.slice(from + 1).findIndex((line) => line.startsWith("## "));
-  const notes = lines.slice(from + 1, length < 0 ? undefined : from + 1 + length);
-  console.log(notes.join("\n").trim());
-} else if (mode === "--check") {
+if (process.argv[2] === "--check") {
   const differs = ["Cargo.toml", "Cargo.lock"].filter(
     (name) => read(name) !== (name === "Cargo.toml" ? manifest : lock),
   );
