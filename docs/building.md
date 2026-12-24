@@ -5,6 +5,9 @@ is **libmpv**, which plays everything, and on Linux a few libraries the window t
 game controllers want. A build takes all of it from the system; only the macOS applications
 and the Flatpaks (below) bring libmpv along.
 
+The repository keeps its objects under SHA-256 (docs/decisions/0061): it takes Git 2.30 or
+later to clone it.
+
 ## The toolchain
 
 `rustup` reads `rust-toolchain.toml` and installs what it names (Rust 1.100.0 with `rustfmt`,

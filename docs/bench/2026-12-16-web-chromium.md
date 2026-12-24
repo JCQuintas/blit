@@ -1,7 +1,7 @@
 # 2026-12-16: the page beside Jellyfin's own web client
 
 Plan §6.7 asks for this for knowing, with no figure to pass. `node web/bench.mjs` on macOS
-27.2.1, Apple M3 Pro, 36 GB: the page as `web/build.sh` makes it (at `e70df0c`) and the web
+27.2.1, Apple M3 Pro, 36 GB: the page as `web/build.sh` makes it (at `4cb8221`) and the web
 client that the test server hands out (Jellyfin 12.4.0, under `/web/`), each in Chromium
 159.0.8154.6 as Playwright brings it, without a window, 1280 by 720, against that server on
 the same machine. Each client signed in once in a profile of its own and was then measured

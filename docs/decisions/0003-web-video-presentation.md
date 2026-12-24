@@ -69,6 +69,6 @@ numbers are in `docs/spike/step0-report.md`.
   from a plain DOM handler.
 - **Unverified**: Safari itself (only Playwright's WebKit ran), a real IME.
 - The text-input check used GPUI's own `examples/input.rs` and ran only at the first pin; the setup
-  for it left the repository with the local patch (see commit `7608c8e`).
+  for it left the repository with the local patch (see commit `3f34c21`).
 - Jellyfin's default CORS policy allows any origin, so the bundle can be hosted on another origin
   without server configuration. Same-origin hosting stays the recommendation.

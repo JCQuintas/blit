@@ -65,7 +65,7 @@ Gate: format, lint for both targets and the tests pass.
 - **Nobody pressed a media key**, and nobody looked at the system's own panel: a script
   cannot press one without the whole machine hearing it. `docs/qa-checklist.md` has it.
 - Run on Linux since, on a session bus, asked through `playerctl` (`docs/linux-runs.md`,
-  at `87600f5`). No desktop's own panel or media keys were tried there either.
+  at `188c72b`). No desktop's own panel or media keys were tried there either.
 - **Windows** holds nothing: the window's handle is not passed yet (ADR 0005).
 - **The web** has the Media Session API; nothing uses it yet.
 - No picture, and no name of a series or an artist: the title alone.

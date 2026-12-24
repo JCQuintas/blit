@@ -19,7 +19,7 @@ on: the scripted checks are started as a task of the account that is logged on a
 screen, and what they show is looked at as pictures of the virtual machine's screen, taken
 from outside. `--shot` does nothing there yet.
 
-## 2026-12-21, at `9cf22af` and what the next commit changed (the first build)
+## 2026-12-21, at `ab8c68e` and what the next commit changed (the first build)
 
 Recorded in `docs/decisions/0060-windows-a-first-step.md`. Windows 10.0.26300; MSVC
 14.44.35207, the Windows kit 10.0.26100, Rust 1.100.0;
@@ -68,7 +68,7 @@ the pointer turning into a hand over it, the controls unseen.
 Not tried: sound (the runs open no audio device), a second display, a game controller,
 anything a graphics card does.
 
-## 2026-12-21, later: the package (the commit after `8e4108f`)
+## 2026-12-21, later: the package (the commit after `74af01a`)
 
 The same machine. The sources of the commit, unpacked over the last ones; everything built
 anew, since C's runtime now goes inside (`.cargo/config.toml`). GPUI as it comes.

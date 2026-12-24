@@ -64,7 +64,7 @@ Gate: format, lint for both targets and the tests pass.
 
 - **No real segments were ever seen**: no plugin, so what a real one sends (and whether a
   12.4.0 server hands it on as the document says) is untried.
-- Run on Linux since, under sway (`docs/linux-runs.md`, at `87600f5`).
+- Run on Linux since, under sway (`docs/linux-runs.md`, at `188c72b`).
 - A choice per kind of stretch. With one for all, the credits of a movie are skipped
   unasked too, and a scene after them with it.
 - Nothing on the screen says that a stretch was skipped unasked, and nothing marks the

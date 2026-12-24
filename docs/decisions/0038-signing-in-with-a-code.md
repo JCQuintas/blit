@@ -69,4 +69,4 @@ Gate: format, lint for both targets and the tests pass.
   it types the address.
 - (Finding servers on the network came with ADR 0039, several users and servers to go
   back to with ADR 0040.)
-- Run on Linux since, under sway (`docs/linux-runs.md`, at `8b13616`).
+- Run on Linux since, under sway (`docs/linux-runs.md`, at `578edad`).

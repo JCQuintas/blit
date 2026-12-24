@@ -46,6 +46,14 @@ itself has for it, not ones written here.
   against the SHA-256 GitHub gives for the file. Not the build of the day that the virtual
   machine got (ADR 0060): that one changes its name with every build and cannot be named
   ahead.
+- **The repository's objects are SHA-256**, because its home on GitHub was made that way
+  (a choice GitHub has offered for new repositories since December 2026, in preview) and
+  Git moves nothing between a repository of one kind and one of the other. The history
+  had been SHA-1: on 2026-12-24 its 146 commits were written anew, each with the people,
+  the times, the message and the files it had, and signed again. Every commit got a new
+  id by that. The ids the documents quote were changed to the new ones. Two commit
+  messages quote old ones and stay as they are: `2f1bef1` there is `85c3ef8` now, and
+  `bb0b3c3` is `79929c2`.
 - **It starts at 0.0.0 with one file waiting**, which says "minor": the first pull request
   is for 0.1.0, and nothing is released before somebody merges it. Without that file the
   first push would have tagged and released at once.
@@ -68,9 +76,17 @@ reached npm or GitHub.
 - `changeset publish`: makes the tag `v0.1.0`, publishes nothing, and writes for the
   action which tag it made.
 - `actionlint` (with `shellcheck`) finds nothing in either workflow.
+- The history written anew, before it took the old one's place: every commit compared
+  with the one it was made from, byte for byte in who, when and message, and file by file
+  in what it holds; 146 signatures good; `git fsck --full --strict` clean. In its place:
+  both checkouts clean, format, lints and the 295 tests as before, and cargo reads the
+  repository where it does (a build script run again, a package's files listed).
 
 ## Left
 
+- **SHA-256 repositories are a preview on GitHub**, "subject to change", and its pages do
+  not say what of Actions works with them. Tools that read a repository without Git
+  itself may not know the format.
 - **No workflow here has run yet as this is written**: not CI, which was written before
   there was anywhere to run it, and not this. What the first runs show goes here.
 - **CI does not run on the release's pull request**: what the run's own token opens

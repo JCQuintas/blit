@@ -73,5 +73,5 @@ Gate: format, lint for both targets and the tests pass.
   nothing of it.
 - Subtitle files beside an episode were tried in the test only; the second season has its
   subtitles inside.
-- Run on Linux since, under sway (`docs/linux-runs.md`, at `8b13616`). Nobody listened: that the audio
+- Run on Linux since, under sway (`docs/linux-runs.md`, at `578edad`). Nobody listened: that the audio
   was Portuguese is what the player said.

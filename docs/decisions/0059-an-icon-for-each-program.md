@@ -50,7 +50,7 @@ On 2026-12-17, on an Apple silicon Mac with macOS 27.2, unless said.
 | `python3 tools/package/macos.py --debug` | both applications and their images; in each `Resources` an `.icns` (151 kB, 148 kB) that `iconutil` takes apart into ten pictures; `CFBundleIconFile` in `Info.plist`; `codesign --verify --deep --strict` holds |
 | `web/build.sh dev`, the files asked of a server on this machine | `icon.svg` as `image/svg+xml`, `icon.png` as `image/png`; the page names three, and its console says nothing of a missing one |
 | both manifests read by a YAML reader | read; the last command of each installs the drawing |
-| 2026-12-21, on Linux: both Flatpaks built from `2f1bef1`, looked into, installed (`docs/linux-runs.md`) | the drawing in each package and among what it exports, byte for byte; the entry names it and `desktop-file-validate` has nothing to say; installed, the icon is among the installation's; each program starts |
+| 2026-12-21, on Linux: both Flatpaks built from `85c3ef8`, looked into, installed (`docs/linux-runs.md`) | the drawing in each package and among what it exports, byte for byte; the entry names it and `desktop-file-validate` has nothing to say; installed, the icon is among the installation's; each program starts |
 
 Never seen in a Dock, a Finder window, a desktop's list of programs or a browser's tab:
 `docs/qa-checklist.md`.

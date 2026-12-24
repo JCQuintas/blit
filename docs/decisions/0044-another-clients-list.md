@@ -51,4 +51,4 @@ Gate: format, lint for both targets and the tests pass.
 - Shuffle and "instant mix" requests are still read as nothing (ADR 0022).
 - What plays is not shown to other clients as a queue: the server is told the item that
   plays, not what follows.
-- Run on Linux since, under sway (`docs/linux-runs.md`, at `8b13616`).
+- Run on Linux since, under sway (`docs/linux-runs.md`, at `578edad`).

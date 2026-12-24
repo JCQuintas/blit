@@ -10,14 +10,14 @@ the development Mac's test server through an SSH tunnel for the length of a run.
 its image and its directory are removed afterwards. Only Wayland under sway; see
 `docs/qa-checklist.md` for what that leaves.
 
-## 2026-12-04, at `389ad3b` (the grid)
+## 2026-12-04, at `c7c51d5` (the grid)
 
 Recorded in `docs/decisions/0021-browsing.md`: format, lint, 147 tests and the build clean;
 Blit's controls and keys; Blitfin's grid, playing from it and coming back.
 
-## 2026-12-04, at `4dbee8b` (signing out)
+## 2026-12-04, at `7668646` (signing out)
 
-Format, lint and the build clean, and 175 tests pass, at `1712a03`; the one commit after it was
+Format, lint and the build clean, and 175 tests pass, at `2cb99b3`; the one commit after it was
 built and run but its tests were not rerun there.
 
 | Run | Result |
@@ -36,7 +36,7 @@ One thing learned about the method: files copied to the container with their own
 are taken for unchanged by cargo when a build there finished after they were last edited. The
 changed crates have to be touched before building again.
 
-## 2026-12-10, at `0a53130` (the order of a library)
+## 2026-12-10, at `f444deb` (the order of a library)
 
 Format, lint and the build clean; 182 tests pass (the ones that need the Jellyfin server skip
 themselves there: only the scripted runs below reach it).
@@ -68,7 +68,7 @@ same container: format, lint and the build clean, 185 tests pass.
 | search for the show, alt-enter, then enter | its page ("enter opens it"), then its two seasons |
 | a movie's page, down to the card under "More like this", `i` | that movie's page, one level further |
 
-## 2026-12-10, at `531047b` (subtitle files)
+## 2026-12-10, at `6548afa` (subtitle files)
 
 A new container on the same host (Arch, mpv 0.42.0, headless sway, the NVIDIA card). Format,
 lint and the build clean; 190 tests pass, among them the ones that drive real mpv: subtitle
@@ -100,7 +100,7 @@ pressed halfway through the run:
 
 The container, its image and the scratch directory were removed afterwards.
 
-## 2026-12-10, at `bb0b3c3` (what follows, tracks, quality kept)
+## 2026-12-10, at `79929c2` (what follows, tracks, quality kept)
 
 A new container on the same host (Arch, mpv 0.42.0, headless sway, the NVIDIA card), the
 Mac's test server reached through a tunnel. Format, lint and the build clean; 202 tests
@@ -141,7 +141,7 @@ and the pointer was put on the seek bar by `point:<x>,-34`:
 
 The container, its image and the scratch directory were removed afterwards.
 
-## 2026-12-10, after `d0f5213` (game controllers)
+## 2026-12-10, after `555dd62` (game controllers)
 
 ADR 0035, the tree that became the commit after that one. The same host, a fresh Arch container (kernel package 7.3.8, QEMU 11.1.4,
 python-evdev). Format, lint and the build clean, 227 tests pass; `libudev` is what the build
@@ -177,7 +177,7 @@ keyboard on the seat, 1280x720), against the test server through a tunnel:
 The host's own controllers stayed one, before and after. The container, its image and the
 scratch directory were removed afterwards.
 
-## 2026-12-10, at `8b13616` (signing in, a series' tracks, conversions, another client)
+## 2026-12-10, at `578edad` (signing in, a series' tracks, conversions, another client)
 
 ADRs 0038 to 0044. The same host, a fresh Arch container (mpv 0.42.0, sway 1.12, the NVIDIA
 card, 1920x1080), the Mac's test server reached through a tunnel. Built without debugging
@@ -231,7 +231,7 @@ container:
 
 The container, its image and the scratch directory were removed afterwards.
 
-## 2026-12-11, at `87600f5` (sound passed through, skipping, a remote, the system's controls)
+## 2026-12-11, at `188c72b` (sound passed through, skipping, a remote, the system's controls)
 
 ADRs 0045 to 0048. The same host, a fresh Arch container (mpv 0.42.0, sway 1.12, the NVIDIA
 card, 1920x1080; D-Bus 1.16.6 and playerctl 2.4.1 for the last part), the Mac's test server
@@ -302,7 +302,7 @@ The system's controls (ADR 0048), on a session bus started in the container, ask
 The marks these runs left on the Mac's test server were put back.
 The container, its image and the scratch directory were removed afterwards.
 
-## 2026-12-11, after `86c5d3a` (the display kept on, picture subtitles, a small window)
+## 2026-12-11, after `3858a45` (the display kept on, picture subtitles, a small window)
 
 ADRs 0030, 0049 and 0050, the tree that became the commit after that one. The same host, a
 fresh Arch container (mpv 0.42.0, sway 1.12, the NVIDIA card, 1920x1080), the Mac's test
@@ -343,7 +343,7 @@ Seen on the way: every run ends with two errors from the window toolkit's own gr
 (`eglDestroyContext` and `eglTerminate`, code 0x3008), also one that only shows the grid.
 They come as the program is already leaving and nothing follows from them.
 
-What the keys are on (ADR 0051), the tree that became the commit after `39720ce`, built
+What the keys are on (ADR 0051), the tree that became the commit after `0fbd13d`, built
 again in the same container:
 
 | Run | Result |
@@ -357,7 +357,7 @@ The marks these runs left on the Mac's test server were put back.
 The container, its image and the scratch directory were removed afterwards.
 
 Blit's list, how a library is shown, and lists in a narrow window (ADRs 0053, 0034, 0050),
-the tree at `85acb13`, in a container made anew: built, formatted, 270 tests passed with
+the tree at `fee4e66`, in a container made anew: built, formatted, 270 tests passed with
 26 left out, lint clean. Blit with a folder of the scratch clip under several names:
 
 | Run | Result |
@@ -384,7 +384,7 @@ Blitfin, signed in to the Mac's test server through a tunnel, one settings folde
 | Movies: any year | 3 items; nothing left in what is kept of narrowing |
 | the screen made 400 by 225, an episode, the quality list by controller | in the table of ADR 0050: within the window at both ends, and the control bar's buttons, which this run changed |
 
-The benchmark's tool (ADR 0054), the tree that became the commit after `75b4061`, with the
+The benchmark's tool (ADR 0054), the tree that became the commit after `3a13e3c`, with the
 debug builds and runs of 8 seconds, to see that it works there and not for its numbers:
 
 | Run | Result |
@@ -394,7 +394,7 @@ debug builds and runs of 8 seconds, to see that it works there and not for its n
 | the table | written under `docs/bench/` in the container, where it stayed |
 
 Keeping the display on by asking the desktop (ADR 0030), the tree that became the commit
-after `dd18cb4`: built, formatted, lint clean, 271 tests passed with 26 left out, the new
+after `1cd027f`: built, formatted, lint clean, 271 tests passed with 26 left out, the new
 one among them, with a bus of its own (`dbus-daemon` 1.16.6). Then Blit with the scratch clip, 16 seconds,
 paused 8 seconds in for 4, on a bus of the run's own with a stand-in for a desktop's screen
 saver that writes down what it is asked:
@@ -409,7 +409,7 @@ saver that writes down what it is asked:
 The marks these runs left on the Mac's test server were put back.
 The container, its image and the scratch directory were removed afterwards.
 
-## 2026-12-17, the tree that became `2ef5f03` (a Flatpak of each)
+## 2026-12-17, the tree that became `5c96081` (a Flatpak of each)
 
 ADR 0056. Another machine: four cores of 2015 (an i5-6500T), Intel graphics that decode
 H.264 and HEVC in eight bits, no desktop. A fresh, privileged Arch container (Flatpak
@@ -458,7 +458,7 @@ Not tried: sound, a game controller (the machine's input devices are not the con
 to read), a desktop, a person. The marks these runs left on the Mac's test server were put
 back. The container, its image and the scratch directory were removed afterwards.
 
-## 2026-12-21, at `2f1bef1` (the Flatpaks with their icons)
+## 2026-12-21, at `85c3ef8` (the Flatpaks with their icons)
 
 ADR 0059. The machine of the Flatpaks before (four cores of 2015), and the same way: a
 fresh, privileged Arch container (Flatpak 1.18.6, flatpak-builder 1.4.12, the runtime and
