@@ -46,9 +46,9 @@ pub const HEART: u32 = 0xf87171;
 pub const OVER: u32 = 0x1118_27f2;
 /// One that only says something: a title, a message.
 pub const OVER_THIN: u32 = 0x1118_27d9;
-/// A button on the picture, and the same under the pointer.
 /// The edge of a key's cap on a button filled with the accent.
 pub const ON_FILL_LINE: u32 = 0xffff_ff99;
+/// A button on the picture, and the same under the pointer.
 pub const ON_PICTURE: u32 = 0xffff_ff1a;
 pub const ON_PICTURE_HOVER: u32 = 0xffff_ff33;
 /// And while the pointer's button is held down on it.
@@ -57,10 +57,11 @@ pub const ON_PICTURE_PRESSED: u32 = 0xffff_ff4d;
 pub const ROW_LIT: u32 = 0xffff_ff26;
 /// And while the pointer's button is held down on it.
 pub const ROW_PRESSED: u32 = 0xffff_ff40;
-/// The bar that says how far a list goes, and the same under the pointer or held.
-pub const BAR: u32 = 0xffff_ff33;
-pub const BAR_LIT: u32 = 0xffff_ff73;
-/// The part of the seek bar not yet played.
-pub const TRACK: u32 = 0xffff_ff40;
+/// The bar that says how far a list goes, three to one against the ground, and the same
+/// under the pointer or held.
+pub const BAR: u32 = 0xffff_ff59;
+pub const BAR_LIT: u32 = 0xffff_ff8c;
+/// The part of the seek bar not yet played: three to one against the bar it is on.
+pub const TRACK: u32 = 0xffff_ff66;
 /// Behind a mark on a card's picture, to tell it from the picture.
 pub const SHADE: u32 = 0x0000_0099;

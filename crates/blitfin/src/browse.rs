@@ -199,8 +199,16 @@ impl Shape {
         }
     }
 
-    fn row_height(self) -> f32 {
-        self.height + 6. + NAME_HEIGHT + GAP
+    /// How high a row of cards is that are `wider` times as big as the shape says.
+    fn row_height(self, wider: f32) -> f32 {
+        self.height * wider + 6. + NAME_HEIGHT + GAP
+    }
+
+    /// How many times as big the cards of a row of `columns` are drawn in a window `width`
+    /// wide, so that the row ends as far from the right edge as it begins from the left.
+    fn wider(self, width: f32, columns: usize) -> f32 {
+        let gaps = columns.saturating_sub(1) as f32 * GAP;
+        ((width - 2. * EDGE - gaps) / columns.max(1) as f32 / self.width).max(1.)
     }
 
     /// How many cards fit side by side in a window `width` wide. Never none.
@@ -999,8 +1007,10 @@ pub(crate) struct Browse {
     pictures: HashMap<PictureKey, Picture>,
     /// Counts up with every card put on screen.
     shown: u64,
-    /// As of the last render.
+    /// As of the last render: how many cards a row has, and how many times as big as their
+    /// shape they are drawn to fill it.
     columns: usize,
+    wider: f32,
     focus: FocusHandle,
 }
 
@@ -1047,6 +1057,7 @@ impl Browse {
             pictures: HashMap::new(),
             shown: 0,
             columns: 1,
+            wider: 1.,
             focus: cx.focus_handle(),
         };
         this.reload(cx);
@@ -1254,6 +1265,18 @@ impl Browse {
                 let card = self.card_item(self.level().selected);
                 let name = card.map_or("", |item| item.name.as_str());
                 format!("{}: {name}", option.label())
+            }
+            // How each is chosen now, as the choices along the top say it, which a narrow
+            // window has no room for.
+            Opt::Genre | Opt::Year | Opt::Shown | Opt::Order => {
+                let level = self.level();
+                let chosen = match option {
+                    Opt::Genre => level.genre.clone(),
+                    Opt::Year => level.year.map(|year| year.to_string()),
+                    Opt::Shown => Some(shown_label(self.only).to_owned()),
+                    _ => Some(self.order.label().to_owned()),
+                };
+                format!("{}: {}", option.label(), chosen.as_deref().unwrap_or("any"))
             }
             _ => option.label().to_owned(),
         });
@@ -1704,18 +1727,23 @@ impl Browse {
                 })
                 .child(div().flex_1().min_w_0().truncate().child(name))
                 .children(steps)
-                // Another part of the list begins here.
-                .when(parts.contains(&index), |row| {
-                    row.child(
-                        div()
-                            .absolute()
-                            .top(px(-1.))
-                            .left_2()
-                            .right_2()
-                            .h(px(1.))
-                            .bg(rgb(theme::LINE)),
-                    )
-                })
+                // Another part of the list begins here. Not said beside the row the keys
+                // are on, whose ring the line would lie on.
+                .when(
+                    parts.contains(&index)
+                        && selected.is_none_or(|on| on != index && on + 1 != index),
+                    |row| {
+                        row.child(
+                            div()
+                                .absolute()
+                                .top(px(-1.))
+                                .left_2()
+                                .right_2()
+                                .h(px(1.))
+                                .bg(rgb(theme::LINE)),
+                        )
+                    },
+                )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(choice) = &mut this.choice {
                         choice.selected = index;
@@ -2502,7 +2530,10 @@ impl Browse {
             .and_then(|hash| blurhash::bmp(hash, 16, 16))
             .map(|file| Arc::new(Image::from_bytes(ImageFormat::Bmp, file)));
         let dots = window.scale_factor() * size::times(window);
-        let width = (shape.width * dots).ceil() as u32;
+        // By quarters of how much wider the cards are drawn: a window dragged wider does
+        // not ask for every width on the way.
+        let wider = (self.wider * 4.).ceil() / 4.;
+        let width = (shape.width * wider * dots).ceil() as u32;
         let request = ImageRequest::new(image.item, kind, image.tag, width);
         let fetched_key = key.clone();
         let fetching = cx.spawn(async move |this, cx| {
@@ -2588,11 +2619,14 @@ impl Browse {
         };
         // What has a page gets a way to it for a pointer, which a click alone plays.
         let has_page = !own && !matches!(item.kind, ItemKind::Folder | ItemKind::Person);
+        // A page's own card stands beside its words, as big as its shape says.
+        let wider = if own { 1. } else { self.wider };
         let card = div()
             .id(("card", index))
             .debug_selector(|| format!("card-{index}"))
             .group("card")
-            .w(sized(shape.width))
+            .flex_none()
+            .w(sized(shape.width * wider))
             .flex()
             .flex_col()
             .gap(sized(6.))
@@ -2608,11 +2642,12 @@ impl Browse {
                     .id(("picture", index))
                     .relative()
                     .w_full()
-                    .h(sized(shape.height))
+                    .h(sized(shape.height * wider))
                     .rounded_md()
                     .overflow_hidden()
                     .bg(rgb(theme::RAISED))
-                    .border_2()
+                    // Wide enough to find from across a room, and growing with the size.
+                    .border(sized(3.))
                     .border_color(if selected {
                         rgb(theme::ACCENT)
                     } else {
@@ -2692,7 +2727,9 @@ impl Browse {
                             .bottom_0()
                             .h(sized(4.))
                             .bg(rgba(theme::SHADE))
-                            .child(div().h_full().w(relative(progress)).bg(rgb(theme::ACCENT)))
+                            // White, as the seek bar is: the accent would run into
+                            // the ring of the card the keys are on.
+                            .child(div().h_full().w(relative(progress)).bg(rgb(theme::WHITE)))
                     }))
                     // The way to its page: on the card the keys are on, and on the one
                     // under the pointer.
@@ -2713,7 +2750,8 @@ impl Browse {
                                 })
                                 .hover(|style| style.bg(rgb(theme::ACCENT_FILL)))
                                 .active(|style| style.bg(rgb(theme::ACCENT_FILL_OVER)))
-                                .child(Icon::More.element().size_4().text_color(rgb(theme::WHITE)))
+                                // Not the dots of "More", which open a list.
+                                .child(Icon::About.element().size_4().text_color(rgb(theme::WHITE)))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     // Not for the card as well, which would play it.
                                     cx.stop_propagation();
@@ -2722,7 +2760,8 @@ impl Browse {
                         )
                     }),
             )
-            .child(
+            // A page says its own name beside the card, which keeps no room for one.
+            .children((!own).then(|| {
                 div()
                     .h(sized(NAME_HEIGHT))
                     .overflow_hidden()
@@ -2734,8 +2773,8 @@ impl Browse {
                     } else {
                         rgb(theme::TEXT_SOFT)
                     })
-                    .child(name),
-            );
+                    .child(name)
+            }));
         Some(card)
     }
 
@@ -2747,14 +2786,14 @@ impl Browse {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
-        let columns = self.columns;
+        let (columns, wider) = (self.columns, self.wider);
         let count = self.card_count();
         let rows = rows
             .map(|row| {
                 let cards = (row * columns..count.min((row + 1) * columns))
                     .filter_map(|index| self.card(index, shape, window, cx));
                 div()
-                    .h(sized(shape.row_height()))
+                    .h(sized(shape.row_height(wider)))
                     .px(sized(EDGE))
                     .flex()
                     .gap(sized(GAP))
@@ -2783,11 +2822,12 @@ impl Browse {
             first += count;
             page = page
                 .child(
+                    // A heading, not a caption: no smaller and no quieter than the
+                    // names under the cards.
                     div()
                         .px(sized(EDGE))
                         .pb_2()
-                        .text_sm()
-                        .text_color(rgb(theme::TEXT_QUIET))
+                        .text_color(rgb(theme::TEXT_SOFT))
                         .child(name),
                 )
                 .child(
@@ -2869,8 +2909,7 @@ impl Browse {
                     div()
                         .px(sized(EDGE))
                         .pb_2()
-                        .text_sm()
-                        .text_color(quiet)
+                        .text_color(rgb(theme::TEXT_SOFT))
                         .child(name),
                 )
                 .child(
@@ -3268,7 +3307,13 @@ impl Browse {
                 .gap_3()
                 .text_color(rgb(theme::TEXT_QUIET))
                 .children(asking.then(|| app::turning(32.)))
-                .children((!wrong).then_some(status)),
+                .children((!wrong).then_some(status))
+                // And what to try, where a search found nothing.
+                .children((level.search.is_some() && level.total == Some(0)).then(|| {
+                    div()
+                        .text_sm()
+                        .child("A search looks for part of a name: try fewer letters.")
+                })),
         )
     }
 
@@ -3363,6 +3408,7 @@ impl Render for Browse {
         // In the lengths this is written in, which the window may draw bigger.
         let width = f32::from(window.viewport_size().width) / size::times(window);
         self.columns = shape.columns(width);
+        self.wider = shape.wider(width, self.columns);
         // Each with the bar that says how far it goes (`app::scrollbar`).
         let cards: AnyElement = if let Some(nothing) = self.nothing_yet() {
             nothing.into_any_element()
@@ -3579,6 +3625,19 @@ pub(crate) mod tests {
         assert_eq!(POSTER.columns(24. + 150. + 16. + 149. + 24.), 1);
         assert_eq!(POSTER.columns(10.), 1);
         assert_eq!(WIDE.columns(0.), 1);
+        // Drawn as much wider as fills the row: its end is as far from the right edge as
+        // its beginning from the left. Never smaller than the shape.
+        for (shape, width) in [(POSTER, 960.), (WIDE, 960.), (POSTER, 1280.), (WIDE, 700.)] {
+            let columns = shape.columns(width);
+            let wider = shape.wider(width, columns);
+            let row = columns as f32 * shape.width * wider + (columns - 1) as f32 * GAP;
+            assert!(
+                (row + 2. * EDGE - width).abs() < 0.01,
+                "{shape:?} in {width}"
+            );
+            assert!((1. ..2.).contains(&wider));
+        }
+        assert_eq!(POSTER.wider(10., 1), 1.);
     }
 
     #[test]

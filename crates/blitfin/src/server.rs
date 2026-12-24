@@ -491,11 +491,13 @@ fn qualities(in_use: Option<u32>) -> Vec<Option<u32>> {
     all
 }
 
+/// What a limit goes by in the list: said so that a row tells by itself what it is a
+/// choice of, among rows that are of other things.
 fn quality_name(limit: Option<u32>) -> String {
     match limit {
-        None => "Original".to_owned(),
-        Some(bits) if bits % 1_000_000 == 0 => format!("{} Mbps", bits / 1_000_000),
-        Some(bits) => format!("{:.1} Mbps", f64::from(bits) / 1e6),
+        None => "Original quality".to_owned(),
+        Some(bits) if bits % 1_000_000 == 0 => format!("Up to {} Mbps", bits / 1_000_000),
+        Some(bits) => format!("Up to {:.1} Mbps", f64::from(bits) / 1e6),
     }
 }
 
@@ -1741,7 +1743,12 @@ mod tests {
         let names =
             |in_use| -> Vec<String> { qualities(in_use).into_iter().map(quality_name).collect() };
         let ladder = [
-            "Original", "20 Mbps", "8 Mbps", "4 Mbps", "2 Mbps", "1 Mbps",
+            "Original quality",
+            "Up to 20 Mbps",
+            "Up to 8 Mbps",
+            "Up to 4 Mbps",
+            "Up to 2 Mbps",
+            "Up to 1 Mbps",
         ];
         assert_eq!(names(None), ladder);
         assert_eq!(names(Some(4_000_000)), ladder);
@@ -1749,7 +1756,13 @@ mod tests {
         assert_eq!(
             names(Some(2_500_000)),
             [
-                "Original", "20 Mbps", "8 Mbps", "4 Mbps", "2.5 Mbps", "2 Mbps", "1 Mbps"
+                "Original quality",
+                "Up to 20 Mbps",
+                "Up to 8 Mbps",
+                "Up to 4 Mbps",
+                "Up to 2.5 Mbps",
+                "Up to 2 Mbps",
+                "Up to 1 Mbps"
             ]
         );
     }

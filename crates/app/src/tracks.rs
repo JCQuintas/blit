@@ -7,11 +7,71 @@ pub(crate) fn of_kind(tracks: &[Track], kind: TrackKind) -> impl Iterator<Item =
     tracks.iter().filter(move |track| track.kind == kind)
 }
 
+/// What a language is called, by the three letters or the two a file says it in
+/// (ISO 639-2, either of its forms, and 639-1). One this does not know stays as the file
+/// has it.
+// ponytail: the names in English, of the languages most files are in; the system's own
+// names for all of them once the programs are in more than one language themselves.
+pub(crate) fn language(code: &str) -> &str {
+    const NAMES: [(&str, &str); 44] = [
+        ("ara ar", "Arabic"),
+        ("bul bg", "Bulgarian"),
+        ("cat ca", "Catalan"),
+        ("ces cze cs", "Czech"),
+        ("chi zho zh", "Chinese"),
+        ("dan da", "Danish"),
+        ("deu ger de", "German"),
+        ("ell gre el", "Greek"),
+        ("eng en", "English"),
+        ("est et", "Estonian"),
+        ("fas per fa", "Persian"),
+        ("fin fi", "Finnish"),
+        ("fra fre fr", "French"),
+        ("heb he", "Hebrew"),
+        ("hin hi", "Hindi"),
+        ("hrv hr", "Croatian"),
+        ("hun hu", "Hungarian"),
+        ("ind id", "Indonesian"),
+        ("isl ice is", "Icelandic"),
+        ("ita it", "Italian"),
+        ("jpn ja", "Japanese"),
+        ("kor ko", "Korean"),
+        ("lat la", "Latin"),
+        ("lav lv", "Latvian"),
+        ("lit lt", "Lithuanian"),
+        ("msa may ms", "Malay"),
+        ("nld dut nl", "Dutch"),
+        ("nor nob no nb", "Norwegian"),
+        ("pol pl", "Polish"),
+        ("por pt", "Portuguese"),
+        ("ron rum ro", "Romanian"),
+        ("rus ru", "Russian"),
+        ("slk slo sk", "Slovak"),
+        ("slv sl", "Slovenian"),
+        ("spa es", "Spanish"),
+        ("srp sr", "Serbian"),
+        ("swe sv", "Swedish"),
+        ("tam ta", "Tamil"),
+        ("tel te", "Telugu"),
+        ("tha th", "Thai"),
+        ("tur tr", "Turkish"),
+        ("ukr uk", "Ukrainian"),
+        ("vie vi", "Vietnamese"),
+        ("und", "Unknown language"),
+    ];
+    let wanted = code.trim().to_ascii_lowercase();
+    NAMES
+        .iter()
+        .find(|(codes, _)| codes.split(' ').any(|one| one == wanted))
+        .map_or(code, |(_, name)| name)
+}
+
 /// What a track goes by in a list: its title and its language, whichever it has, or else its
 /// place among its kind (`number`, from 1).
 pub(crate) fn label(track: &Track, number: usize) -> String {
     let said = |text: &Option<String>| text.clone().filter(|text| !text.trim().is_empty());
-    match (said(&track.title), said(&track.language)) {
+    let named = said(&track.language).map(|code| language(&code).to_owned());
+    match (said(&track.title), named) {
         (Some(title), Some(language)) => format!("{title} ({language})"),
         (Some(only), None) | (None, Some(only)) => only,
         (None, None) => format!("Track {number}"),
@@ -76,9 +136,15 @@ mod tests {
         let mut one = track(7, TrackKind::Audio, false);
         assert_eq!(label(&one, 2), "Track 2");
         one.language = Some("por".to_owned());
-        assert_eq!(label(&one, 2), "por");
+        assert_eq!(label(&one, 2), "Portuguese");
         one.title = Some("Commentary".to_owned());
-        assert_eq!(label(&one, 2), "Commentary (por)");
+        assert_eq!(label(&one, 2), "Commentary (Portuguese)");
+        // Either form of the three letters, the two, and whatever case; one nobody knows
+        // stays as it is.
+        assert_eq!(language("ger"), "German");
+        assert_eq!(language("DEU"), "German");
+        assert_eq!(language("pt"), "Portuguese");
+        assert_eq!(language("tlh"), "tlh");
         one.language = Some("  ".to_owned());
         assert_eq!(label(&one, 2), "Commentary");
     }

@@ -2019,9 +2019,14 @@ impl PlayerView {
         state.is_some_and(|state| state.passed_through)
     }
 
-    /// The top of the window: the way back if there is one, what plays, and what went wrong if
-    /// anything did.
-    fn heading(&self, cx: &mut Context<Self>) -> Div {
+    /// What a controller's buttons and the keys do now, for the line that says so.
+    #[allow(clippy::type_complexity)]
+    fn said(
+        &self,
+    ) -> (
+        Vec<(pad::Button, &'static str)>,
+        Vec<(&'static str, &'static str)>,
+    ) {
         let says: &[(pad::Button, &str)] = if self.on_steps() {
             &keys::PAD_STEPS_LEGEND
         } else if self.on_speed() {
@@ -2044,6 +2049,30 @@ impl PlayerView {
         } else {
             &keys::KEYS_LEGEND
         };
+        // While nothing moves, what pauses plays.
+        let state = self.session.as_ref().map(PlaybackSession::state);
+        let still = self.over() || state.is_some_and(|state| state.paused);
+        let word = |word| {
+            if still && word == "pause" {
+                "play"
+            } else {
+                word
+            }
+        };
+        (
+            says.iter()
+                .map(|(press, what)| (*press, word(what)))
+                .collect(),
+            keys.iter()
+                .map(|(press, what)| (*press, word(what)))
+                .collect(),
+        )
+    }
+
+    /// The top of the window: the way back if there is one, what plays, and what went wrong if
+    /// anything did.
+    fn heading(&self, cx: &mut Context<Self>) -> Div {
+        let (says, keys) = self.said();
         // Said to somebody at a controller or at the keys. A pointer has the bar, whose
         // buttons say what they are.
         let pressing = cx.has_global::<pad::InUse>() || cx.has_global::<pad::KeysInUse>();
@@ -2130,10 +2159,13 @@ impl PlayerView {
             }))
             // What a controller's buttons do, once one has been used, or the keys.
             .children(pressing.then(|| {
+                // On as many lines as it takes: none of it is cut in a narrow window.
+                // It is read, as the controls are: on their ground.
                 plate()
+                    .bg(rgba(theme::OVER))
                     .max_w_full()
                     .overflow_hidden()
-                    .child(crate::legend::line(says, keys, cx))
+                    .child(crate::legend::line(&says, &keys, cx).flex_wrap().gap_y_1())
             }))
     }
 
@@ -2208,7 +2240,7 @@ impl PlayerView {
             // As high as it was with smaller buttons: the seek bar keeps its place.
             .py_1()
             .rounded_lg()
-            .bg(rgba(theme::OVER_THIN))
+            .bg(rgba(theme::OVER))
             .text_color(rgb(theme::TEXT))
             // A click here is for the controls, not for what is behind them.
             .occlude()
@@ -4567,6 +4599,19 @@ mod tests {
         // The keys still work after a click on a button.
         cx.simulate_keystrokes("space");
         assert_eq!(handle.calls(), [Call::SetPaused(false)]);
+    }
+
+    #[gpui::test]
+    fn the_line_of_keys_says_play_while_nothing_moves(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+        let first = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.said().1[0]);
+        assert_eq!(first(cx), ("space", "pause"));
+        cx.simulate_keystrokes("space");
+        hear(&view, &handle, cx);
+        assert_eq!(first(cx), ("space", "play"));
+        // The way out is said early, where a narrow window still has it.
+        let keys = view.read_with(cx, |this, _| this.said().1);
+        assert!(keys.iter().position(|pair| *pair == ("esc", "back")) < Some(3));
     }
 
     /// How often the view asked to be left.

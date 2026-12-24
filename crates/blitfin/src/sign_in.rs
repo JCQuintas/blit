@@ -180,6 +180,33 @@ fn plainly(problem: &str, address: &str) -> (Option<usize>, String) {
     }
 }
 
+/// An address as it was typed, with what it most likely begins with where nothing was
+/// typed before the name: `https://` for a name on the internet, and for the ports that
+/// speak it, `http://` for a number, a name of the house and any other port, which is
+/// what a Jellyfin server at home answers to. Seven characters less on a board of keys.
+fn with_scheme(typed: &str) -> String {
+    let typed = typed.trim();
+    if typed.is_empty() || typed.contains("://") {
+        return typed.to_owned();
+    }
+    let host = typed.split('/').next().unwrap_or(typed);
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let (host, port) = match host.rsplit_once(':') {
+        Some((host, port)) if digits(port) => (host, Some(port)),
+        _ => (host, None),
+    };
+    // A name with a dot in it that is no number: somewhere on the internet.
+    let named = host.contains('.')
+        && !host.split('.').all(digits)
+        && !host.ends_with(".local")
+        && !host.ends_with(".lan");
+    let secure = match port {
+        Some(port) => matches!(port, "443" | "8920"),
+        None => named,
+    };
+    format!("{}://{typed}", if secure { "https" } else { "http" })
+}
+
 /// What the user filled in and sent off.
 pub(crate) struct Filled {
     pub address: String,
@@ -449,12 +476,13 @@ impl SignInForm {
         if let Some(address) = offered.map(str::to_owned) {
             self.fill(ADDRESS, &address, cx);
         }
-        let address = self.text(ADDRESS, cx).trim().to_owned();
+        let address = with_scheme(&self.text(ADDRESS, cx));
         if address.is_empty() {
             self.current = ADDRESS;
             self.problem = Some(format!("{} is missing", LABELS[ADDRESS]));
             return cx.notify();
         }
+        self.fill(ADDRESS, &address, cx);
         (self.busy, self.problem, self.keyboard) = (true, None, None);
         cx.emit(ByCode { address });
         cx.notify();
@@ -608,13 +636,16 @@ impl SignInForm {
             return;
         }
         (self.busy, self.problem, self.keyboard) = (true, None, None);
+        // The address as it is asked at, for whoever typed less of it to see.
+        let address = with_scheme(&self.text(ADDRESS, cx));
+        self.fill(ADDRESS, &address, cx);
         // Not kept here once it is on its way, and the next one is not shown unasked.
         let password = self.fields[PASSWORD].update(cx, |field, cx| {
             field.reveal(false, cx);
             field.take(cx)
         });
         cx.emit(Filled {
-            address: self.text(ADDRESS, cx).trim().to_owned(),
+            address,
             user: self.text(USER, cx).trim().to_owned(),
             password,
         });
@@ -792,21 +823,36 @@ impl Render for SignInForm {
                     .active(|style| style.bg(rgb(theme::ACCENT_DIM)))
             })
             .when(self.busy, |button| button.text_color(rgb(theme::TEXT_SOFT)))
+            .gap_2()
             .child(if self.busy {
                 "Signing in…"
             } else {
                 "Sign in"
             })
+            // What sends the form off, as "Play" says what plays.
+            .children(
+                (!self.busy)
+                    .then(|| legend::cap_on_fill(pad::press_name(pad::Button::Start, "enter", cx))),
+            )
             .on_click(cx.listener(|this, _, _, cx| this.submit(cx)));
         let quiet = rgb(theme::TEXT_QUIET);
         let with_code = div()
             .id("with-code")
             .debug_selector(|| "with-code".to_owned())
+            .flex()
+            .items_center()
+            .gap_2()
             .text_sm()
             .text_color(rgb(theme::ACCENT))
             .cursor_pointer()
             .hover(|style| style.underline())
             .child("Or with a code (Quick Connect)")
+            // Its key, which nothing else on the form says.
+            .child(legend::cap(pad::press_name(
+                pad::Button::North,
+                "shift enter",
+                cx,
+            )))
             .on_click(cx.listener(|this, _, _, cx| this.by_code(cx)));
         // A code on screen takes the place of the fields: there is nothing to fill in.
         let waiting = self.code.clone().map(|code| {
@@ -998,6 +1044,31 @@ impl Render for SignInForm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_address_typed_without_its_beginning_gets_the_likely_one() {
+        for (typed, asked) in [
+            ("192.168.1.10:8096", "http://192.168.1.10:8096"),
+            ("192.168.1.10", "http://192.168.1.10"),
+            ("nas:8096", "http://nas:8096"),
+            ("nas.local", "http://nas.local"),
+            ("localhost:8096/jellyfin", "http://localhost:8096/jellyfin"),
+            ("[::1]:8096", "http://[::1]:8096"),
+            ("media.example.org", "https://media.example.org"),
+            (
+                "media.example.org/jellyfin",
+                "https://media.example.org/jellyfin",
+            ),
+            ("media.example.org:8920", "https://media.example.org:8920"),
+            ("media.example.org:8096", "http://media.example.org:8096"),
+            // What was typed whole stays as it was typed, wrong or not.
+            (" http://a.b ", "http://a.b"),
+            ("ftp://a.b", "ftp://a.b"),
+            ("", ""),
+        ] {
+            assert_eq!(with_scheme(typed), asked);
+        }
+    }
     use gpui::{ClipboardItem, Entity, Modifiers, TestAppContext, VisualTestContext};
     use std::{
         cell::{Cell, RefCell},
@@ -1114,9 +1185,10 @@ mod tests {
         cx.simulate_keystrokes("padstart");
         assert!(!board(cx) && sent.borrow().is_empty());
         cx.simulate_keystrokes("padstart");
+        // The address goes off with the beginning nobody typed on the board.
         assert_eq!(
             *sent.borrow(),
-            [("qW".to_owned(), "w_x".to_owned(), "_".to_owned())]
+            [("http://qW".to_owned(), "w_x".to_owned(), "_".to_owned())]
         );
     }
 

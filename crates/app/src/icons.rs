@@ -46,6 +46,9 @@ pub enum Icon {
     Forward,
     /// Turns while something is waited for.
     Turning,
+    /// What there is to know about something: the way to its page.
+    About,
+    Folder,
 }
 
 const FILES: &[(&str, &str)] = &[
@@ -70,6 +73,8 @@ const FILES: &[(&str, &str)] = &[
     ("rewind.svg", include_str!("../icons/rewind.svg")),
     ("forward.svg", include_str!("../icons/forward.svg")),
     ("turning.svg", include_str!("../icons/turning.svg")),
+    ("about.svg", include_str!("../icons/about.svg")),
+    ("folder.svg", include_str!("../icons/folder.svg")),
 ];
 
 impl Icon {
@@ -97,6 +102,8 @@ impl Icon {
             Self::Rewind => "rewind.svg",
             Self::Forward => "forward.svg",
             Self::Turning => "turning.svg",
+            Self::About => "about.svg",
+            Self::Folder => "folder.svg",
         })
     }
 }

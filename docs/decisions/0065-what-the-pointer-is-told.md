@@ -43,16 +43,24 @@ for going back did nothing.
   pages down with the bar a fifth of the way; home; the list of more, which fits and has no
   bar; a search with nothing found; a library opened while the server was held still (the
   sign that turns, and its words); Blit's list of 120 folders with the bar beside the rows.
+- In a browser (Chromium without a window, the page against the test server), with a
+  pointer that a script holds down (`down:` and `up:` in `web/look.mjs`, new for this): the
+  bar of the library of 120 lit under the pointer; taken and moved, the list went along,
+  also with the pointer far off the strip; a press beside the bar near its end brought the
+  list there; "More" held down had the pressed ground, and a card held down the accent at
+  its edge.
 - `cargo clippy` for the three targets, as before every commit.
 
 ## Left
 
-- Nobody dragged a bar by hand, pressed a mouse's back button, or made a window as small
-  as it goes: scripted runs have no pointer to hold down, and the tests are of GPUI's
-  window without a screen. Not run on Linux or Windows, nor in a browser, where a mouse's
-  back button is the browser's own first and may leave the page.
+- Nobody dragged a bar by hand outside a browser, pressed a mouse's back button, or made
+  a window as small as it goes: the programs' own scripted runs have no pointer to hold
+  down, and the tests are of GPUI's window without a screen. Not run on Linux or Windows.
+  In a browser a mouse's back button is the browser's own first and may leave the page:
+  not tried.
 - The pressed colours were chosen by their step from the ones under the pointer, and seen
-  in no picture: a run cannot hold a button down.
+  for "More" and for a card in a browser. A card that is pressed looks like the card the
+  keys are on, for as long as it is held.
 - A list's bar was never seen in the player, where no list of the test media is longer
   than the window.
 - The bar does not show sections or letters, and a wheel's turn over the strip scrolls

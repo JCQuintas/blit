@@ -20,7 +20,8 @@ Jellyfin client on GPUI (desktop + web).
   `target/web` (`dev` after it: quick, not optimized), `node web/smoke.mjs` signs in to the test
   server from a browser without a window and plays (`--engine=firefox`, `webkit`), and
   `node web/look.mjs <folder for pictures> [steps]` does what it is told there and saves
-  pictures of the page: `key:`, `type:`, `click:`, `pad:` and the rest are in its head
+  pictures of the page: `key:`, `type:`, `click:`, `down:` and `up:` (the pointer held, to
+  drag), `pad:` and the rest are in its head
   (`--size=760x600` for a narrow one).
   `node web/bench.mjs` measures the page beside the server's own web client and prints a
   table for `docs/bench/`. The page takes in its address what the program takes on its

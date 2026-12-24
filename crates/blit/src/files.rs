@@ -78,6 +78,17 @@ fn disks() -> PathBuf {
 
 /// What a folder is shown as having: its folders first, then what can be played, each kind
 /// by name. Nothing whose name begins with a dot. Reads the disk.
+/// Why a folder could not be listed, in words for whoever picked it, and after them the
+/// system's own for what the words do not cover.
+fn plainly(problem: &std::io::Error) -> String {
+    use std::io::ErrorKind as Kind;
+    match problem.kind() {
+        Kind::PermissionDenied => "This folder may not be opened.".to_owned(),
+        Kind::NotFound => "This folder is not there.".to_owned(),
+        _ => format!("This folder cannot be read: {problem}"),
+    }
+}
+
 fn listing(dir: &Path) -> std::io::Result<Vec<Entry>> {
     if dir == disks() {
         let tops = platform::disks::tops().into_iter().map(|path| Entry {
@@ -164,7 +175,7 @@ impl Files {
                         this.scroll
                             .scroll_to_item(this.selected, ScrollStrategy::Center);
                     }
-                    Err(problem) => this.problem = Some(problem.to_string()),
+                    Err(problem) => this.problem = Some(plainly(&problem)),
                 }
                 cx.notify();
             })
@@ -224,25 +235,25 @@ impl Files {
         rows.filter_map(|index| {
             let entry = self.entries.get(index)?;
             let on = index == self.selected;
-            let name = if entry.folder {
-                format!("{}/", entry.name)
+            // A folder by its sign, not by a colour that elsewhere says where the keys are.
+            let sign = if entry.folder {
+                Icon::Folder
             } else {
-                entry.name.clone()
+                Icon::Play
             };
+            let name = entry.name.clone();
             let row = div()
                 .id(("file", index))
                 .h(sized(ROW))
                 .w_full()
-                .px_3()
+                // With the ring, as far in as the arrow up and the line of keys.
+                .px(sized(7.))
                 .flex()
                 .items_center()
+                .gap_2()
                 .rounded_md()
                 .text_sm()
-                .text_color(rgb(if entry.folder {
-                    theme::ACCENT
-                } else {
-                    theme::TEXT
-                }))
+                .text_color(rgb(theme::TEXT))
                 .cursor_pointer()
                 // The row the keys are on has a ring; the pointer's only the shade.
                 .border_1()
@@ -254,7 +265,13 @@ impl Files {
                 .when(on, |row| row.bg(rgb(theme::RAISED)))
                 .hover(|style| style.bg(rgb(theme::RAISED)))
                 .active(|style| style.bg(rgb(theme::PRESSED)))
-                .child(name)
+                .child(
+                    sign.element()
+                        .flex_none()
+                        .size_4()
+                        .text_color(rgb(theme::TEXT_QUIET)),
+                )
+                .child(div().min_w_0().truncate().child(name))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.selected = index;
                     this.open(cx);
@@ -269,8 +286,8 @@ impl Render for Files {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let words = |words: String, colour: u32| {
             div()
-                // As far in as the names of a list's rows.
-                .px_5()
+                // As far in as a list's rows.
+                .px_4()
                 .py_3()
                 .text_sm()
                 .text_color(rgb(colour))
@@ -429,8 +446,9 @@ mod tests {
                 ("song.flac".to_owned(), false),
             ]
         );
-        // A folder that is not there is a problem to say, not an empty one.
-        assert!(listing(&dir).is_err());
+        // A folder that is not there is a problem to say, not an empty one, and in words.
+        let problem = listing(&dir).unwrap_err();
+        assert_eq!(plainly(&problem), "This folder is not there.");
     }
 
     #[test]

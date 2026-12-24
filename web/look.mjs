@@ -17,6 +17,8 @@
 // a scripted run of the program prints (`check: code=...`): for whoever is to let it in.
 // steps: key:<Key>   type:<text>   secret:<environment variable to type the value of>
 //        click:<x>,<y>   move:<x>,<y>   wait:<ms>   shot:<name>
+//        down:<x>,<y>   holds the pointer's button down there, for `move:` to drag, and
+//        up:   lets it go
 //        js:<expression>   run in the page; what it gives is printed under "answers"
 //        pad:<button>   by its number in the standard layout: 0 the lower button, 1 the
 //        right one, 9 start, 12 to 15 up, down, left and right
@@ -29,7 +31,7 @@ const option = (name) => rest.find((arg) => arg.startsWith(`--${name}=`))?.split
 const engine = option("engine") ?? "chromium";
 const headed = rest.includes("--headed");
 const query = rest.find((arg) => arg.startsWith("query="))?.slice(6) ?? "";
-const steps = rest.filter((arg) => /^(key|type|secret|click|move|wait|shot|pad|js):/.test(arg));
+const steps = rest.filter((arg) => /^(key|type|secret|click|move|down|up|wait|shot|pad|js):/.test(arg));
 mkdirSync(shots, { recursive: true });
 
 const launch = {
@@ -125,6 +127,11 @@ try {
     if (what === "secret") await page.keyboard.type(process.env[value] ?? "", { delay: 30 });
     if (what === "click") await page.mouse.click(...value.split(",").map(Number));
     if (what === "move") await page.mouse.move(...value.split(",").map(Number));
+    if (what === "down") {
+      await page.mouse.move(...value.split(",").map(Number));
+      await page.mouse.down();
+    }
+    if (what === "up") await page.mouse.up();
     if (what === "pad") {
       await page.evaluate((button) => window.__pad(button, true), Number(value));
       await page.waitForTimeout(120);

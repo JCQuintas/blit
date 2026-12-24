@@ -34,11 +34,13 @@ actions!(
 );
 
 /// What a controller's buttons do in the player, for the line that says so
-/// (`pad::legend`).
+/// (`pad::legend`): what is needed most first, the way out among it. "pause" is said as
+/// "play" while nothing moves (`PlayerView::heading`).
 pub(crate) const PAD_LEGEND: [(crate::pad::Button, &str); 9] = {
     use crate::pad::Button as B;
     [
         (B::Accept, "pause"),
+        (B::Back, "back"),
         (B::West, "subtitles"),
         (B::North, "audio"),
         (B::Select, "options"),
@@ -46,7 +48,6 @@ pub(crate) const PAD_LEGEND: [(crate::pad::Button, &str); 9] = {
         (B::RightBumper, "next"),
         (B::LeftStick, "sound"),
         (B::RightStick, "full screen"),
-        (B::Back, "back"),
     ]
 };
 
@@ -71,16 +72,17 @@ pub(crate) const PAD_SKIP_LEGEND: [(crate::pad::Button, &str); 2] = [
 ];
 
 /// What the keys do while something plays, for the line that says so to somebody at them:
-/// what has no button on the bar first.
-pub(crate) const KEYS_LEGEND: [(&str, &str); 8] = [
+/// what is needed most first, the way out among it.
+pub(crate) const KEYS_LEGEND: [(&str, &str); 9] = [
     ("space", "pause"),
     ("left right", "seek"),
+    ("esc", "back"),
     ("up down", "volume"),
     ("shift-s", "subtitles"),
     ("shift-a", "audio"),
+    ("shift-q", "options"),
     ("f", "full screen"),
     ("m", "mute"),
-    ("esc", "back"),
 ];
 
 /// And while a list is open, and while a stretch can be skipped.
