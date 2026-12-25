@@ -87,6 +87,13 @@ of PRODUCT.md's principles as it was worded.
 - **Found on the way**: the list of more, opened before a library's cards had come, did for
   each row what the row under it said once they had come ("Sign out" switched the user).
   It now keeps what its rows do from when it was opened.
+- **A click on the picture did nothing on a Mac**, nor did the wheel there, nor did
+  moving the pointer bring the controls: the picture is a view of the system's inside the
+  window (`gpui::NativeView`), which keeps the pointer from whatever is behind it, and
+  what heard the pointer was the element everything is in. An element in front of the
+  picture, all over it, hears it now. Tried both ways with a scripted run's `click:`:
+  behind the picture a click does not pause, in front it does. The tests never showed
+  it: their window has no such view.
 - **Closing the window by its own button said an error** on a Mac, every time: "handling
   active status change for window …: window not found". GPUI tells a window that the
   system closed, afterwards, that it is no longer in front, and has by then let go of it:

@@ -103,11 +103,37 @@ pub enum Step {
     /// Presses a button of a controller, by the way a real one's presses come in. Written
     /// `pad:<button>`, with the names of `pad::Button::name`.
     Pad(pad::Button),
+    /// Clicks at a place in the window, counted as `point:` counts. Written
+    /// `click:<x>,<y>`.
+    Click(f32, f32),
     /// Holds a file over the middle of the window, as one dragged there from another
     /// program is. Written `hold:<path>`; the path has no spaces in it.
     Hold(PathBuf),
     /// The same, and lets go of it there. Written `drop:<path>`.
     Drop(PathBuf),
+}
+
+/// Presses the pointer's first button at a place in the window and lets go of it there. A
+/// negative number counts from the right or from the bottom.
+fn click(x: f32, y: f32, window: &mut Window, cx: &mut App) {
+    let size = window.viewport_size();
+    let along = |at: f32, length: gpui::Pixels| if at < 0. { length + px(at) } else { px(at) };
+    let position = point(along(x, size.width), along(y, size.height));
+    let down = MouseDownEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: gpui::Modifiers::default(),
+        click_count: 1,
+        first_mouse: false,
+    };
+    window.dispatch_event(gpui::PlatformInput::MouseDown(down), cx);
+    let up = gpui::MouseUpEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: gpui::Modifiers::default(),
+        click_count: 1,
+    };
+    window.dispatch_event(gpui::PlatformInput::MouseUp(up), cx);
 }
 
 /// Holds a file over the middle of the window, by the way the system says that one dragged
@@ -214,6 +240,9 @@ impl Check {
                 _ if step.starts_with("point:") => place(&step["point:".len()..])
                     .map(|(x, y)| Step::Point(x, y))
                     .ok_or_else(|| format!("--keys: {step:?} needs two numbers, as point:300,-26")),
+                _ if step.starts_with("click:") => place(&step["click:".len()..])
+                    .map(|(x, y)| Step::Click(x, y))
+                    .ok_or_else(|| format!("--keys: {step:?} needs two numbers, as click:300,200")),
                 _ if step.starts_with("hold:") => Ok(Step::Hold(step["hold:".len()..].into())),
                 _ if step.starts_with("drop:") => Ok(Step::Drop(step["drop:".len()..].into())),
                 _ if step.starts_with("pad:") => pad::Button::named(&step["pad:".len()..])
@@ -295,6 +324,9 @@ impl Check {
                                 kind: pad::Kind::default(),
                             };
                             cx.update(|window, cx| pad::press(press, window, cx)).ok();
+                        }
+                        Step::Click(x, y) => {
+                            cx.update(|window, cx| click(x, y, window, cx)).ok();
                         }
                         Step::Hold(path) => {
                             cx.update(|window, cx| hold(path, false, window, cx)).ok();
@@ -2628,6 +2660,37 @@ impl Render for PlayerView {
                 .children(turning)
                 .children(said)
         });
+        // What the pointer does on the picture is heard by an element in front of it, all
+        // over it. On a Mac the picture is a view of the system's inside the window
+        // (`gpui::NativeView`), which keeps the pointer from whatever is behind it: heard
+        // by the element all of this is in, a click on the picture did nothing there, nor
+        // a wheel, nor did moving the pointer bring the controls.
+        let over_picture = div()
+            .id("over-picture")
+            .absolute()
+            .inset_0()
+            // A pointer's button for going back is the key for it.
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                |_, window, cx| window.dispatch_action(Box::new(keys::Back), cx),
+            )
+            .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
+            .on_hover(cx.listener(|this, on: &bool, _, _| this.on_picture = *on))
+            .on_scroll(cx.listener(|this, event, _, cx| this.wheel(event, cx)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    // With a list open, a click beside it only closes it.
+                    if this.menu.take().is_some() {
+                        return cx.notify();
+                    }
+                    // A double click is two clicks, so the pause it toggled is back where it was.
+                    if event.click_count == 2 {
+                        this.toggle_fullscreen(window, cx);
+                    }
+                    this.press(PlaybackCommand::TogglePause, cx);
+                }),
+            );
         let picture = self.picture.as_ref();
         // Where the picture is below the window, the window paints nothing over it.
         let see_through = picture.is_some_and(Picture::shows_through_the_window);
@@ -2713,31 +2776,10 @@ impl Render for PlayerView {
                     cx.emit(Back);
                 }
             }))
-            // A pointer's button for going back is the key for it.
-            .on_mouse_down(
-                MouseButton::Navigate(NavigationDirection::Back),
-                |_, window, cx| window.dispatch_action(Box::new(keys::Back), cx),
-            )
-            .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
-            .on_hover(cx.listener(|this, on: &bool, _, _| this.on_picture = *on))
-            .on_scroll(cx.listener(|this, event, _, cx| this.wheel(event, cx)))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                    // With a list open, a click beside it only closes it.
-                    if this.menu.take().is_some() {
-                        return cx.notify();
-                    }
-                    // A double click is two clicks, so the pause it toggled is back where it was.
-                    if event.click_count == 2 {
-                        this.toggle_fullscreen(window, cx);
-                    }
-                    this.press(PlaybackCommand::TogglePause, cx);
-                }),
-            )
             .when(!see_through, |root| root.bg(gpui::black()))
             .children(picture.and_then(Picture::element))
             // Drawn after the video and above it: the controls are GPUI's.
+            .child(over_picture)
             .children(middle)
             .children(heading)
             .children(controls)
@@ -4925,7 +4967,7 @@ mod tests {
             "--shot",
             "out.png",
             "--keys",
-            "space wait:1.5 f type:a/B point:300,-26.5 pad:accept pad:lb hold:a.mkv drop:b/c.mkv close quit",
+            "space wait:1.5 f type:a/B point:300,-26.5 click:10,-20 pad:accept pad:lb hold:a.mkv drop:b/c.mkv close quit",
             "--frames",
         ]);
         assert_eq!(
@@ -4939,6 +4981,7 @@ mod tests {
                     Step::Key(Keystroke::parse("f").unwrap()),
                     Step::Type("a/B".to_owned()),
                     Step::Point(300., -26.5),
+                    Step::Click(10., -20.),
                     Step::Pad(pad::Button::Accept),
                     Step::Pad(pad::Button::LeftBumper),
                     Step::Hold("a.mkv".into()),

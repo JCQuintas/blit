@@ -93,7 +93,7 @@ Jellyfin client on GPUI (desktop + web).
   one in six on the Mac's 120 Hz display whatever is drawn, docs/decisions/0054).
 - `--keys "space right"` with `--check` presses those keys halfway through; `wait:<seconds>`,
   `type:<text>`, `point:<x>,<y>` (moves the pointer there; a negative number counts from the
-  right or the bottom, and the seek bar is at `-34`), `pad:<button>` (a press on a game
+  right or the bottom, and the seek bar is at `-34`), `click:<x>,<y>` (clicks there), `pad:<button>` (a press on a game
   controller: `accept`, `back`, `start`, `lb` and the rest of `Button::name` in
   `crates/app/src/pad.rs`), `hold:<path>` and `drop:<path>` (a file held over the middle
   of the window as one dragged from another program is, and let go of there; no spaces in

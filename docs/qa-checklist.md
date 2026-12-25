@@ -521,6 +521,10 @@ signing out and of one button's name. Not on Linux.
   play". Take it away again: as before. Drop it: it plays. Drop one while another plays.
   Drop a folder: its list. (Seen by a scripted run's `hold:` and `drop:`, which is GPUI's
   part of it; the system's part, a file really dragged from the Finder, is not.)
+- [ ] On a Mac, with the pointer on the picture (0067): a click pauses and another plays
+  on, a double click goes to full screen and back, the wheel turns the volume, moving the
+  pointer brings the controls back and they go again. (A click seen by a scripted run's
+  `click:`; the rest by hand only.) Then the keys: `space` still pauses after a click.
 - [ ] Close either program by the window's own button with `BLIT_LOG=warn` in a terminal:
   nothing is said (0067; it said "window not found" on a Mac). On Linux and Windows too,
   where nothing was changed.
