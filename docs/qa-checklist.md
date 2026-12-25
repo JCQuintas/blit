@@ -28,7 +28,8 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] Without `BLITFIN_SECRETS=file`: the token is in the system's keychain (Keychain Access on
   macOS, Seahorse or KWallet on Linux), and a second start reads it without asking, or asks
   once and then no more.
-- [ ] "More" on home, then "Sign out", by click: it asks, "Stay signed in" lit. That row
+- [ ] The face at the top right of home, then "Sign out", by click: it asks in the middle
+  of the window, "Stay signed in" lit. That one
   stays; "Sign out" brings the form back, and the next start shows the form too. (0057)
 - [ ] With only the address filled in, click "Or with a code…" (or shift-enter, or Y on a
   controller): a code shows. In Jellyfin's own web client, signed in, under the user's
@@ -47,7 +48,7 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] With a controller and nothing else: Y on the server found, the code typed on a
   phone, and home shows.
 - [ ] Two users: sign in as one, "Switch user" at home (ctrl-shift-s, or in the list that
-  "More", `m` and the controller's start button open), sign in as another. "Switch user" again: the first
+  the face at the top right, `m` and the controller's start button open), sign in as another. "Switch user" again: the first
   is offered and lit; enter, A, or a click is home as them, with their own "Continue
   watching". Quit and start: the one used last. (0040)
 - [ ] Two servers: the same, and each is offered with its own name.
@@ -142,10 +143,10 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   play an episode with an intro. "Skip intro" shows while it plays, bottom right; click
   it, or `enter`, or accept on a controller: the episode goes on right after the intro.
   At the credits "Skip credits" shows, and skipping them starts the next episode. (0046)
-- [ ] At the grid, open the list of things to do (`m`, "More", start on a controller) and
-  pick "Skip intros automatically: off". It says "on", the list still open. The next
+- [ ] At the grid, open the list of things to do (`m`, the face at the top right, start on a controller) and
+  pick "Skip intros and credits", its switch off. The switch goes on, the list still open. The next
   episode leaves its intro behind unasked; go back into it: it plays, and the card offers.
-  Quit and start: still so. Pick the row again: "off", and the card again. (0046, 0057)
+  Quit and start: still so. Pick the row again: off, and the card again. (0046, 0057)
 - [ ] Without such a server the stand-in does: `spikes/fixtures/segments_proxy.py`, as its
   first lines say. (0046)
 
@@ -468,8 +469,8 @@ signing out and of one button's name. Not on Linux.
 - [ ] A page about a movie half watched: "Resume from …", "Play from the start", "Mark
   watched", "Add to favourites", each by click. The marks change on the page at once.
 - [ ] A library: each of the bordered choices by click opens its list; a click beside the
-  list closes it and opens no card. Narrow the window under 900 points: they go, and
-  "More" has them.
+  list closes it and opens no card. Narrow the window under 640 points: they go, and
+  the list under the face at the top right has them.
 - [ ] Use a controller, then press a key: the line along the bottom is of keys again.
   Press a button: of buttons.
 - [ ] Stop the server while home shows, then open a library: what is wrong in a line of its
@@ -489,7 +490,7 @@ signing out and of one button's name. Not on Linux.
   enter and by a controller's buttons.
 - [ ] Hold the pointer's button down on a button, on a row of a list, on a card (0065): each
   is a step brighter than under the pointer alone, a card's edge the accent. Seen in a
-  browser for "More" and a card, by a script. Are the steps enough to see, and not too much?
+  browser for the list of more and a card, by a script. Are the steps enough to see, and not too much?
 - [ ] In a library of many (0065): the bar at the right edge. Take it and drag, also with
   the pointer off it meanwhile; press beside it; let go over another window and come back.
   The same at home, on a page with many sections, in "Genre" of a big library, in the
@@ -563,7 +564,7 @@ where an icon shows.
 Seen in pictures of the page in three browsers, and on macOS of home at one step and of a
 line of subtitles at two. Not on Linux, and on no television.
 
-- [ ] On a television, from where one sits: "More", "Size", each of the six steps with a
+- [ ] On a television, from where one sits: the list of more (start), "Size", each of the six steps with a
   controller (left, right, and the button that accepts for the next). Everything grows,
   nothing is cut off, the cards still fill the width. Which step reads well from there?
 - [ ] At a big step make the window small: nothing grows past what fits, down to a window

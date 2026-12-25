@@ -12,12 +12,13 @@ use crate::{
     server::Kept,
 };
 use app::field::{Changed, TextField};
+use app::parts::{self, Fill, Mark};
 use app::theme;
-use app::{legend, pad, size, size::sized};
+use app::{Icon, legend, pad, size, size::sized};
 use futures::StreamExt as _;
 use gpui::{
-    App, Context, Div, Entity, EventEmitter, FocusHandle, KeyBinding, KeyDownEvent, MouseButton,
-    Stateful, Task, Window, actions, div, prelude::*, rgb,
+    App, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight, KeyBinding, KeyDownEvent,
+    MouseButton, Stateful, Task, Window, actions, div, prelude::*, px, rgb, rgba,
 };
 use jellyfin::NearbyServer;
 use std::{net::SocketAddr, time::Duration};
@@ -667,23 +668,27 @@ impl SignInForm {
             .filter(|(about, _)| *about == Some(index))
             .map(|(_, said)| said);
         // A password can be looked at while it is typed: with a board of keys on a
-        // television there is no other way to see a slip.
+        // television there is no other way to see a slip. An eye, lit while it shows.
         let reveal = (index == PASSWORD).then(|| {
             let revealed = self.fields[PASSWORD].read(cx).revealed();
+            let colour = if revealed {
+                theme::VOLT
+            } else {
+                theme::TEXT_QUIET
+            };
             div()
                 .id("reveal")
                 .debug_selector(|| "reveal".to_owned())
                 .flex_none()
                 .h_full()
-                .px_3()
+                .px(sized(12.))
                 .flex()
                 .items_center()
-                .gap_2()
-                .text_sm()
-                .text_color(rgb(theme::TEXT_QUIET))
+                .gap(sized(8.))
                 .cursor_pointer()
-                .hover(|style| style.text_color(rgb(theme::TEXT)))
-                .child(if revealed { "Hide" } else { "Show" })
+                .hover(|style| style.bg(rgba(theme::ROW_LIT)))
+                .active(|style| style.bg(rgba(theme::ROW_PRESSED)))
+                .child(Icon::Eye.sized(20., colour))
                 .children(legend::press(pad::Button::Select, cx))
                 .on_click(cx.listener(|this, _, _, cx| this.reveal(cx)))
         });
@@ -692,7 +697,7 @@ impl SignInForm {
             .debug_selector(|| format!("field-{index}"))
             .flex()
             .flex_col()
-            .gap_1()
+            .gap(sized(6.))
             // As the button goes down, which is when the field itself takes the keys.
             .on_mouse_down(
                 MouseButton::Left,
@@ -703,60 +708,101 @@ impl SignInForm {
             )
             .child(
                 div()
-                    .text_sm()
-                    .text_color(rgb(theme::TEXT_QUIET))
+                    .text_size(sized(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(theme::TEXT_SOFT))
                     .child(LABELS[index]),
             )
             .child(
                 div()
-                    .h(sized(36.))
+                    .h(sized(46.))
                     .flex()
                     .items_center()
-                    .rounded_md()
+                    .rounded(sized(8.))
                     .overflow_hidden()
-                    .bg(rgb(theme::SURFACE))
-                    .border_1()
-                    .border_color(rgb(if ringed {
-                        theme::ACCENT
-                    } else if wrong.is_some() {
-                        theme::WRONG
-                    } else {
-                        theme::LINE_STRONG
-                    }))
+                    .bg(rgb(theme::RAISED))
+                    // White and heavier around the one that is typed into.
+                    .map(|field| {
+                        if ringed {
+                            field.border_2().border_color(rgb(theme::WHITE))
+                        } else if wrong.is_some() {
+                            field.border_1().border_color(rgb(theme::WRONG))
+                        } else {
+                            field.border_1().border_color(rgb(theme::LINE_STRONG))
+                        }
+                    })
                     .child(self.fields[index].clone())
                     .children(reveal),
             )
             .children(wrong.map(|said| {
                 div()
                     .debug_selector(|| "wrong".to_owned())
-                    .text_sm()
+                    .text_size(sized(13.))
                     .text_color(rgb(theme::WRONG))
                     .child(said)
             }))
     }
 
-    /// One of what is offered, to click, or to be on with the keys and lit.
-    fn offer_box(&self, index: usize, label: String, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// Somebody who signed in from here before, to go back to: their face, their name
+    /// and where, to click, or to be on with the keys and have the line around.
+    fn who_box(
+        &self,
+        index: usize,
+        kept: &Kept,
+        points: f32,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let on = self.picking == Some(index);
+        let face = div().child(parts::face(&kept.user, points));
         div()
             .id(("offer", index))
             .debug_selector(move || format!("offer-{index}"))
-            .px_2()
-            .max_w(sized(340.))
-            .truncate()
-            .rounded_md()
-            .border_1()
-            .border_color(if self.picking == Some(index) {
-                rgb(theme::ACCENT)
-            } else {
-                rgb(theme::LINE)
-            })
+            .flex_none()
+            .w(sized(points + 16.))
+            .flex()
+            .flex_col()
+            .items_center()
             .cursor_pointer()
-            .hover(|style| style.bg(rgb(theme::RAISED)))
-            .active(|style| style.bg(rgb(theme::PRESSED)))
-            .child(label)
+            .hover(|style| style.opacity(0.85))
+            .active(|style| style.opacity(0.7))
+            .child(parts::ringed(face, on, points * 0.22))
+            .child(
+                div()
+                    .pt(sized(8.))
+                    .w_full()
+                    .truncate()
+                    .text_center()
+                    .text_size(sized(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(if on { theme::TEXT } else { theme::TEXT_SOFT }))
+                    .child(kept.user.clone()),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .truncate()
+                    .text_center()
+                    .text_size(sized(12.))
+                    .text_color(rgb(theme::TEXT_QUIET))
+                    .child(kept.server.clone()),
+            )
             .on_click(cx.listener(move |this, _, _, cx| this.pick(index, cx)))
     }
+
+    /// A server that answered on the network, to click, or to be on with the keys.
+    fn offer_box(&self, index: usize, label: String, cx: &mut Context<Self>) -> Stateful<Div> {
+        let chip = parts::chip(("offer", index), false)
+            .debug_selector(move || format!("offer-{index}"))
+            .max_w(sized(300.))
+            .child(Icon::Server.sized(16., theme::TEXT_SOFT))
+            .child(div().min_w_0().truncate().child(label))
+            .on_click(cx.listener(move |this, _, _, cx| this.pick(index, cx)));
+        parts::ringed(chip, self.picking == Some(index), 18.)
+    }
 }
+
+/// A window at least this wide has, beside the form, what the program is for.
+const WALL_FROM: f32 = 760.;
 
 impl Render for SignInForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -795,31 +841,20 @@ impl Render for SignInForm {
         let kind = cx
             .try_global::<pad::InUse>()
             .map_or(pad::Kind::default(), |in_use| in_use.0);
-        let submit = div()
-            .id("submit")
+        // Beside the form, where there is room: whose program this is, and who was here.
+        let width = f32::from(window.viewport_size().width) / size::times(window);
+        let walled = width >= WALL_FROM && !typing;
+        // The one button of the screen. Sent off, it says so and is nothing to press.
+        let submit = parts::button("submit", if self.busy { Fill::Plain } else { Fill::White })
             .debug_selector(|| "submit".to_owned())
-            .h(sized(36.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_md()
+            .w_full()
             // Dimmer while enter would take what is offered and lit instead.
-            .bg(if self.busy {
-                rgb(theme::LINE)
-            } else if self.picking.is_some() {
-                rgb(theme::ACCENT_DIM)
-            } else {
-                rgb(theme::ACCENT_FILL)
+            .when(self.picking.is_some() && !self.busy, |button| {
+                button.opacity(0.6)
             })
-            // Sent off, it says so and is nothing to press.
-            .when(!self.busy, |button| {
-                button
-                    .cursor_pointer()
-                    .hover(|style| style.bg(rgb(theme::ACCENT_FILL_OVER)))
-                    .active(|style| style.bg(rgb(theme::ACCENT_DIM)))
+            .when(self.busy, |button| {
+                button.text_color(rgb(theme::TEXT_QUIET))
             })
-            .when(self.busy, |button| button.text_color(rgb(theme::TEXT_SOFT)))
-            .gap_2()
             .child(if self.busy {
                 "Signing in…"
             } else {
@@ -833,58 +868,75 @@ impl Render for SignInForm {
                     .flatten(),
             )
             .on_click(cx.listener(|this, _, _, cx| this.submit(cx)));
+        let soft = rgb(theme::TEXT_SOFT);
         let quiet = rgb(theme::TEXT_QUIET);
-        let with_code = div()
-            .id("with-code")
+        let with_code = parts::button("with-code", Fill::Plain)
             .debug_selector(|| "with-code".to_owned())
-            .flex()
-            .items_center()
-            .gap_2()
-            .text_sm()
-            .text_color(rgb(theme::ACCENT))
-            .cursor_pointer()
-            .hover(|style| style.underline())
-            .child("Or with a code (Quick Connect)")
+            .w_full()
+            .child(Icon::Code.sized(18., theme::TEXT))
+            .child("Use a code from another device")
             .children(legend::press(pad::Button::North, cx))
             .on_click(cx.listener(|this, _, _, cx| this.by_code(cx)));
+        let rule = || div().flex_1().h(px(1.)).bg(rgb(theme::LINE));
+        let or = div()
+            .flex()
+            .items_center()
+            .gap(sized(12.))
+            .text_size(sized(13.))
+            .text_color(quiet)
+            .child(rule())
+            .child("or")
+            .child(rule());
+        let heading = |words: &'static str| {
+            div()
+                .text_size(sized(22.))
+                .font_weight(FontWeight::BOLD)
+                .child(words)
+        };
         // A code on screen takes the place of the fields: there is nothing to fill in.
         let waiting = self.code.clone().map(|code| {
+            // A box to a character: to read from across a room, and to type one by one.
+            let boxes = code.chars().map(|character| {
+                div()
+                    .w(sized(40.))
+                    .h(sized(52.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(sized(8.))
+                    .bg(rgb(theme::RAISED))
+                    .text_size(sized(28.))
+                    .font_weight(FontWeight::BOLD)
+                    .child(character.to_string())
+            });
+            let give_up = parts::button("give-up", Fill::Plain)
+                .debug_selector(|| "give-up".to_owned())
+                .child("Give up")
+                .children(legend::press(pad::Button::Back, cx))
+                .on_click(cx.listener(|this, _, _, cx| this.cancel(cx)));
             [
-                div().text_xl().child("Sign in with a code"),
-                div().text_sm().text_color(quiet).child(
+                heading("Sign in with a code"),
+                div().text_color(soft).child(
                     "On a device that is signed in to this server, open Quick Connect and enter",
                 ),
                 div()
                     .debug_selector(|| "code".to_owned())
-                    .text_3xl()
-                    .child(code),
+                    .py(sized(4.))
+                    .flex()
+                    .gap(sized(6.))
+                    .children(boxes),
                 div()
                     .flex()
                     .items_center()
-                    .gap_3()
-                    .text_sm()
-                    .text_color(quiet)
-                    .child("Waiting to be let in.")
+                    .gap(sized(12.))
+                    .child(parts::waiting(Mark::Blitfin, 20.))
                     .child(
                         div()
-                            .id("give-up")
-                            .debug_selector(|| "give-up".to_owned())
-                            .h(sized(32.))
-                            .px_3()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(rgb(theme::LINE_STRONG))
-                            .text_color(rgb(theme::TEXT))
-                            .cursor_pointer()
-                            .hover(|style| style.bg(rgb(theme::RAISED)))
-                            .active(|style| style.bg(rgb(theme::PRESSED)))
-                            .child("Give up")
-                            .children(legend::press(pad::Button::Back, cx))
-                            .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
-                    ),
+                            .flex_1()
+                            .text_color(quiet)
+                            .child("Waiting to be let in."),
+                    )
+                    .child(give_up),
             ]
         });
         let coded = waiting.is_some();
@@ -896,27 +948,47 @@ impl Render for SignInForm {
             &PAD_LEGEND
         };
         // What is offered, each to be clicked: who was here before, then the servers that
-        // answered. One row to the keys, two lines to the eye.
+        // answered. One row to the keys, two to the eye.
+        let face = if walled { 84. } else { 56. };
         let was_here: Vec<_> = (self.kept.iter().enumerate())
-            .map(|(index, kept)| {
-                let label = format!("{} · {}", kept.user, kept.server);
-                self.offer_box(index, label, cx)
-            })
+            .map(|(index, kept)| self.who_box(index, kept, face, cx))
             .collect();
+        let back = !was_here.is_empty() && !coded;
         let found: Vec<_> = (self.nearby.iter().enumerate())
             .map(|(index, server)| self.offer_box(self.kept.len() + index, server.name.clone(), cx))
             .collect();
-        let offered = |title: &'static str, boxes: Vec<Stateful<Div>>| {
+        // On the wall the faces stand under words of the wall's own size.
+        let offered = |title: Option<&'static str>, boxes: Vec<Stateful<Div>>| {
             (!boxes.is_empty() && !typing && !coded).then(|| {
                 div()
                     .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .text_sm()
-                    .child(div().text_color(quiet).child(title))
-                    .children(boxes)
+                    .flex_col()
+                    .gap(sized(10.))
+                    .children(title.map(|title| {
+                        div()
+                            .text_size(sized(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(soft)
+                            .child(title)
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_start()
+                            // Room for the line around the one the keys are on.
+                            .p(sized(6.))
+                            .gap(sized(12.))
+                            .children(boxes),
+                    )
             })
+        };
+        let was_here = offered((!walled).then_some("Who is watching?"), was_here);
+        let found = offered(Some("On this network"), found);
+        let (on_wall, in_form) = if walled {
+            (vec![was_here, found], vec![])
+        } else {
+            (vec![], vec![was_here, found])
         };
         // How big everything is drawn, in the corner, for somebody at a controller: a
         // television is met here first, and the list that has this is behind signing in.
@@ -929,12 +1001,12 @@ impl Render for SignInForm {
             });
             div()
                 .absolute()
-                .top_3()
-                .right_4()
+                .top(sized(16.))
+                .right(sized(20.))
                 .flex()
                 .items_center()
-                .gap_2()
-                .text_sm()
+                .gap(sized(8.))
+                .text_size(sized(13.))
                 .text_color(quiet)
                 .child("Size")
                 .child(size::steps("size-steps", size::picked(cx).screen(), pick))
@@ -942,19 +1014,40 @@ impl Render for SignInForm {
                 .children(legend::press(pad::Button::RightBumper, cx))
         });
         let form = div()
-            .w(sized(360.))
+            .w_full()
+            .max_w(sized(400.))
+            // In the middle of its panel while there is room, and from the top when not.
+            .m_auto()
+            .px(sized(32.))
+            .py(sized(24.))
             .flex()
             .flex_col()
-            .gap_4()
+            .gap(sized(14.))
             // The board takes the room of the heading and the button while it is there.
             .when(!typing && !coded, |form| {
-                form.child(div().text_xl().child("Sign in to a Jellyfin server"))
+                form.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(sized(2.))
+                        .child(heading("Sign in"))
+                        .child(div().text_color(quiet).child("to a Jellyfin server")),
+                )
             })
-            .children(offered("Signed in before:", was_here))
-            .children(offered("Found on this network:", found))
-            .when(!coded, |form| form.children(fields))
+            .children(in_form.into_iter().flatten())
+            // Over the board of keys there is room for the one field that is typed into.
+            .when(!coded, |form| {
+                let current = self.current;
+                form.children(
+                    (fields.into_iter().enumerate())
+                        .filter(|(index, _)| !typing || *index == current)
+                        .map(|(_, field)| field),
+                )
+            })
             .when(!typing && !coded, |form| {
-                form.child(submit).child(with_code)
+                form.child(div().pt(sized(4.)).child(submit))
+                    .child(or)
+                    .child(with_code)
             })
             .children(waiting.into_iter().flatten())
             // What a controller's buttons do here, once one has been used.
@@ -965,17 +1058,54 @@ impl Render for SignInForm {
                     .flatten()
                     .map(|line| line.flex_wrap()),
             )
-            .child(
+            .children((!note.is_empty()).then(|| {
                 div()
-                    .h(sized(40.))
-                    .text_sm()
+                    .text_size(sized(13.))
                     .text_color(if wrong {
                         rgb(theme::WRONG)
                     } else {
                         rgb(theme::TEXT_QUIET)
                     })
-                    .child(note),
-            );
+                    .child(note)
+            }));
+        // The wall: what the program is for, or who was here, to go back to.
+        let wall = walled.then(|| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .relative()
+                .overflow_hidden()
+                // The mark again, across the wall and faint.
+                .child(
+                    div()
+                        .absolute()
+                        .top(sized(-60.))
+                        .right(sized(-80.))
+                        .opacity(0.07)
+                        .child(parts::mark(Mark::Blitfin, 560.)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(sized(48.))
+                        .right(sized(48.))
+                        .bottom(sized(48.))
+                        .flex()
+                        .flex_col()
+                        .gap(sized(18.))
+                        .child(parts::wordmark(Mark::Blitfin, 28.))
+                        .child(parts::title(
+                            if back {
+                                "Who is watching?"
+                            } else {
+                                "Your films and shows, from your own server."
+                            },
+                            40.,
+                        ))
+                        .children(on_wall.into_iter().flatten()),
+                )
+        });
         div()
             .size_full()
             .relative()
@@ -984,7 +1114,6 @@ impl Render for SignInForm {
             .bg(rgb(theme::GROUND))
             .text_color(rgb(theme::TEXT))
             .track_focus(&self.focus)
-            .children(sizing)
             .key_context(if coded {
                 WAITING
             } else if typing {
@@ -1012,13 +1141,31 @@ impl Render for SignInForm {
                 this.key_down(event, window, cx);
             }))
             .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(form),
+                div().flex_1().min_h_0().flex().children(wall).child(
+                    div()
+                        .id("form")
+                        .h_full()
+                        .flex()
+                        .flex_col()
+                        .overflow_y_scroll()
+                        // A panel of its own beside the wall, and all there is
+                        // without one.
+                        .map(|panel| {
+                            if walled {
+                                panel
+                                    .flex_none()
+                                    .w(sized(420.))
+                                    .bg(rgb(theme::SHELF))
+                                    .border_l_1()
+                                    .border_color(rgb(theme::LINE))
+                            } else {
+                                panel.flex_1()
+                            }
+                        })
+                        .child(form),
+                ),
             )
+            .children(sizing)
             .children(self.keyboard.map(|keyboard| {
                 keyboard.render(kind, true, |row, column| {
                     Box::new(cx.listener(move |this, _, _, cx| {

@@ -11,6 +11,7 @@ pub mod legend;
 pub mod logging;
 mod on_top;
 pub mod pad;
+pub mod parts;
 mod picture;
 pub mod scrollbar;
 mod seek_bar;

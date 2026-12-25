@@ -8,15 +8,16 @@ use crate::{
     server::{self, ByCode, Connection, Listed, Playing, Refused},
     sign_in::{self, Filled, SignInForm},
 };
+use app::parts::{self, Fill, Mark};
 use app::{
-    Back, Check, Finished, PlayerOptions, PlayerView, Request, legend, pad, size, size::sized,
-    theme,
+    Back, Check, Finished, Icon, PlayerOptions, PlayerView, Request, legend, pad, size,
+    size::sized, theme,
 };
 use domain::{ItemId, MediaItem, MediaKind, QueueItem};
 use futures::StreamExt as _;
 use gpui::{
-    App, Context, Entity, FocusHandle, KeyBinding, Keystroke, Modifiers, Subscription, Task,
-    Window, actions, div, prelude::*, rgb, rgba,
+    App, Context, Entity, FocusHandle, FontWeight, KeyBinding, Keystroke, Modifiers, Subscription,
+    Task, Window, actions, div, prelude::*, rgb,
 };
 use jellyfin::{ItemQuery, PlayOrder, RemoteCommand, RemoteKey};
 use platform::storage::KvStore as _;
@@ -709,14 +710,18 @@ impl Render for Root {
             _ => false,
         };
         size::fit(window, tall, cx);
+        // What is waited for: the mark, building itself, and under it what for.
         let line = |text: String, colour: u32| {
             div()
                 .size_full()
                 .flex()
+                .flex_col()
                 .items_center()
                 .justify_center()
+                .gap(sized(20.))
                 .bg(rgb(theme::GROUND))
                 .text_color(rgb(colour))
+                .child(parts::waiting(Mark::Blitfin, 56.))
                 .child(text)
         };
         // Each screen paints its own background: under the player there must be none where
@@ -737,33 +742,23 @@ impl Render for Root {
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap_4()
+                .gap(sized(20.))
                 .bg(rgb(theme::GROUND))
                 .track_focus(&self.failed)
                 .key_context(FAILED)
                 .on_action(cx.listener(|this, _: &GoOn, window, cx| this.browse(window, cx)))
+                .child(Icon::About.sized(36., theme::WRONG))
                 .child(
                     div()
                         .max_w(sized(520.))
                         .text_center()
-                        .text_color(rgb(theme::WRONG))
+                        .text_size(sized(18.))
                         .child(sentence(problem)),
                 )
                 .child(
-                    div()
-                        .id("go-on")
+                    parts::button("go-on", Fill::White)
                         .debug_selector(|| "go-on".to_owned())
-                        .h(sized(36.))
-                        .px_3()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .rounded_md()
-                        .bg(rgb(theme::ACCENT_FILL))
-                        .text_color(rgb(theme::WHITE))
-                        .cursor_pointer()
-                        .hover(|style| style.bg(rgb(theme::ACCENT_FILL_OVER)))
-                        .active(|style| style.bg(rgb(theme::ACCENT_DIM)))
+                        .child(Icon::Home.sized(18., theme::INK))
                         .child("Go to home")
                         .children(legend::press_on_fill(pad::Button::Accept, cx))
                         .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx))),
@@ -780,21 +775,24 @@ impl Render for Root {
             Screen::Playing { player, .. } => player.clone().into_any_element(),
         };
         let said = self.said.as_ref().map(|(header, text, _)| {
-            let plate = div()
+            let plate = parts::panel()
                 .debug_selector(|| "said".to_owned())
-                .max_w_128()
-                .px_4()
-                .py_3()
-                .rounded_lg()
-                .bg(rgba(theme::OVER))
-                .border_1()
-                .border_color(rgb(theme::LINE))
-                .text_color(rgb(theme::TEXT))
+                .max_w(sized(480.))
+                .px(sized(18.))
+                .py(sized(12.))
                 .flex()
                 .flex_col()
-                .gap_1()
-                .children((!header.is_empty()).then(|| div().text_lg().child(header.clone())))
-                .children((!text.is_empty()).then(|| div().text_sm().child(text.clone())));
+                .gap(sized(2.))
+                .children(
+                    (!header.is_empty())
+                        .then(|| div().font_weight(FontWeight::BOLD).child(header.clone())),
+                )
+                .children((!text.is_empty()).then(|| {
+                    div()
+                        .text_size(sized(13.))
+                        .text_color(rgb(theme::TEXT_SOFT))
+                        .child(text.clone())
+                }));
             // Over the middle of the window's top, whatever is under it.
             div()
                 .absolute()

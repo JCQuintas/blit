@@ -2,7 +2,7 @@
    the window's width: 16 points in a window 960 points wide, which is how the programs' window
    opens, and the same picture on a television. Only what GPUI can draw is used: gradients of
    two stops, no blur behind things, no spacing of letters, no box turned or scaled. */
-@import url("https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap");
 
 :root {
   --ground: #0b0b0d; /* what everything stands on */
@@ -59,9 +59,9 @@ img { display: block; width: 100%; height: 100%; object-fit: cover; }
 :focus-visible { outline: var(--ring) solid var(--white); outline-offset: var(--ring); }
 
 /* ---- Words ---- */
-.display { font-weight: 800; font-stretch: 66%; font-size: 4rem; line-height: 0.9; text-transform: uppercase; }
+.display { font-weight: 800; font-stretch: 62%; font-size: 4rem; line-height: 0.9; text-transform: uppercase; }
 .display.mid { font-size: 3.25rem; }
-h1 { font-weight: 800; font-stretch: 72%; font-size: 2.25rem; line-height: 1; text-transform: uppercase; }
+h1 { font-weight: 800; font-stretch: 62%; font-size: 2.25rem; line-height: 1; text-transform: uppercase; }
 h2 { font-weight: 700; font-size: 1.125rem; line-height: 1.3; }
 .quiet { color: var(--text-quiet); }
 .soft { color: var(--text-soft); }
@@ -88,7 +88,7 @@ h2 { font-weight: 700; font-size: 1.125rem; line-height: 1.3; }
 .btn.wide { width: 100%; }
 .pad { /* a controller's button, on a thing it presses */
   min-width: 1.375rem; height: 1.375rem; padding: 0 0.3125rem; border-radius: 0.6875rem;
-  display: inline-grid; place-items: center; font-size: 0.75rem; font-weight: 800;
+  display: inline-grid; place-items: center; font-size: 0.75rem; font-weight: 700;
   background: var(--text); color: var(--volt-ink);
 }
 .btn.white .pad { background: var(--volt-ink); color: var(--white); }
@@ -102,7 +102,7 @@ h2 { font-weight: 700; font-size: 1.125rem; line-height: 1.3; }
   border: 1px solid var(--line-strong); border-radius: 0.25rem; padding: 0 0.375rem;
   font-size: 0.75rem; font-weight: 700; line-height: 1.25rem; color: var(--text-soft);
 }
-.new { background: var(--volt); color: var(--volt-ink); border-radius: 0.25rem; padding: 0 0.375rem; font-size: 0.6875rem; font-weight: 800; line-height: 1.125rem; }
+.new { background: var(--volt); color: var(--volt-ink); border-radius: 0.25rem; padding: 0 0.375rem; font-size: 0.6875rem; font-weight: 700; line-height: 1.125rem; }
 
 /* ---- The bar across the top ---- */
 .bar {
@@ -111,10 +111,10 @@ h2 { font-weight: 700; font-size: 1.125rem; line-height: 1.3; }
   background: linear-gradient(rgba(6, 6, 8, 0.86), rgba(6, 6, 8, 0));
 }
 .bar.solid { background: var(--ground); border-bottom: 1px solid var(--line); }
-.brand { display: flex; align-items: center; gap: 0.625rem; font-weight: 800; font-stretch: 112%; font-size: 1.375rem; line-height: 1; }
+.brand { display: flex; align-items: center; gap: 0.625rem; font-weight: 800; font-stretch: 112.5%; font-size: 1.375rem; line-height: 1; }
 .brand b { color: var(--volt); font-weight: inherit; }
 .nav { display: flex; gap: 0.25rem; }
-.nav a { position: relative; padding: 0.5rem 0.75rem; border-radius: 0.5rem; color: var(--text-soft); font-weight: 500; }
+.nav a { position: relative; padding: 0.5rem 0.75rem; border-radius: 0.5rem; color: var(--text-soft); font-weight: 600; }
 .nav a:hover { color: var(--text); background: var(--row-over); }
 .nav a[aria-current] { color: var(--text); font-weight: 700; }
 /* Three blocks under where the user is. */
@@ -136,8 +136,8 @@ h2 { font-weight: 700; font-size: 1.125rem; line-height: 1.3; }
 .scrim-b { inset: 52% 0 0 0; background: linear-gradient(0deg, var(--tint), transparent); }
 .scrim-r { position: absolute; inset: 0 0 0 60%; background: linear-gradient(270deg, rgba(11, 11, 13, 0.82), rgba(11, 11, 13, 0)); }
 .hero .say { position: absolute; left: var(--pad); bottom: 2.5rem; width: 31rem; display: flex; flex-direction: column; gap: 0.75rem; }
-.meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0.625rem; color: var(--text-soft); font-weight: 500; font-size: 0.875rem; }
-.score { display: inline-flex; align-items: center; gap: 0.1875rem; color: var(--volt); font-weight: 800; }
+.meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0.625rem; color: var(--text-soft); font-weight: 600; font-size: 0.875rem; }
+.score { display: inline-flex; align-items: center; gap: 0.1875rem; color: var(--volt); font-weight: 700; }
 .about { color: var(--text-soft); max-width: 27rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .actions { display: flex; align-items: center; gap: 0.625rem; margin-top: 0.375rem; }
 .pager { position: absolute; right: var(--pad); bottom: 2.75rem; display: flex; gap: 0.3125rem; }
@@ -161,7 +161,7 @@ h2 { font-weight: 700; font-size: 1.125rem; line-height: 1.3; }
 .tile:focus-visible { outline: none; }
 .tile:focus-visible .pic { outline: var(--ring) solid var(--white); outline-offset: var(--ring); }
 .pic .shade { position: absolute; inset: 45% 0 0 0; background: linear-gradient(0deg, rgba(0, 0, 0, 0.82), rgba(0, 0, 0, 0)); }
-.pic .name { position: absolute; left: 0.625rem; right: 0.625rem; bottom: 0.5rem; font-weight: 800; font-stretch: 66%; text-transform: uppercase; font-size: 1.375rem; line-height: 0.95; }
+.pic .name { position: absolute; left: 0.625rem; right: 0.625rem; bottom: 0.5rem; font-weight: 800; font-stretch: 62%; text-transform: uppercase; font-size: 1.375rem; line-height: 0.95; }
 .poster .pic .name { font-size: 1.5rem; bottom: 0.625rem; }
 .pic .has-progress { bottom: 1.125rem; }
 .pic .progress { position: absolute; left: 0.625rem; right: 0.625rem; bottom: 0.5rem; }
@@ -169,7 +169,7 @@ h2 { font-weight: 700; font-size: 1.125rem; line-height: 1.3; }
 .progress i { display: block; height: 100%; background: var(--volt); }
 .pic .at-top { position: absolute; top: 0.5rem; left: 0.5rem; right: 0.5rem; display: flex; justify-content: space-between; align-items: flex-start; }
 .seen { width: 1.375rem; height: 1.375rem; border-radius: 50%; background: var(--volt); color: var(--volt-ink); display: grid; place-items: center; }
-.count { min-width: 1.375rem; height: 1.375rem; padding: 0 0.3125rem; border-radius: 0.6875rem; background: var(--white); color: var(--volt-ink); display: grid; place-items: center; font-size: 0.75rem; font-weight: 800; }
+.count { min-width: 1.375rem; height: 1.375rem; padding: 0 0.3125rem; border-radius: 0.6875rem; background: var(--white); color: var(--volt-ink); display: grid; place-items: center; font-size: 0.75rem; font-weight: 700; }
 .cap { padding: 0.5rem 0.125rem 0; }
 .cap b { display: block; font-weight: 600; font-size: 0.875rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cap span { display: block; color: var(--text-quiet); font-size: 0.8125rem; }
@@ -200,11 +200,11 @@ label.over { display: block; font-size: 0.8125rem; font-weight: 600; color: var(
 /* ---- Panels: a menu, a list to pick from, a dialog ---- */
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 0.875rem; box-shadow: 0 1.25rem 3rem rgba(0, 0, 0, 0.55); padding: 0.5rem; }
 .group { padding: 0.75rem 0.75rem 0.25rem; font-size: 0.75rem; font-weight: 700; color: var(--text-quiet); }
-.row { display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 2.75rem; padding: 0.375rem 0.75rem; border-radius: 0.5rem; font-weight: 500; }
+.row { display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 2.75rem; padding: 0.375rem 0.75rem; border-radius: 0.5rem; font-weight: 600; }
 .row:hover, .row:focus-visible { background: var(--row-over); outline: none; }
 .row:active { background: var(--row-held); }
 .row > .sign { color: var(--text-quiet); }
-.row .end { margin-left: auto; display: flex; align-items: center; gap: 0.5rem; color: var(--text-quiet); font-weight: 500; }
+.row .end { margin-left: auto; display: flex; align-items: center; gap: 0.5rem; color: var(--text-quiet); font-weight: 600; }
 .row .tick { color: var(--volt); }
 .row.danger, .row.danger > .sign { color: var(--danger); }
 .row small { display: block; color: var(--text-quiet); font-size: 0.8125rem; font-weight: 400; }
@@ -244,7 +244,7 @@ label.over { display: block; font-size: 0.8125rem; font-weight: 600; color: var(
 .episode:hover, .episode:focus-visible { background: var(--row-over); outline: none; }
 .episode:focus-visible .pic { outline: var(--ring) solid var(--white); outline-offset: var(--ring); }
 .episode .pic { width: 11.5rem; flex: none; }
-.episode .n { width: 1.75rem; flex: none; text-align: center; font-weight: 800; font-stretch: 66%; font-size: 1.75rem; color: var(--text-quiet); }
+.episode .n { width: 1.75rem; flex: none; text-align: center; font-weight: 800; font-stretch: 62%; font-size: 1.75rem; color: var(--text-quiet); }
 .episode b { font-size: 1rem; }
 .episode p { color: var(--text-soft); font-size: 0.875rem; max-width: 34rem; }
 .episode .end { margin-left: auto; padding-right: 0.5rem; color: var(--text-quiet); font-weight: 600; font-size: 0.875rem; white-space: nowrap; }
@@ -305,7 +305,7 @@ label.over { display: block; font-size: 0.8125rem; font-weight: 600; color: var(
 .person:focus-visible .face, .person:focus-visible .add { outline: var(--ring) solid var(--white); outline-offset: var(--ring); }
 .person .add { width: 7.5rem; height: 7.5rem; border-radius: 22%; background: var(--raised); display: grid; place-items: center; color: var(--text-quiet); }
 .digits { display: flex; gap: 0.5rem; justify-content: center; }
-.digits b { width: 3rem; height: 4rem; border-radius: 0.5rem; background: var(--raised); display: grid; place-items: center; font-weight: 800; font-stretch: 72%; font-size: 2.25rem; }
+.digits b { width: 3rem; height: 4rem; border-radius: 0.5rem; background: var(--raised); display: grid; place-items: center; font-weight: 800; font-stretch: 62%; font-size: 2.25rem; }
 .dock { position: absolute; left: 50%; bottom: 2rem; transform: translateX(-50%); padding: 0.75rem; display: grid; gap: 0.5rem; }
 .dock .typed { height: 2.5rem; padding: 0 0.75rem; border-radius: 0.375rem; background: var(--ground); display: flex; align-items: center; gap: 0.125rem; font-size: 1.0625rem; }
 .dock .typed i { width: 0.125rem; height: 1.25rem; background: var(--volt); }
@@ -323,7 +323,7 @@ label.over { display: block; font-size: 0.8125rem; font-weight: 600; color: var(
 .start.held h1 { color: var(--volt); }
 .start .mark { margin-bottom: 1.5rem; }
 .start .btn { margin-top: 1.25rem; }
-.path { display: flex; align-items: center; gap: 0.375rem; color: var(--text-quiet); font-weight: 500; }
+.path { display: flex; align-items: center; gap: 0.375rem; color: var(--text-quiet); font-weight: 600; }
 .files { display: grid; gap: 0.125rem; margin: 0 -0.75rem; }
 .files .row { min-height: 3.25rem; font-size: 1rem; }
 .files .row.folder > .sign { color: var(--volt); }

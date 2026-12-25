@@ -145,10 +145,11 @@ impl SeekBar {
         Some(
             div()
                 .absolute()
-                .bottom(sized(42.))
+                .bottom(sized(52.))
                 .left(sized(left))
                 .p(sized(PICTURE_EDGE))
-                .bg(rgba(theme::OVER))
+                .rounded(sized(8.))
+                .bg(rgb(theme::WHITE))
                 .debug_selector(|| "seek-picture".to_owned())
                 .child(
                     // A window onto the sheet, which is moved so that the one picture shows.
@@ -156,6 +157,7 @@ impl SeekBar {
                         .relative()
                         .w(sized(PICTURE_WIDTH))
                         .h(sized(height))
+                        .rounded(sized(6.))
                         .overflow_hidden()
                         .child(
                             img(image)
@@ -223,33 +225,34 @@ pub(crate) fn clock(time: Duration) -> String {
 }
 
 /// How tall a line to drag is to the pointer, which is more than is drawn of it.
-pub(crate) const LINE_HEIGHT: f32 = 16.;
+pub(crate) const LINE_HEIGHT: f32 = 20.;
 
-/// A line to drag, `filled` of the way from its left end, with a knob there if `knob`. It
-/// fills what it is put in, which is [`LINE_HEIGHT`] tall.
-pub(crate) fn line(filled: f32, knob: bool) -> Div {
+/// A line to drag, `filled` of the way from its left end in `colour`, with a knob there if
+/// `knob`. It fills what it is put in, which is [`LINE_HEIGHT`] tall.
+pub(crate) fn line(filled: f32, knob: bool, colour: u32) -> Div {
     let line = || {
         div()
             .absolute()
-            .top(sized(6.))
+            .top(sized(7.5))
             .left_0()
-            .h(sized(4.))
+            .h(sized(5.))
             .rounded_full()
     };
     div()
         .absolute()
         .size_full()
         .child(line().right_0().bg(rgba(theme::TRACK)))
-        .child(line().w(relative(filled)).bg(rgb(theme::WHITE)))
+        .child(line().w(relative(filled)).bg(rgb(colour)))
         .children(knob.then(|| {
             div()
                 .absolute()
                 .top(sized(2.))
                 .left(relative(filled))
-                .ml(sized(-6.))
-                .size(sized(12.))
+                .ml(sized(-8.))
+                .size(sized(16.))
                 .rounded_full()
                 .bg(rgb(theme::WHITE))
+                .shadow_md()
         }))
 }
 
@@ -345,7 +348,14 @@ impl Render for SeekBar {
             (shown.as_secs_f32() / length.as_secs_f32()).clamp(0., 1.)
         });
         let view = cx.weak_entity();
-        let label = || div().flex_none().min_w(sized(40.)).text_sm();
+        let label = || {
+            div()
+                .flex_none()
+                .min_w(sized(44.))
+                .text_size(sized(13.))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(rgb(theme::TEXT_SOFT))
+        };
         // The time under the pointer, said above it.
         let pointed = self.drag.or(self.hover).zip(self.pointed_at());
         let times = times(window);
@@ -356,7 +366,7 @@ impl Render for SeekBar {
             let left = (bar * at - POINTED_WIDTH / 2.).clamp(0., (bar - POINTED_WIDTH).max(0.));
             div()
                 .absolute()
-                .bottom(sized(22.))
+                .bottom(sized(26.))
                 .left(sized(left))
                 .w(sized(POINTED_WIDTH))
                 .flex()
@@ -364,10 +374,12 @@ impl Render for SeekBar {
                 .debug_selector(|| "seek-time".to_owned())
                 .child(
                     div()
-                        .px_1()
-                        .rounded_sm()
-                        .bg(rgba(theme::OVER))
-                        .text_xs()
+                        .px(sized(8.))
+                        .rounded(sized(4.))
+                        .bg(rgba(theme::SCRIM_PLAYER))
+                        .text_size(sized(13.))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme::TEXT))
                         .child(clock(time)),
                 )
         });
@@ -375,7 +387,7 @@ impl Render for SeekBar {
             .flex()
             .flex_1()
             .items_center()
-            .gap_3()
+            .gap(sized(14.))
             .child(label().child(clock(shown)))
             .child(
                 // Taller than the line that is drawn, so it is easy to hit.
@@ -387,7 +399,7 @@ impl Render for SeekBar {
                     .debug_selector(|| "seek-track".to_owned())
                     // Something to take hold of, where there is a length to go along.
                     .when(length.is_some(), Styled::cursor_pointer)
-                    .child(line(filled, length.is_some()))
+                    .child(line(filled, length.is_some(), theme::VOLT))
                     .children(pointed)
                     .children(picture)
                     .when_some(length, |track, length| {
@@ -403,7 +415,12 @@ impl Render for SeekBar {
                         )
                     }),
             )
-            .child(label().child(length.map_or_else(|| "--:--".to_owned(), clock)))
+            .child(
+                label()
+                    .flex()
+                    .justify_end()
+                    .child(length.map_or_else(|| "--:--".to_owned(), clock)),
+            )
     }
 }
 

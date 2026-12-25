@@ -1,0 +1,81 @@
+# 0068: The look of a place to watch
+
+Status: accepted (2026-12-25). The owner, after ADR 0067's screens: "menus and design is
+still terrible. Design everything like a webapp, with proper branding and all, then
+translate the visuals into our app". Asked what was wrong: "No identity, Flat and empty,
+Bare text rows, Parts don't match", and "no "wow" factor, like if we are scrolling a
+netflix or similar web platform". Asked what it should be: "A finished product, Made for
+the TV". Asked what to keep: "Nothing is fixed". Where an earlier decision says how a
+thing looks, this one holds; what a thing does stays as it was decided, but for home and
+an item's page, below.
+
+## Decision
+
+- **The look is drawn as a page first**, in `design/`: every screen of both programs, with
+  made-up names and pictures, in a browser. It is where the look is tried and changed; the
+  programs follow it. `python3 -m http.server` in that folder shows it.
+- **A brand.** Each program has a mark of square blocks, as its icon has (Blit's a
+  triangle that plays, Blitfin's a fin), and its name written beside it. One colour is the
+  brand's, a yellow green (`theme::VOLT`): the mark, how far a thing was watched, what is
+  on. What is selected has a white line around it, a gap away, and the one button a
+  screen is about is white: both to find from across a room, on a ground that is nearly
+  black. Nothing else has a colour but what went wrong and a favourite's heart.
+- **Parts that match.** Screens are put together from `app::parts`: the mark, buttons (a
+  white one, glass ones over a picture, plain ones, a red one for what cannot be taken
+  back), round signs, the line around what is selected, panels with rows that have a sign,
+  a name and what is set, a switch, chips, what darkens a picture under words. A sign is
+  an `app::Icon`, a drawing in `crates/app/icons/`, in the colour it is given.
+- **Blitfin, as the platforms people know lay a library out.**
+  - A bar across the top: the name (to home), "Home" and the libraries, a search, and the
+    face of who is signed in. Over a picture it lets the picture through; over what
+    scrolled up under it, and over a library, it is solid.
+  - Home begins with what the selection is on, across the window: its picture, its name,
+    what is known of it, "Play" and "More info". Under it the sections are rows that go
+    sideways, one under the other. Up and down go from row to row and keep the place
+    along it, left and right stop at a row's ends. An item's page is laid out the same.
+    This is what a television's own screens do; a server of one's own has nothing to
+    feature but where one is.
+  - A library is its name, how many it has, "Filter" and "Sort", and a grid of posters
+    with their names under them.
+  - An item's page: its picture across the window, its name, its rating, year, length and
+    kind in one line, what it is about, who made it, and its buttons, the first white.
+  - The list of more hangs under the face, with who is signed in and where at its head.
+    What narrows a library and what orders it hang under their chips. A question (sign
+    out, mark all of a series) is asked in the middle of the window, the rest darker
+    behind it, its answers side by side.
+  - A face is five blocks by five, mirrored, in a colour of its own, both made from the
+    name: nobody's picture is fetched for it.
+- **Signing in** has the form at the right and, where the window has room, a wall at the
+  left: the brand and what the program is for, or, once somebody signed in from here,
+  "Who is watching?" and their faces to go back to. A code is shown a box to a character.
+  The board of keys is docked along the bottom with the one field that is typed into
+  above it.
+- **The player** darkens the picture's top and bottom for the name and the controls, has
+  the seek bar on a row of its own above the buttons, and its lists come in from the
+  side, from top to bottom, in parts with names.
+- **What a controller's buttons do** stands in a band of its own under the cards, not
+  over them.
+
+## What it leaves out
+
+- The page writes in Archivo. The programs write in the system's own font until its files
+  are in the repository: they come from outside, which the owner is asked about first.
+  A page in a browser has the one cut it brings (ADR 0055), so nothing is bold there
+  until then.
+- GPUI blurs nothing behind a panel and spaces no letters: panels are solid, and names in
+  capitals stand as the font sets them.
+- The page's row of letters beside a library is not built: the list of letters there
+  already is.
+- A series' page leads to its seasons through "Open", as before, and does not list
+  episodes itself.
+
+## How it was checked
+
+By pictures of scripted runs on a Mac, against the page's own: Blit's start, its list of
+files and the player with each of its lists; Blitfin's form (empty, filled in, with
+something missing, with somebody to go back to, with a code, with the board of keys),
+home at rest and by controller, a library of three and of 120, what narrows one, the list
+of more, the question before signing out, a search, a series, a season, an item's page
+with its people. The page in a browser signs in, opens a library and plays
+(`web/smoke.mjs`), and its form, home, a row, the list of more and an item's page were
+looked at (`web/look.mjs`). Not by hand on a television, and not on Linux or Windows.

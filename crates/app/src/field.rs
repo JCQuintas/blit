@@ -804,7 +804,7 @@ impl Element for TextElement {
                 point(left + caret_at, bounds.top()),
                 size(caret_width, bounds.size.height),
             ),
-            rgb(theme::TEXT),
+            rgb(theme::VOLT),
         );
         Some(Drawn {
             line,

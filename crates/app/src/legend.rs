@@ -4,9 +4,9 @@
 //! there when asked for, with `?`, as programs with keys have it: a key is otherwise said
 //! where the pointer rests on what it does, and in the menu bar where there is one.
 
-use gpui::{App, Div, actions, div, prelude::*, rgb, rgba};
+use gpui::{App, Div, FontWeight, actions, div, prelude::*, rgb, rgba};
 
-use crate::{pad, theme};
+use crate::{pad, size::sized, theme};
 
 actions!(
     legend,
@@ -77,10 +77,24 @@ pub fn line(buttons: &[(pad::Button, &str)], keys: &[(&str, &str)], cx: &App) ->
                 .to_owned()
             })
             .flex()
+            .flex_none()
             .items_center()
-            .gap_3()
-            .text_sm()
-            .children(pairs.into_iter().map(|(press, what)| pair(press, what))),
+            .gap(sized(18.))
+            .px(sized(16.))
+            .py(sized(8.))
+            .rounded(sized(12.))
+            .bg(rgba(theme::OVER))
+            .border_1()
+            .border_color(rgb(theme::LINE))
+            .text_size(sized(13.))
+            .children(pairs.into_iter().map(|(press, what)| {
+                let cap = if of_buttons {
+                    button(press)
+                } else {
+                    cap(press)
+                };
+                said(cap, what)
+            })),
     )
 }
 
@@ -88,42 +102,64 @@ pub fn line(buttons: &[(pad::Button, &str)], keys: &[(&str, &str)], cx: &App) ->
 /// controller is in use. Nothing otherwise: what a key does is not written on the thing.
 pub fn press(button: pad::Button, cx: &App) -> Option<Div> {
     cx.try_global::<pad::InUse>()
-        .map(|in_use| cap(in_use.0.label(button)))
+        .map(|in_use| self::button(in_use.0.label(button)))
 }
 
-/// The same on a button filled with the accent.
+/// The same on a button filled with white, where a light cap would not show.
 pub fn press_on_fill(button: pad::Button, cx: &App) -> Option<Div> {
-    cx.try_global::<pad::InUse>()
-        .map(|in_use| cap_on_fill(in_use.0.label(button)))
+    cx.try_global::<pad::InUse>().map(|in_use| {
+        self::button(in_use.0.label(button))
+            .bg(rgb(theme::INK))
+            .text_color(rgb(theme::WHITE))
+    })
 }
 
-/// One of them: what is pressed, as a cap, and beside it what that does.
+/// One of them: what is pressed, as a key's cap, and beside it what that does.
 pub fn pair(press: impl Into<gpui::SharedString>, what: impl Into<gpui::SharedString>) -> Div {
+    said(cap(press), what)
+}
+
+/// A cap, and beside it what pressing it does.
+fn said(cap: Div, what: impl Into<gpui::SharedString>) -> Div {
     div()
         .flex()
         .flex_none()
         .items_center()
-        .gap_1()
-        .child(cap(press))
-        .child(div().text_color(rgb(theme::TEXT_QUIET)).child(what.into()))
+        .gap(sized(6.))
+        .child(cap)
+        .child(div().text_color(rgb(theme::TEXT_SOFT)).child(what.into()))
 }
 
-/// A key or a button by its name, drawn as one.
-pub fn cap(press: impl Into<gpui::SharedString>) -> Div {
+/// The base of both caps: as high as it is wide at least, the name in its middle.
+fn capped(press: impl Into<gpui::SharedString>) -> Div {
     div()
-        .px_1()
-        .rounded_sm()
-        .border_1()
-        .border_color(rgb(theme::LINE_STRONG))
-        .text_color(rgb(theme::TEXT_SOFT))
+        .flex_none()
+        .min_w(sized(22.))
+        .h(sized(22.))
+        .px(sized(5.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(sized(12.))
+        .font_weight(FontWeight::BOLD)
         .child(press.into())
 }
 
-/// The same on a button filled with the accent, where a grey cap is hard to read.
-pub fn cap_on_fill(press: impl Into<gpui::SharedString>) -> Div {
-    cap(press)
-        .border_color(rgba(theme::ON_FILL_LINE))
-        .text_color(rgb(theme::WHITE))
+/// A key by its name, drawn as one: a frame.
+pub fn cap(press: impl Into<gpui::SharedString>) -> Div {
+    capped(press)
+        .rounded(sized(5.))
+        .border_1()
+        .border_color(rgb(theme::LINE_STRONG))
+        .text_color(rgb(theme::TEXT))
+}
+
+/// A controller's button by its name, drawn as one: round and light.
+pub fn button(press: impl Into<gpui::SharedString>) -> Div {
+    capped(press)
+        .rounded_full()
+        .bg(rgb(theme::TEXT))
+        .text_color(rgb(theme::INK))
 }
 
 #[cfg(test)]

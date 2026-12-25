@@ -158,7 +158,7 @@ pub fn times(window: &Window) -> f32 {
     window.rem_size() / px(UNIT)
 }
 
-/// The steps side by side to pick one of, each a bar higher than the one before, lit up to
+/// The steps side by side to pick one of, each a block as the marks are made of, lit up to
 /// the one that is picked: `at`. A click on one tells `pick` which, and goes no further.
 pub fn steps(
     name: &'static str,
@@ -169,28 +169,27 @@ pub fn steps(
     div()
         .flex_none()
         .flex()
-        .items_end()
+        .items_center()
         .debug_selector(move || name.to_owned())
         .children((0..STEPS).map(|step| {
             let pick = pick.clone();
-            // As high as the highest bar and wider than its own, to be easy to hit.
+            // Higher and wider than its block, to be easy to hit.
             div()
                 .id((name, step))
-                .h(sized(18.))
-                .px(sized(2.))
+                .h(sized(22.))
+                .px(sized(1.5))
                 .flex()
-                .items_end()
+                .items_center()
                 .cursor_pointer()
                 .child(
                     div()
-                        .w(sized(8.))
-                        .h(sized(6. + 2.4 * step as f32))
-                        .rounded_sm()
+                        .size(sized(10.))
+                        .rounded(sized(2.))
                         // The ones not lit stand out from a list over a picture too.
                         .bg(rgb(if step <= at {
-                            theme::ACCENT
+                            theme::VOLT
                         } else {
-                            theme::LINE_STRONG
+                            theme::PRESSED
                         })),
                 )
                 .on_click(move |_, window, cx| {

@@ -3,6 +3,7 @@ use crate::theme;
 use crate::{
     icons::{Icon, Icons},
     keys, pad,
+    parts::{self, Edge, Fill, Mark},
     picture::{self, Picture, TRANSPARENT_WINDOW},
     seek_bar::{self, SeekBar, SeekTo},
     sound::{self, Sound},
@@ -41,7 +42,7 @@ const STEP: Duration = Duration::from_secs(10);
 const VOLUME_STEPS: f32 = 20.;
 /// How long the line is that the volume is dragged along, in pixels before the display's
 /// scale.
-const VOLUME_WIDTH: f32 = 72.;
+const VOLUME_WIDTH: f32 = 80.;
 /// How fast it can play, 1 being as it was made.
 const SPEEDS: [f64; 7] = [0.5, 0.75, 1., 1.25, 1.5, 1.75, 2.];
 /// How long what a key just did stays said on the picture.
@@ -49,9 +50,16 @@ const SAID_FOR: Duration = Duration::from_millis(1200);
 /// How far a trackpad is stroked for one of those steps, in the same pixels. A wheel says
 /// its notches itself.
 const WHEEL_STEP: f32 = 24.;
-/// How much of the window's bottom the control bar takes with the space under it and a little
-/// above, in pixels before the display's scale.
-const CONTROLS_HEIGHT: f32 = 76.;
+/// How much of the window's bottom the controls take with the space under them and a little
+/// above, in pixels before the display's scale: the seek bar's row and the buttons' under it.
+const CONTROLS_HEIGHT: f32 = 108.;
+/// How far in from the window's edges the player's own things are.
+const EDGE: f32 = 24.;
+/// How wide a list beside the picture is.
+const SHEET: f32 = 352.;
+/// How big a button of the controls is to hit, and the one that pauses.
+const SIGN: f32 = 44.;
+const SIGN_PAUSE: f32 = 52.;
 /// How wide the window is while it is small and above the others, in the same pixels.
 const MINI_WIDTH: f32 = 400.;
 /// How small the window may be made, wide and high.
@@ -418,21 +426,21 @@ struct Tip(&'static str, &'static str, bool);
 /// the pointer, to its lower right, and over it only where the window ends: with this much
 /// more to it, it ends there from anywhere in the bar, and the name stands clear over the
 /// bar, not on the buttons beside.
-const TIP_LIFT: f32 = 44.;
+const TIP_LIFT: f32 = 56.;
 
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let name = div()
-            .px_2()
-            .py_1()
+            .px(sized(10.))
+            .py(sized(6.))
             .flex()
             .items_center()
-            .gap_2()
-            .rounded_md()
-            .bg(rgba(theme::OVER))
+            .gap(sized(8.))
+            .rounded(sized(8.))
+            .bg(rgb(theme::SURFACE))
             .border_1()
             .border_color(rgb(theme::LINE))
-            .text_sm()
+            .text_size(sized(13.))
             .text_color(rgb(theme::TEXT))
             .child(self.0)
             .child(crate::legend::cap(self.1));
@@ -1351,30 +1359,23 @@ impl PlayerView {
     /// The card that offers to skip the stretch that plays, where the one for what follows
     /// would be.
     fn skip_card(&self, segment: Segment, cx: &mut Context<Self>) -> Stateful<Div> {
-        div()
-            .id("skip")
+        let press = crate::legend::press_on_fill(pad::Button::Accept, cx);
+        let button = parts::button("skip", Fill::White)
             .debug_selector(|| "skip".to_owned())
-            .absolute()
-            .right_3()
-            .bottom(sized(68.))
-            .px_3()
-            .py_2()
-            .rounded_lg()
-            .cursor_pointer()
-            .bg(rgba(theme::OVER))
-            .hover(|style| style.bg(rgb(theme::LINE)))
-            .active(|style| style.bg(rgb(theme::PRESSED)))
-            .text_color(rgb(theme::TEXT))
-            .text_sm()
             // A click here is for the card, not for the picture behind it.
             .occlude()
             .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
-            .flex()
-            .items_center()
-            .gap_2()
+            .child(press.map_or_else(
+                || Icon::Skip.sized(20., theme::INK).into_any_element(),
+                IntoElement::into_any_element,
+            ))
             .child(skip_label(segment.kind))
-            .children(crate::legend::press(pad::Button::Accept, cx))
-            .on_click(cx.listener(|this, _, _, cx| this.skip(cx)))
+            .on_click(cx.listener(|this, _, _, cx| this.skip(cx)));
+        // Where the selection is while it is offered: what accepts does it.
+        parts::ringed(button, true, 8.)
+            .absolute()
+            .right(sized(EDGE))
+            .bottom(sized(CONTROLS_HEIGHT + 12.))
     }
 
     /// Makes what is playing the last: what follows it leaves the queue.
@@ -1402,57 +1403,62 @@ impl PlayerView {
     /// above the control bar, or where that would be.
     fn next_card(&self, title: String, seconds: u64, cx: &mut Context<Self>) -> Div {
         // What to press, for somebody at a controller, in the words of theirs.
-        let now = crate::legend::press(pad::Button::RightBumper, cx);
+        let now = crate::legend::press_on_fill(pad::Button::RightBumper, cx);
         let stay = crate::legend::press(pad::Button::Back, cx);
-        let choice = |name: &'static str, label: &'static str, press: Option<Div>| {
-            div()
-                .id(name)
+        let choice = |name: &'static str, fill: Fill| {
+            parts::button(name, fill)
                 .debug_selector(|| name.to_owned())
-                .px_2()
-                .py_1()
-                .flex()
-                .items_center()
-                .gap_2()
-                .rounded_md()
-                .cursor_pointer()
-                .bg(rgba(theme::ON_PICTURE))
-                .hover(|style| style.bg(rgba(theme::ON_PICTURE_HOVER)))
-                .active(|style| style.bg(rgba(theme::ON_PICTURE_PRESSED)))
-                .child(label)
-                .children(press)
+                .h(sized(36.))
+                .px(sized(14.))
+                .text_size(sized(14.))
         };
-        div()
+        parts::panel()
             .debug_selector(|| "next-up".to_owned())
             .absolute()
-            .right_3()
-            .bottom(sized(68.))
-            .max_w(sized(360.))
+            .right(sized(EDGE))
+            .bottom(sized(CONTROLS_HEIGHT + 12.))
+            .w(sized(340.))
+            .max_w_full()
             .flex()
             .flex_col()
-            .gap_2()
-            .p_3()
-            .rounded_lg()
-            .bg(rgba(theme::OVER))
+            .gap(sized(2.))
+            .p(sized(14.))
             .text_color(rgb(theme::TEXT))
-            .text_sm()
             // A click here is for the card, not for the picture behind it.
             .occlude()
             .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
             .child(
                 div()
+                    .text_size(sized(13.))
                     .text_color(rgb(theme::TEXT_QUIET))
                     .child(format!("Next in {seconds} s")),
             )
-            .child(title)
             .child(
                 div()
+                    .truncate()
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .child(title),
+            )
+            .child(
+                div()
+                    .mt(sized(10.))
                     .flex()
-                    .gap_2()
-                    .child(choice("next-now", "Play now", now).on_click(
-                        cx.listener(|this, _, _, cx| this.press(PlaybackCommand::Next, cx)),
-                    ))
+                    .gap(sized(8.))
                     .child(
-                        choice("next-stay", "Stop after this", stay)
+                        choice("next-now", Fill::White)
+                            .child(now.map_or_else(
+                                || Icon::Play.sized(16., theme::INK).into_any_element(),
+                                IntoElement::into_any_element,
+                            ))
+                            .child("Play now")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.press(PlaybackCommand::Next, cx);
+                            })),
+                    )
+                    .child(
+                        choice("next-stay", Fill::Plain)
+                            .children(stay)
+                            .child("Stop after this")
                             .on_click(cx.listener(|this, _, _, cx| this.stay(cx))),
                     ),
             )
@@ -1810,89 +1816,81 @@ impl PlayerView {
         }
     }
 
-    /// The open list: a check by what is on, the row the keys are on lit. No higher than the
-    /// window has room for above the control bar: the rest is scrolled to.
-    fn open_menu(&self, menu: Menu, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// The open list, beside the picture as high as the window: a check at the end of what
+    /// is on, a switch at the end of what goes on and off, the row the keys are on lit. What
+    /// has no room is scrolled to.
+    fn open_menu(&self, menu: Menu, cx: &mut Context<Self>) -> Stateful<Div> {
         let rows = self.menu_entries(menu).into_iter().enumerate();
         let rows = rows.map(|(index, row)| {
-            // Not seen where it is not on, but it keeps its place, so that the names line up.
-            let mark = Icon::Check
-                .element()
-                .size_4()
-                .text_color(rgb(theme::ACCENT))
-                .when(!row.on, |mark| mark.invisible());
-            let apart = row.is_steps();
             let steps = matches!(row.pick, MenuPick::SubtitleSize(_)).then(|| {
                 let pick = cx.listener(|this, step: &usize, _, cx| {
                     this.size_subtitles(Some(*step), cx);
                 });
                 crate::size::steps("subtitle-steps", self.sizes.subtitles(), pick)
             });
+            // What it stands at, at its end: a key as a key.
             let stands = row.stands.map(|stands| {
-                div()
-                    .flex_none()
-                    .text_color(rgb(theme::TEXT_QUIET))
-                    .child(stands)
-            });
-            let (selector, pick) = (row.selector, row.pick);
-            div()
-                .id(("menu-row", row.key))
-                .debug_selector(move || selector)
-                // As high as it is, however many there are: the list scrolls instead.
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .cursor_pointer()
-                // The row the keys are on has a ring; the pointer's only the shade.
-                .border_1()
-                .border_color(if index == self.menu_row {
-                    rgb(theme::ACCENT).into()
+                if row.pick == MenuPick::Keys {
+                    crate::legend::cap(stands)
                 } else {
-                    gpui::transparent_black()
-                })
-                .when(index == self.menu_row, |row| row.bg(rgba(theme::ROW_LIT)))
-                .hover(|style| style.bg(rgba(theme::ROW_LIT)))
-                .active(|style| style.bg(rgba(theme::ROW_PRESSED)))
-                .child(mark)
-                .child(div().flex_1().child(row.name))
-                // A line over a row of steps: what follows is no track to pick.
-                .when(apart, |row| {
-                    row.relative().mt_1().child(
-                        div()
-                            .absolute()
-                            .top(px(-3.))
-                            .left_2()
-                            .right_2()
-                            .h(px(1.))
-                            .bg(rgb(theme::LINE)),
-                    )
-                })
-                .children(steps)
-                .children(stands)
+                    div().flex_none().child(stands)
+                }
+            });
+            // What goes on and off says so with a switch; of what there is one to pick,
+            // the one that is on has the check.
+            let end = match row.pick {
+                MenuPick::Passthrough | MenuPick::Mini => Some(parts::switch(row.on)),
+                _ if row.on => Some(div().child(Icon::Check.sized(20., theme::VOLT))),
+                _ => None,
+            };
+            // Over the first of a kind, what kind; a line over what is no track to pick.
+            let group = match row.pick {
+                MenuPick::Quality(0) => Some(parts::group("Quality")),
+                MenuPick::Speed(_) => Some(parts::group("Playback")),
+                MenuPick::SubtitleSize(_) | MenuPick::Passthrough => Some(parts::rule()),
+                _ => None,
+            };
+            let (selector, pick) = (row.selector, row.pick);
+            let line = parts::row(("menu-row", row.key), index == self.menu_row)
+                .debug_selector(move || selector)
+                .child(div().flex_1().min_w_0().child(row.name))
+                .child(
+                    parts::row_end()
+                        .children(stands)
+                        .children(steps)
+                        .children(end),
+                )
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.menu_pick(pick, window, cx);
-                }))
+                }));
+            // One child for each row, whatever stands over it: the list is scrolled to a
+            // row by its place among them.
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .children(group)
+                .child(line)
         });
-        let rows: Vec<Stateful<Div>> = rows.collect();
+        let rows: Vec<Div> = rows.collect();
         div()
             .id("menu")
             .debug_selector(|| "menu".to_owned())
             .absolute()
-            .right_3()
-            .bottom(sized(68.))
-            .max_h(window.viewport_size().height - px(80. * crate::size::times(window)))
-            .min_w(sized(200.))
+            .top_0()
+            .bottom_0()
+            .right_0()
+            .w(sized(SHEET))
+            .max_w_full()
             .flex()
             .flex_col()
-            .p_1()
-            .rounded_lg()
+            .pt(sized(20.))
+            .pb(sized(12.))
+            .px(sized(12.))
             .bg(rgba(theme::OVER))
+            .border_l_1()
+            .border_color(rgb(theme::LINE))
             .text_color(rgb(theme::TEXT))
-            .text_sm()
             // A click here is for the list, not for what is behind it.
             .occlude()
             .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
@@ -1900,10 +1898,10 @@ impl PlayerView {
             .child(
                 div()
                     .flex_none()
-                    .px_3()
-                    .py_1()
-                    .text_xs()
-                    .text_color(rgb(theme::TEXT_QUIET))
+                    .px(sized(12.))
+                    .pb(sized(12.))
+                    .text_size(sized(18.))
+                    .font_weight(gpui::FontWeight::BOLD)
                     .child(menu.title()),
             )
             .child(crate::scrollbar::beside(
@@ -2150,58 +2148,72 @@ impl PlayerView {
 
     /// The top of the window: the way back if there is one, what plays, and what went wrong if
     /// anything did.
-    fn heading(&self, cx: &mut Context<Self>) -> Div {
-        let (says, keys) = self.said();
+    fn heading(&self, beside: f32, cx: &mut Context<Self>) -> Div {
         let status = self.status();
         let back = self.options.can_go_back.then(|| {
-            div()
-                .id("back")
+            parts::sign("back", Icon::Back, SIGN)
                 .debug_selector(|| "back".to_owned())
-                .p_1()
-                .rounded_md()
-                .bg(rgba(theme::OVER_THIN))
-                .cursor_pointer()
-                .hover(|style| style.bg(rgb(theme::LINE)))
-                .active(|style| style.bg(rgb(theme::PRESSED)))
                 // A click here is for the button, not for the picture behind it.
                 .occlude()
-                .child(Icon::Back.element().size_5().text_color(rgb(theme::TEXT)))
                 .tooltip(|_, cx| cx.new(|_| Tip("Back", "esc", false)).into())
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(Back)))
         });
         let plate = || {
             div()
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .bg(rgba(theme::OVER_THIN))
+                .px(sized(12.))
+                .py(sized(8.))
+                .rounded(sized(8.))
+                .bg(rgba(theme::OVER))
                 .text_color(rgb(theme::TEXT))
-                .text_sm()
+                .text_size(sized(14.))
         };
         div()
             .absolute()
-            .top_3()
-            .left_3()
-            .right_3()
+            .top_0()
+            .left_0()
+            .right(sized(beside))
+            // What is read here is read on the picture darkened towards the top.
+            .bg(parts::scrim(
+                Edge::Top,
+                rgba(theme::SCRIM_PLAYER),
+                rgba(theme::SCRIM_PLAYER_END),
+            ))
+            .pt(sized(16.))
+            .px(sized(EDGE - 8.))
+            .pb(sized(40.))
             .flex()
             .flex_col()
             .items_start()
-            .gap_1()
+            .gap(sized(10.))
+            .text_color(rgb(theme::TEXT))
             .child(
                 div()
                     .max_w_full()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap(sized(6.))
                     .children(back)
-                    // A long name is cut short, and what it is doing stays said after it.
+                    // A long name is cut short, and what it is doing stays said under it.
                     .child(
-                        plate()
+                        div()
                             .min_w_0()
+                            .px(sized(8.))
                             .flex()
-                            .child(div().min_w_0().truncate().child(self.title.clone()))
-                            .when(!status.is_empty(), |plate| {
-                                plate.child(div().flex_none().child(format!("  ·  {status}")))
+                            .flex_col()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(sized(18.))
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .child(self.title.clone()),
+                            )
+                            .when(!status.is_empty(), |name| {
+                                name.child(
+                                    div()
+                                        .text_size(sized(14.))
+                                        .text_color(rgb(theme::TEXT_SOFT))
+                                        .child(status),
+                                )
                             }),
                     ),
             )
@@ -2209,44 +2221,41 @@ impl PlayerView {
                 // Tried again by a click here, and by the keys and buttons that play where
                 // nothing plays any more.
                 let again = self.session.is_some().then(|| {
-                    div()
-                        .id("retry")
+                    parts::button("retry", Fill::Plain)
                         .debug_selector(|| "retry".to_owned())
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .px_2()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .text_color(rgb(theme::TEXT))
-                        .bg(rgba(theme::ROW_LIT))
-                        .hover(|style| style.bg(rgb(theme::LINE)))
-                        .active(|style| style.bg(rgb(theme::PRESSED)))
+                        .h(sized(32.))
+                        .px(sized(12.))
                         .occlude()
-                        .child(Icon::Again.element().size_4().text_color(rgb(theme::TEXT)))
+                        .child(Icon::Again.sized(16., theme::TEXT))
                         .child("Try again")
                         .on_click(cx.listener(|this, _, _, cx| this.retry(cx)))
                 });
                 plate()
+                    .ml(sized(8.))
                     .max_w_full()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap(sized(12.))
                     .child(div().min_w_0().text_color(rgb(theme::WRONG)).child(problem))
                     .children(again)
             }))
-            // What a controller's buttons do, while one is in use, or the keys when they
-            // are asked for.
-            .children(crate::legend::line(&says, &keys, cx).map(|line| {
-                // On as many lines as it takes: none of it is cut in a narrow window.
-                // It is read, as the controls are: on their ground.
-                plate()
-                    .bg(rgba(theme::OVER))
-                    .max_w_full()
-                    .overflow_hidden()
-                    .child(line.flex_wrap().gap_y_1())
-            }))
+    }
+
+    /// What a controller's buttons do, while one is in use, or the keys when they are
+    /// asked for: over the controls, on as many lines as it takes, so that none of it is
+    /// cut in a narrow window.
+    fn legend(&self, beside: f32, cx: &mut Context<Self>) -> Option<Div> {
+        let (says, keys) = self.said();
+        let line = crate::legend::line(&says, &keys, cx)?;
+        Some(
+            div()
+                .absolute()
+                .left(sized(EDGE))
+                .right(sized(EDGE + beside))
+                .bottom(sized(CONTROLS_HEIGHT + 12.))
+                .flex()
+                .child(line.flex_shrink(1.).flex_wrap().gap_y(sized(6.))),
+        )
     }
 
     /// The volume as a line to drag, as the seek bar is one: `level` of the way along.
@@ -2260,9 +2269,9 @@ impl PlayerView {
             .w(sized(VOLUME_WIDTH))
             .h(sized(seek_bar::LINE_HEIGHT))
             // Room for the knob at either end.
-            .mx_2()
+            .mx(sized(8.))
             .cursor_pointer()
-            .child(seek_bar::line(level, true))
+            .child(seek_bar::line(level, true, theme::WHITE))
             .child(
                 canvas(
                     |_, _, _| (),
@@ -2274,8 +2283,9 @@ impl PlayerView {
             .tooltip(|_, cx| cx.new(|_| Tip("Volume", "up down", true)).into())
     }
 
-    /// The bottom of the window: pause, the seek bar, sound, full screen.
-    fn controls(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// The bottom of the window: the seek bar across it, and under that the buttons, what
+    /// plays and how loud to the left, what can be picked and the window to the right.
+    fn controls(&self, beside: f32, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let state = self.session.as_ref().map(PlaybackSession::state);
         let playing = self.loaded().is_some_and(|state| !state.paused);
         let (volume, muted) = state.map_or((1., false), |state| (state.volume, state.muted));
@@ -2283,7 +2293,8 @@ impl PlayerView {
             .session
             .as_ref()
             .is_some_and(|session| session.queue().len() > 1);
-        let wide = window.viewport_size().width >= px(NARROW * crate::size::times(window));
+        let wide =
+            window.viewport_size().width >= px((NARROW + beside) * crate::size::times(window));
         // Each says what it is for and its key to the pointer that rests on it. The one
         // whose list is open is lit.
         let open = self.menu;
@@ -2294,44 +2305,15 @@ impl PlayerView {
                 "quality" => open == Some(Menu::Quality),
                 _ => false,
             };
-            div()
-                .id(name)
+            parts::sign(name, icon, if name == "pause" { SIGN_PAUSE } else { SIGN })
                 .debug_selector(|| name.to_owned())
-                .flex_none()
-                .p_2()
-                .rounded_md()
-                .cursor_pointer()
-                .when(lit, |button| button.bg(rgba(theme::ROW_LIT)))
-                .hover(|style| style.bg(rgba(theme::ROW_LIT)))
-                .active(|style| style.bg(rgba(theme::ROW_PRESSED)))
-                .child(icon.element().size_5().text_color(rgb(theme::TEXT)))
+                .when(lit, |button| button.bg(rgba(theme::ON_PICTURE)))
                 .tooltip(move |_, cx| cx.new(|_| Tip(says, key, true)).into())
         };
-        div()
-            .id("controls")
-            .absolute()
-            .left_3()
-            .right_3()
-            .bottom_3()
+        let buttons = div()
             .flex()
             .items_center()
-            .gap_1()
-            .px_2()
-            // As high as it was with smaller buttons: the seek bar keeps its place.
-            .py_1()
-            .rounded_lg()
-            .bg(rgba(theme::OVER))
-            .text_color(rgb(theme::TEXT))
-            // A click here is for the controls, not for what is behind them.
-            .occlude()
-            .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
-            // Leaving it is a sign of life like any: the bar goes a while after, not at
-            // once.
-            .on_hover(cx.listener(|this, on: &bool, _, cx| {
-                this.on_bar = *on;
-                this.wake(cx);
-            }))
-            .on_scroll(cx.listener(|this, event, _, cx| this.wheel(event, cx)))
+            .gap(sized(2.))
             // Offered when there is more than one thing to play.
             .children(several.then(|| {
                 button("previous", Icon::Previous, "Previous", "p").on_click(
@@ -2365,33 +2347,8 @@ impl PlayerView {
                 button("next", Icon::Next, "Next", "n")
                     .on_click(cx.listener(|this, _, _, cx| this.press(PlaybackCommand::Next, cx)))
             }))
-            .child(self.seek_bar.clone())
-            // Offered where there is a choice: a second audio track, any subtitles at all.
-            // Not in a narrow window, the small one above the others included, and neither
-            // is the sound's button: the seek bar would have no room left. Their keys and a
-            // controller's buttons still work.
-            .children(
-                (wide && self.offers(Menu::Tracks(TrackKind::Audio))).then(|| {
-                    button("audio", Icon::Audio, "Audio", "shift-a").on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.toggle_menu(Menu::Tracks(TrackKind::Audio), cx);
-                        },
-                    ))
-                }),
-            )
-            .children(
-                (wide && self.offers(Menu::Tracks(TrackKind::Subtitle))).then(|| {
-                    button("subtitles", Icon::Subtitles, "Subtitles", "shift-s").on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.toggle_menu(Menu::Tracks(TrackKind::Subtitle), cx);
-                        }),
-                    )
-                }),
-            )
-            .children(self.offers(Menu::Quality).then(|| {
-                button("quality", Icon::Quality, "Options", "shift-q")
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Quality, cx)))
-            }))
+            // The sound, not in a narrow window, the small one above the others included:
+            // its keys and a controller's buttons still work.
             .children(wide.then(|| {
                 if muted || volume <= 0. {
                     button("mute", Icon::Muted, "Sound on", "m")
@@ -2404,6 +2361,31 @@ impl PlayerView {
             }))
             // With the sound off the line is empty, whatever the volume waits at.
             .children(wide.then(|| Self::volume_bar(if muted { 0. } else { volume }, cx)))
+            .child(div().flex_1())
+            // Offered where there is a choice: any subtitles at all, a second audio track.
+            // Not in a narrow window either.
+            .children(
+                (wide && self.offers(Menu::Tracks(TrackKind::Subtitle))).then(|| {
+                    button("subtitles", Icon::Subtitles, "Subtitles", "shift-s").on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.toggle_menu(Menu::Tracks(TrackKind::Subtitle), cx);
+                        }),
+                    )
+                }),
+            )
+            .children(
+                (wide && self.offers(Menu::Tracks(TrackKind::Audio))).then(|| {
+                    button("audio", Icon::Audio, "Audio", "shift-a").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.toggle_menu(Menu::Tracks(TrackKind::Audio), cx);
+                        },
+                    ))
+                }),
+            )
+            .children(self.offers(Menu::Quality).then(|| {
+                button("quality", Icon::Options, "Options", "shift-q")
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Quality, cx)))
+            }))
             .child(
                 if picture::is_fullscreen(window) {
                     button("fullscreen", Icon::Windowed, "Leave full screen", "f")
@@ -2413,7 +2395,29 @@ impl PlayerView {
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.toggle_fullscreen(window, cx);
                 })),
-            )
+            );
+        div()
+            .id("controls")
+            .absolute()
+            .left(sized(EDGE - 8.))
+            .right(sized(EDGE - 8. + beside))
+            .bottom(sized(12.))
+            .flex()
+            .flex_col()
+            .gap(sized(4.))
+            .text_color(rgb(theme::TEXT))
+            // A click here is for the controls, not for what is behind them.
+            .occlude()
+            .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
+            // Leaving it is a sign of life like any: the controls go a while after, not at
+            // once.
+            .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                this.on_bar = *on;
+                this.wake(cx);
+            }))
+            .on_scroll(cx.listener(|this, event, _, cx| this.wheel(event, cx)))
+            .child(div().px(sized(8.)).flex().child(self.seek_bar.clone()))
+            .child(buttons)
     }
 
     /// A scripted run's verdict: prints what happened and shuts playback down. True if the
@@ -2612,9 +2616,32 @@ impl Render for PlayerView {
                 session.set_covered_bottom(covered);
             }
         }
-        let heading = shown.then(|| self.heading(cx));
-        let controls = shown.then(|| self.controls(window, cx));
-        let menu = self.menu.map(|menu| self.open_menu(menu, window, cx));
+        // A list open beside the picture takes that much of the window's width from
+        // what is over the picture, where there is that much to take.
+        let room = f32::from(window.viewport_size().width) / crate::size::times(window);
+        let beside = if self.menu.is_some() && room >= SHEET + SMALLEST.0 {
+            SHEET
+        } else {
+            0.
+        };
+        let heading = shown.then(|| self.heading(beside, cx));
+        let legend = shown.then(|| self.legend(beside, cx)).flatten();
+        let controls = shown.then(|| self.controls(beside, window, cx));
+        // What the controls are read on: the picture darkened towards the bottom.
+        let foot = shown.then(|| {
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .h(sized(CONTROLS_HEIGHT + 72.))
+                .bg(parts::scrim(
+                    Edge::Bottom,
+                    rgba(theme::SCRIM_PLAYER),
+                    rgba(theme::SCRIM_PLAYER_END),
+                ))
+        });
+        let menu = self.menu.map(|menu| self.open_menu(menu, cx));
         // An open list is in the same place and was asked for.
         let next = self.next_up().filter(|_| menu.is_none());
         let next = next.map(|(title, seconds)| self.next_card(title, seconds, cx));
@@ -2625,12 +2652,13 @@ impl Render for PlayerView {
         let said = self.said.clone().map(|said| {
             div()
                 .debug_selector(|| "said".to_owned())
-                .px_3()
-                .py_1()
-                .rounded_md()
+                .px(sized(16.))
+                .py(sized(8.))
+                .rounded(sized(12.))
                 .bg(rgba(theme::OVER))
                 .text_color(rgb(theme::TEXT))
-                .text_lg()
+                .text_size(sized(18.))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(said)
         });
         // Something that turns while there is nothing to see yet, or no more for now.
@@ -2641,12 +2669,13 @@ impl Render for PlayerView {
             Status::Idle => false,
         });
         let turning = (waiting && self.problem.is_none()).then(|| {
+            // The mark that plays, its blocks lit one column after another.
             div()
                 .debug_selector(|| "turning".to_owned())
-                .p_3()
-                .rounded_full()
+                .p(sized(18.))
+                .rounded(sized(18.))
                 .bg(rgba(theme::OVER_THIN))
-                .child(crate::icons::turning(32.))
+                .child(parts::waiting(Mark::Blit, 44.))
         });
         let middle = (said.is_some() || turning.is_some()).then(|| {
             div()
@@ -2656,7 +2685,7 @@ impl Render for PlayerView {
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap_2()
+                .gap(sized(12.))
                 .children(turning)
                 .children(said)
         });
@@ -2782,7 +2811,9 @@ impl Render for PlayerView {
             .child(over_picture)
             .children(middle)
             .children(heading)
+            .children(foot)
             .children(controls)
+            .children(legend)
             .children(next)
             .children(skip_card)
             .children(menu)

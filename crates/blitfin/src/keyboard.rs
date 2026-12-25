@@ -9,7 +9,7 @@
 
 use app::pad::{Button, Kind};
 use app::{size::sized, theme};
-use gpui::{App, ClickEvent, Div, Window, div, prelude::*, rgb};
+use gpui::{App, ClickEvent, Div, FontWeight, Window, div, prelude::*, rgb};
 
 /// How many keys a row has.
 const ACROSS: usize = 10;
@@ -137,28 +137,25 @@ impl Keyboard {
             div()
                 .id(("key", row * ACROSS + column))
                 .cursor_pointer()
-                // Not the key the board is on: that one keeps its own colour.
-                .when(!on, |key| {
-                    key.hover(|style| style.bg(rgb(theme::RAISED)))
-                        .active(|style| style.bg(rgb(theme::PRESSED)))
-                })
                 .on_click(click(row, column))
-                .h(sized(36.))
-                .w(sized(if wide { 92. } else { 44. }))
+                .h(sized(40.))
+                .w(sized(if wide { 100. } else { 48. }))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_md()
-                .border_1()
-                .border_color(if on {
-                    rgb(theme::ACCENT)
-                } else {
-                    rgb(theme::LINE)
-                })
-                .bg(if on {
-                    rgb(theme::ACCENT_DIM)
-                } else {
-                    rgb(theme::SURFACE)
+                .rounded(sized(8.))
+                // The key the board is on is white, as the one button of a screen is: to
+                // find from across a room.
+                .map(|key| {
+                    if on {
+                        key.bg(rgb(theme::WHITE))
+                            .text_color(rgb(theme::INK))
+                            .font_weight(FontWeight::BOLD)
+                    } else {
+                        key.bg(rgb(theme::RAISED))
+                            .hover(|style| style.bg(rgb(theme::LIT)))
+                            .active(|style| style.bg(rgb(theme::PRESSED)))
+                    }
                 })
                 .child(label)
         };
@@ -200,28 +197,34 @@ impl Keyboard {
             .debug_selector(|| "keyboard".to_owned())
             .flex_none()
             .w_full()
-            .p_2()
+            .py(sized(12.))
             .flex()
             .flex_col()
             .items_center()
             .gap(sized(4.))
             .bg(rgb(theme::SHELF))
-            .text_sm()
+            .border_t_1()
+            .border_color(rgb(theme::LINE))
             .children(characters)
             .child(wide)
-            // As the line along the bottom of other screens says it.
+            // As the line along the bottom of other screens says it: a controller's
+            // buttons, round.
             .child(
                 div()
-                    .pt_1()
+                    .pt(sized(8.))
                     .flex()
                     .items_center()
-                    .gap_3()
-                    .text_xs()
-                    .children(
-                        legend
-                            .into_iter()
-                            .map(|(press, what)| app::legend::pair(press, what)),
-                    ),
+                    .gap(sized(18.))
+                    .text_size(sized(13.))
+                    .children(legend.into_iter().map(|(press, what)| {
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(sized(6.))
+                            .child(app::legend::button(press))
+                            .child(div().text_color(rgb(theme::TEXT_SOFT)).child(what))
+                    })),
             )
     }
 }

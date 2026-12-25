@@ -93,7 +93,7 @@ Jellyfin client on GPUI (desktop + web).
   one in six on the Mac's 120 Hz display whatever is drawn, docs/decisions/0054).
 - `--keys "space right"` with `--check` presses those keys halfway through; `wait:<seconds>`,
   `type:<text>`, `point:<x>,<y>` (moves the pointer there; a negative number counts from the
-  right or the bottom, and the seek bar is at `-34`), `click:<x>,<y>` (clicks there), `pad:<button>` (a press on a game
+  right or the bottom, and the seek bar is at `-78`), `click:<x>,<y>` (clicks there), `pad:<button>` (a press on a game
   controller: `accept`, `back`, `start`, `lb` and the rest of `Button::name` in
   `crates/app/src/pad.rs`), `hold:<path>` and `drop:<path>` (a file held over the middle
   of the window as one dragged from another program is, and let go of there; no spaces in
@@ -103,7 +103,7 @@ Jellyfin client on GPUI (desktop + web).
   (docs/decisions/0018, 0032; `[` and `]` for slower and faster, and `shift-q` for the
   list of options, which has "Speed" after the qualities: docs/decisions/0063), the
   grid's in `crates/blitfin/src/browse.rs`. There `m` opens
-  the list of more, and `ctrl-shift-o` asks before it signs out, as `w` does on a series
+  the list of more (under the face at the top right, which is what to click for it), and `ctrl-shift-o` asks before it signs out, as `w` does on a series
   before it marks all of it: `down enter` after either (docs/decisions/0057). The list of
   more has "Size" fourth from its end (`m end up up up`, then `left`, `right` or `enter`):
   how big everything is drawn, in six steps (docs/decisions/0058); the form to sign in has
@@ -115,8 +115,9 @@ Jellyfin client on GPUI (desktop + web).
   The form's fields and the search's are `app::field` (docs/decisions/0064): `left`,
   `right`, `home` and `end` move the caret in them, so in a search (`/`) they go over the
   cards only after `down` or `enter` took the keys out of the field (`up` from the first
-  row puts them back, and a run says `keys=field` while they are in it). How many times
-  `down` it is from the top of home to the libraries depends on the window's width; `end` is
+  row puts them back, and a run says `keys=field` while they are in it). Home's
+  sections, and an item's page's, are rows that go sideways: one `down` from each to the
+  next, `left` and `right` along one and no further (docs/decisions/0068); `end` is
   the last card there, the server's folder for playlists, so `end left enter` opens the last
   library ("Stacks" on the test server) and `end left left left enter` the first, Movies;
   the server's folder for collections comes before that one (docs/decisions/0037).
@@ -189,6 +190,14 @@ Jellyfin client on GPUI (desktop + web).
   `spikes/fixtures/jellyfin_setup.py` makes the server pick up what was added, make the
   small pictures a seek bar shows (docs/decisions/0033), puts together a playlist
   ("Spike Mix") and a collection ("Spike Pair"), and makes a second user, `guest`.
+- How the programs look is drawn as a page first, in `design/` (docs/decisions/0068;
+  `python3 -m http.server` there shows it, every screen of both programs with made-up
+  names and pictures), and the screens are put together from the parts that page has:
+  `app::parts` (`crates/app/src/parts.rs`: the mark and the wordmark, buttons, the white
+  line around what is selected, panels and their rows, what darkens a picture under
+  words, a face for a name) and `app::Icon` for a sign (`crates/app/icons/`), not a
+  character. The brand's colour (`theme::VOLT`) is for the mark, for progress and for
+  what is on; what is selected, and the one button a screen is about, are white.
 - A screen writes out no colour: they have names in `crates/app/src/theme.rs`. Nor a
   length in pixels: `app::size::sized(points)`, which grows with the size picked, and
   arithmetic on the window's size divides it by `app::size::times` first

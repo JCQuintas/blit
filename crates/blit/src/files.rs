@@ -1,7 +1,12 @@
 //! The list Blit shows while it has nothing to play: the folders of one folder and the files
 //! in it that can be played, to pick from with the keys, the pointer or a controller.
 
-use app::{Icon, legend, pad, size::sized, theme};
+use app::{
+    Icon, legend, pad,
+    parts::{self, Mark},
+    size::sized,
+    theme,
+};
 use gpui::{
     App, Context, Div, EventEmitter, FocusHandle, KeyBinding, ScrollStrategy, Stateful, Task,
     UniformListScrollHandle, Window, actions, div, prelude::*, rgb, uniform_list,
@@ -18,10 +23,15 @@ actions!(
     ]
 );
 
+/// How far in from the window's sides a screen's own things begin, and a row's from the
+/// row's: the rows go that much further out, so that their words stand under the title.
+const SIDE: f32 = 48.;
+const IN_ROW: f32 = 12.;
+
 /// The key context of the list.
 const CONTEXT: &str = "Files";
 /// How high a row is, and how many a page up or down moves by.
-const ROW: f32 = 32.;
+const ROW: f32 = 52.;
 const PAGE: usize = 10;
 
 pub(crate) fn bind_keys(cx: &mut App) {
@@ -236,43 +246,24 @@ impl Files {
         rows.filter_map(|index| {
             let entry = self.entries.get(index)?;
             let on = index == self.selected;
-            // A folder by its sign, not by a colour that elsewhere says where the keys are.
-            let sign = if entry.folder {
-                Icon::Folder
-            } else {
-                Icon::Play
-            };
             let name = entry.name.clone();
-            let row = div()
-                .id(("file", index))
+            // A folder by its sign, in the programs' colour: it leads on.
+            let sign = if entry.folder {
+                Icon::Folder.sized(20., theme::VOLT)
+            } else {
+                Icon::Film.sized(20., theme::TEXT_QUIET)
+            };
+            // The row the keys are on is lit, as the one under the pointer is.
+            let row = parts::row(("file", index), on)
                 .h(sized(ROW))
-                .w_full()
-                // With the ring, as far in as the arrow up and the line of keys.
-                .px(sized(7.))
-                .flex()
-                .items_center()
-                .gap_2()
-                .rounded_md()
-                .text_sm()
-                .text_color(rgb(theme::TEXT))
-                .cursor_pointer()
-                // The row the keys are on has a ring; the pointer's only the shade.
-                .border_1()
-                .border_color(if on {
-                    rgb(theme::ACCENT).into()
-                } else {
-                    gpui::transparent_black()
-                })
-                .when(on, |row| row.bg(rgb(theme::RAISED)))
-                .hover(|style| style.bg(rgb(theme::RAISED)))
-                .active(|style| style.bg(rgb(theme::PRESSED)))
-                .child(
-                    sign.element()
-                        .flex_none()
-                        .size_4()
-                        .text_color(rgb(theme::TEXT_QUIET)),
-                )
+                .px(sized(IN_ROW))
+                .child(sign)
                 .child(div().min_w_0().truncate().child(name))
+                .children(
+                    entry
+                        .folder
+                        .then(|| parts::row_end().child(Icon::Forth.sized(16., theme::TEXT_QUIET))),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.selected = index;
                     this.open(cx);
@@ -287,10 +278,8 @@ impl Render for Files {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let words = |words: String, colour: u32| {
             div()
-                // As far in as a list's rows.
-                .px_4()
-                .py_3()
-                .text_sm()
+                .px(sized(SIDE))
+                .py(sized(12.))
                 .text_color(rgb(colour))
                 .child(words)
                 .into_any_element()
@@ -301,7 +290,7 @@ impl Render for Files {
             // Soon over, and said in no words: they would only flash.
             (None, false, _) => div().into_any_element(),
             (None, true, 0) => words(
-                "nothing to play in this folder".to_owned(),
+                "Nothing to play in this folder.".to_owned(),
                 theme::TEXT_QUIET,
             ),
             _ => {
@@ -312,9 +301,9 @@ impl Render for Files {
                 )
                 .track_scroll(&self.scroll)
                 .flex_1()
-                // The rows end where the bar begins.
-                .pl_2()
-                .pr(sized(app::scrollbar::WIDTH));
+                .pl(sized(SIDE - IN_ROW))
+                // The rows end as far from the bar as they begin from the window's side.
+                .pr(sized(SIDE - IN_ROW - app::scrollbar::WIDTH));
                 let scroll = self.scroll.0.borrow().base_handle.clone();
                 app::scrollbar::beside(list, "files-bar", &scroll)
                     .size_full()
@@ -329,6 +318,7 @@ impl Render for Files {
         let keys = [("enter", "open"), ("backspace", "up a folder")];
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .bg(rgb(theme::GROUND))
@@ -358,60 +348,68 @@ impl Render for Files {
                 gpui::MouseButton::Navigate(gpui::NavigationDirection::Back),
                 cx.listener(|this, _, _, cx| this.parent(cx)),
             )
+            // The program's name across the top, as every screen of it has.
             .child(
                 div()
                     .flex_none()
-                    .px_3()
-                    .pt_3()
-                    .pb_2()
+                    .h(sized(64.))
+                    .px(sized(SIDE))
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .text_color(rgb(theme::TEXT))
-                    // The way up a folder, for a pointer, which has no key for it.
-                    .child(
-                        div()
-                            .id("up")
-                            .debug_selector(|| "up".to_owned())
-                            .flex_none()
-                            .p_1()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .hover(|style| style.bg(rgb(theme::RAISED)))
-                            .active(|style| style.bg(rgb(theme::PRESSED)))
-                            .child(Icon::Up.element().size_5().text_color(rgb(theme::TEXT)))
-                            .on_click(cx.listener(|this, _, _, cx| this.parent(cx))),
-                    )
+                    .border_b_1()
+                    .border_color(rgb(theme::LINE))
+                    .child(parts::wordmark(Mark::Blit, 22.)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .px(sized(SIDE))
+                    .pt(sized(20.))
+                    .pb(sized(16.))
+                    .flex()
+                    .items_end()
+                    .gap(sized(14.))
                     // Its own name first, whole: a long way to it is cut at its far end.
                     .child(
-                        div()
-                            .flex_none()
-                            .debug_selector(|| "folder".to_owned())
-                            .child(match self.dir.file_name() {
+                        parts::title(
+                            match self.dir.file_name() {
                                 Some(name) => name.to_string_lossy().into_owned(),
                                 None if self.dir == disks() => "Drives".to_owned(),
                                 None => self.dir.display().to_string(),
-                            }),
+                            },
+                            36.,
+                        )
+                        .flex_none()
+                        .debug_selector(|| "folder".to_owned()),
                     )
                     .children(self.dir.parent().map(|parent| {
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_sm()
                             .text_color(rgb(theme::TEXT_QUIET))
                             .child(format!("in {}", parent.display()))
-                    })),
+                    }))
+                    // The way up a folder, for a pointer, which has no key for it.
+                    .child(
+                        parts::chip("up", false)
+                            .debug_selector(|| "up".to_owned())
+                            .ml_auto()
+                            .child(Icon::Up.sized(18., theme::TEXT))
+                            .child("Up")
+                            .on_click(cx.listener(|this, _, _, cx| this.parent(cx))),
+                    ),
             )
             .child(div().flex_1().min_h_0().child(body))
-            // For somebody at a controller, or when the keys are asked for.
+            // For somebody at a controller, or when the keys are asked for: over the foot
+            // of the list, in the middle.
             .children(legend::line(&says, &keys, cx).map(|line| {
                 div()
-                    .flex_none()
-                    .h(sized(32.))
-                    .px_4()
+                    .absolute()
+                    .bottom(sized(20.))
+                    .left_0()
+                    .right_0()
                     .flex()
-                    .items_center()
-                    .overflow_hidden()
+                    .justify_center()
                     .debug_selector(|| "legend".to_owned())
                     .child(line)
             }))

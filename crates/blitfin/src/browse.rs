@@ -8,6 +8,7 @@ use crate::{
     server::{Connection, Mark},
 };
 use app::field::{Changed, TextField};
+use app::parts::{self, Edge, Fill};
 use app::theme;
 use app::{Icon, legend, pad, size, size::sized};
 use domain::{
@@ -15,10 +16,10 @@ use domain::{
     UserData,
 };
 use gpui::{
-    AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, Image, ImageFormat,
-    KeyBinding, KeyDownEvent, MouseButton, NavigationDirection, ObjectFit, ScrollHandle,
-    ScrollStrategy, Stateful, Task, UniformListScrollHandle, Window, actions, div, img, prelude::*,
-    px, relative, rgb, rgba, uniform_list,
+    AnyElement, App, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, FontWeight, Image,
+    ImageFormat, KeyBinding, KeyDownEvent, MouseButton, NavigationDirection, ObjectFit,
+    ScrollHandle, ScrollStrategy, Stateful, Task, UniformListScrollHandle, Window, actions, div,
+    img, prelude::*, px, relative, rgb, rgba, uniform_list,
 };
 use images::{ImageRequest, Images, blurhash};
 use jellyfin::{ItemQuery, Only, SortBy};
@@ -79,8 +80,8 @@ const TYPING: &str = "BrowseTyping";
 /// list's.
 const CHOOSING: &str = "BrowseChoice";
 /// How high a row of such a list is, and how many show at once.
-const CHOICE_ROW: f32 = 30.;
-const CHOICE_ROWS: usize = 12;
+const CHOICE_ROW: f32 = 44.;
+const CHOICE_ROWS: usize = 10;
 
 pub(crate) fn bind_keys(cx: &mut App) {
     let context = Some(CONTEXT);
@@ -182,8 +183,8 @@ struct Shape {
 
 /// Two wide to three high, as posters are.
 const POSTER: Shape = Shape {
-    width: 150.,
-    height: 225.,
+    width: 108.,
+    height: 162.,
 };
 /// Sixteen to nine, as stills from an episode, backdrops and a library's picture are.
 const WIDE: Shape = Shape {
@@ -221,8 +222,18 @@ impl Shape {
 /// Room for two lines of a name, each this high.
 const NAME_HEIGHT: f32 = 2. * NAME_LINE;
 const NAME_LINE: f32 = 20.;
-const GAP: f32 = 16.;
-const EDGE: f32 = 24.;
+const GAP: f32 = 12.;
+/// How far from the window's edges everything begins.
+const EDGE: f32 = 48.;
+/// How high the bar across the top is.
+const BAR: f32 = 64.;
+/// How round the corners of a picture are.
+const CORNER: f32 = 8.;
+/// How many times a poster's shape it is drawn in a row that goes sideways, where there
+/// are fewer of them to a window than a grid has.
+const IN_ROW: f32 = 4. / 3.;
+/// A window at least this high has, at home, what the selection is on across its top.
+const HERO_FROM: f32 = 440.;
 
 /// A window less wide than this has no room at the top for a library's choices.
 const NARROW: f32 = 640.;
@@ -331,7 +342,7 @@ fn rows(sections: &[usize], columns: usize) -> Vec<Range<usize>> {
     for count in sections {
         let end = first + count;
         while first < end {
-            let next = (first + columns).min(end);
+            let next = first.saturating_add(columns).min(end);
             rows.push(first..next);
             first = next;
         }
@@ -351,9 +362,10 @@ fn vertical(rows: &[Range<usize>], selected: usize, down: bool) -> Option<usize>
 type Fetching = Pin<Box<dyn Future<Output = Result<Vec<u8>, String>>>>;
 type Fetch = Box<dyn Fn(ImageRequest) -> Fetching>;
 
-/// Which picture: the item it belongs to, which of its pictures, and its tag. Two seasons
-/// showing their series' picture show the same one.
-type PictureKey = (ItemId, ImageKind, String);
+/// Which picture: the item it belongs to, which of its pictures, its tag, and whether it
+/// is the big one that goes across the window. Two seasons showing their series' picture
+/// show the same one.
+type PictureKey = (ItemId, ImageKind, String, bool);
 
 /// A card's picture, in its two stages.
 struct Picture {
@@ -398,6 +410,9 @@ struct Level {
     details: Option<Details>,
     /// Where a page is scrolled to.
     page_scroll: ScrollHandle,
+    /// Where each row that goes sideways is scrolled to, by the name of its section: at
+    /// home and on a page.
+    rows: HashMap<String, ScrollHandle>,
     /// Which card is selected, counting all the level's cards as they are laid out.
     selected: usize,
     /// The user has moved the selection or picked something here. Until then the selection is
@@ -425,6 +440,7 @@ impl Level {
             about: None,
             details: None,
             page_scroll: ScrollHandle::new(),
+            rows: HashMap::new(),
             selected: 0,
             moved: false,
             scroll: UniformListScrollHandle::default(),
@@ -608,7 +624,8 @@ fn plainly(problem: &str) -> String {
         "The server does not answer. Check that it is running, and that this machine is on \
          its network."
     } else if about("rejected the credentials") {
-        "The server no longer takes this sign-in. Sign out and in again, under More."
+        "The server no longer takes this sign-in. Sign out and in again: the way to that is \
+         under who is signed in, at the top."
     } else if about("does not allow") {
         "The server does not let this user do that."
     } else if about("answered with HTTP") || about("could not read the server's answer") {
@@ -725,6 +742,12 @@ impl Opt {
 }
 
 impl Pick {
+    /// Whether the list asks before something is done, and is no list to pick from: it
+    /// stands in the middle of the screen then.
+    fn asks(self) -> bool {
+        matches!(self, Self::SignOut | Self::MarkAll(_))
+    }
+
     /// What the list's first row says. For a genre or a year it is the row that takes the
     /// limit away, and the library's line while there is none; for letters, where the names
     /// are that begin with none.
@@ -1019,6 +1042,10 @@ pub(crate) struct Browse {
     /// shape they are drawn to fill it.
     columns: usize,
     wider: f32,
+    /// And how wide the window was, in the lengths this is written in.
+    width: f32,
+    /// The selection went to a card that its row has yet to bring into view.
+    reveal: bool,
     focus: FocusHandle,
 }
 
@@ -1066,6 +1093,8 @@ impl Browse {
             shown: 0,
             columns: 1,
             wider: 1.,
+            width: 960.,
+            reveal: false,
             focus: cx.focus_handle(),
         };
         this.reload(cx);
@@ -1536,6 +1565,10 @@ impl Browse {
             self.leave_field(cx);
         }
         let Some(choice) = &mut self.choice else {
+            // Where rows go sideways, the next of them is as far as that goes.
+            if self.in_rows() {
+                return self.updown(down, cx);
+            }
             let target = step(self.level().selected, 3 * self.columns);
             return self.select(target, cx);
         };
@@ -1653,13 +1686,18 @@ impl Browse {
         cx.notify();
     }
 
-    /// The list that is open, if one is: under the far end of the line at the top.
+    /// The list that is open, if one is: a panel under what opened it, or, where it asks
+    /// something, in the middle of the screen.
     fn choice_list(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let choice = self.choice.as_ref()?;
+        if choice.of.asks() {
+            return Some(self.question(choice, cx));
+        }
         let words = |words: String, wrong: bool| {
             div()
-                .p_2()
-                .text_sm()
+                .px(sized(12.))
+                .py(sized(10.))
+                .text_size(sized(14.))
                 .text_color(if wrong {
                     rgb(theme::WRONG)
                 } else {
@@ -1668,16 +1706,65 @@ impl Browse {
                 .child(words)
                 .into_any_element()
         };
+        let times = size::times(window);
+        let width = f32::from(window.viewport_size().width) / times;
+        let height = f32::from(window.viewport_size().height) / times;
+        // Under who is signed in for what else there is, and under a library's choices
+        // for those.
+        let menu = choice.of == Pick::Options;
+        let top = if menu { BAR - 4. } else { BAR + 68. };
         // More rows than show: said, since nothing else tells that the list goes on.
         let rows = choice.names().map_or(0, |names| names.len());
-        // No more of them than the window has room for under the line at the top, over the
-        // line of keys: 52 and 44 high, and what the list is of is 36.
-        let height = f32::from(window.viewport_size().height) / size::times(window);
-        let room = (((height - 132.) / CHOICE_ROW).floor() as usize).clamp(3, CHOICE_ROWS);
+        // No more of them than the window has room for under what the list is of.
+        let over = if menu { 84. } else { 36. };
+        let room =
+            (((height - top - over - 40.) / CHOICE_ROW).floor() as usize).clamp(3, CHOICE_ROWS);
         let goes_on = (rows > room).then(|| format!("{rows} in all"));
+        // Over the rows: who is signed in, and to which server, or what the list is of.
+        let head = if menu {
+            let (server, user) = self.connection.who();
+            let server = match server.split_once("://") {
+                Some((_, address)) => address.to_owned(),
+                None => server,
+            };
+            div()
+                .px(sized(12.))
+                .pt(sized(8.))
+                .pb(sized(10.))
+                .flex()
+                .items_center()
+                .gap(sized(12.))
+                .child(parts::face(&user, 44.))
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(sized(18.))
+                                .font_weight(FontWeight::BOLD)
+                                .child(user),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(sized(13.))
+                                .text_color(rgb(theme::TEXT_QUIET))
+                                .child(server),
+                        ),
+                )
+        } else {
+            parts::group(choice.of.title())
+                .flex()
+                .justify_between()
+                .gap(sized(8.))
+                .children(goes_on.map(|goes_on| div().flex_none().child(goes_on)))
+        };
         let body = match (&choice.problem, choice.names()) {
             (Some(problem), _) => words(plainly(problem), true),
-            (None, None) => words("asking the server".to_owned(), false),
+            (None, None) => words("Asking the server".to_owned(), false),
             (None, Some(names)) => {
                 let (count, shown) = (names.len(), names.len().min(room));
                 let scroll = choice.scroll.0.borrow().base_handle.clone();
@@ -1698,33 +1785,81 @@ impl Browse {
             }
         };
         Some(
-            div()
+            parts::panel()
                 .absolute()
-                .top(sized(52.))
-                .right(sized(EDGE))
-                .w(sized(260.))
-                .p_1()
-                .rounded_lg()
-                .bg(rgb(theme::SURFACE))
-                .border_1()
-                .border_color(rgb(theme::LINE))
+                .top(sized(top))
+                .right(sized(if width < NARROW { 12. } else { EDGE }))
+                .w(sized((width - 24.).min(if menu { 328. } else { 300. })))
                 // A click here is for the list, not for the cards behind it.
                 .occlude()
                 .debug_selector(|| "choice".to_owned())
-                .child(
-                    div()
-                        .px_2()
-                        .py_1()
-                        .flex()
-                        .justify_between()
-                        .gap_2()
-                        .text_xs()
-                        .text_color(rgb(theme::TEXT_QUIET))
-                        .child(choice.of.title())
-                        .children(goes_on.map(|goes_on| div().flex_none().child(goes_on))),
-                )
+                .child(head)
+                .children(menu.then(parts::rule))
                 .child(body),
         )
+    }
+
+    /// A list that asks before something is done that is not undone: in the middle of the
+    /// screen, its answers side by side, the one that leaves things as they are first.
+    fn question(&self, choice: &Choice, cx: &mut Context<Self>) -> Div {
+        let asked = choice.of.title();
+        let (title, more) = match asked.split_once("? ") {
+            Some((title, more)) => (format!("{title}?"), Some(more)),
+            None => (asked.to_owned(), None),
+        };
+        let answers = choice.names().unwrap_or_default();
+        let answers = answers.into_iter().enumerate().map(|(row, answer)| {
+            let fill = match (row, choice.of) {
+                (0, _) => Fill::Plain,
+                // What costs something to take back says so by its colour.
+                (_, Pick::SignOut) => Fill::Wrong,
+                _ => Fill::White,
+            };
+            let button = parts::button(("answer", row), fill)
+                .debug_selector(move || format!("answer-{row}"))
+                .child(answer)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(choice) = &mut this.choice {
+                        choice.selected = row;
+                    }
+                    this.choice_pick(cx);
+                }));
+            parts::ringed(button, row == choice.selected, 8.)
+        });
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                parts::panel()
+                    .w(sized(420.))
+                    .max_w(relative(0.9))
+                    .p(sized(24.))
+                    .flex()
+                    .flex_col()
+                    .gap(sized(8.))
+                    // A click here is for the question, not for what is behind it.
+                    .occlude()
+                    .debug_selector(|| "choice".to_owned())
+                    .child(
+                        div()
+                            .text_size(sized(20.))
+                            .font_weight(FontWeight::BOLD)
+                            .child(title),
+                    )
+                    .children(more.map(|more| div().text_color(rgb(theme::TEXT_SOFT)).child(more)))
+                    .child(
+                        div()
+                            .pt(sized(16.))
+                            .flex()
+                            .flex_wrap()
+                            .justify_end()
+                            .gap(sized(14.))
+                            .children(answers),
+                    ),
+            )
     }
 
     fn choice_rows(
@@ -1734,75 +1869,115 @@ impl Browse {
         cx: &mut Context<Self>,
     ) -> Vec<Stateful<Div>> {
         let choice = self.choice.as_ref();
+        let of = choice.map(|choice| choice.of);
         let selected = choice.map(|choice| choice.selected);
         let current = choice.and_then(|choice| choice.current);
-        let parts = choice
+        let begins = choice
             .map(|choice| choice.parts.clone())
             .unwrap_or_default();
-        let steps_row = self.steps_row();
+        let options = choice
+            .map(|choice| choice.options.clone())
+            .unwrap_or_default();
         let step = size::picked(cx).screen();
+        let skips = self.connection.skips();
         rows.filter_map(|index| {
             let name = names.get(index)?.clone();
-            // The steps themselves, each to click: the list stays as it is.
-            let steps = (Some(index) == steps_row).then(|| {
-                let pick = cx.listener(|_, step: &usize, _, cx| {
-                    size::pick_screen(*step, cx);
-                    cx.notify();
-                });
-                size::steps("size-steps", step, pick)
-            });
-            let row = div()
-                .id(("choice-row", index))
+            let option = options.get(index).copied();
+            // What stands at the row's end: how the thing is set now, shown as what it
+            // is, a switch or the steps themselves, each to click with the list staying.
+            let mut end: Vec<AnyElement> = Vec::new();
+            // And before its words, a sign of what the row is for.
+            let (icon, name) = match (of, option) {
+                (_, Some(option)) => {
+                    let icon = match option {
+                        Opt::Search => Icon::Search,
+                        Opt::Letter => Icon::Down,
+                        Opt::Filter => Icon::Filter,
+                        Opt::Order => Icon::Sort,
+                        Opt::FromStart => Icon::Again,
+                        Opt::SkipUnasked | Opt::SkipAsked => Icon::Skip,
+                        Opt::Size => Icon::Size,
+                        Opt::Keys => Icon::Keys,
+                        Opt::Switch => Icon::Users,
+                        Opt::SignOut => Icon::Leave,
+                    };
+                    let name = match option {
+                        Opt::SkipUnasked | Opt::SkipAsked => {
+                            end.push(parts::switch(skips).into_any_element());
+                            "Skip intros and credits".to_owned()
+                        }
+                        Opt::Size => {
+                            let pick = cx.listener(|_, step: &usize, _, cx| {
+                                size::pick_screen(*step, cx);
+                                cx.notify();
+                            });
+                            end.push(size::steps("size-steps", step, pick).into_any_element());
+                            name
+                        }
+                        Opt::Keys => {
+                            end.push(legend::cap(legend::KEY).into_any_element());
+                            name
+                        }
+                        _ => name,
+                    };
+                    (Some(icon), name)
+                }
+                // What narrows a library: each row the way to its list, and says how it
+                // is set.
+                (Some(Pick::Filter), None) => {
+                    let icon = [Icon::Close, Icon::Film, Icon::Clock, Icon::Eye].get(index);
+                    match name.split_once(": ") {
+                        Some((what, set)) => {
+                            // As a word of its own it begins as one.
+                            let mut letters = set.chars();
+                            let set: String = letters
+                                .next()
+                                .into_iter()
+                                .flat_map(char::to_uppercase)
+                                .chain(letters)
+                                .collect();
+                            end.push(div().child(set).into_any_element());
+                            end.push(Icon::Forth.sized(16., theme::TEXT_QUIET).into_any_element());
+                            (icon.copied(), what.to_owned())
+                        }
+                        None => (icon.copied(), name),
+                    }
+                }
+                _ => (None, name),
+            };
+            // A tick by what is chosen now, where the list is of something chosen.
+            if current == Some(index) {
+                end.push(Icon::Check.sized(18., theme::VOLT).into_any_element());
+            }
+            let wrong = option == Some(Opt::SignOut);
+            let row = parts::row(("choice-row", index), Some(index) == selected)
                 .h(sized(CHOICE_ROW))
-                // The whole width, so that the row the list is on shows as one.
-                .w_full()
-                .px_2()
                 .relative()
-                .flex()
-                .items_center()
-                .gap_1()
-                .rounded_md()
-                .text_sm()
-                .cursor_pointer()
-                // The row the keys are on has a ring; the pointer's only the shade.
-                .border_1()
-                .border_color(if Some(index) == selected {
-                    rgb(theme::ACCENT).into()
-                } else {
-                    gpui::transparent_black()
-                })
-                .when(Some(index) == selected, |row| row.bg(rgb(theme::RAISED)))
-                .hover(|style| style.bg(rgb(theme::RAISED)))
-                .active(|style| style.bg(rgb(theme::PRESSED)))
-                // A tick by what is chosen now, where the list is of something chosen.
-                .when(current.is_some(), |row| {
-                    let tick = (Some(index) == current).then(|| {
-                        Icon::Check
-                            .element()
-                            .size_4()
-                            .text_color(rgb(theme::ACCENT))
-                    });
-                    row.child(div().flex_none().w(sized(18.)).children(tick))
-                })
+                .when(wrong, |row| row.text_color(rgb(theme::WRONG)))
+                .children(icon.map(|icon| {
+                    icon.sized(
+                        20.,
+                        if wrong {
+                            theme::WRONG
+                        } else {
+                            theme::TEXT_SOFT
+                        },
+                    )
+                }))
                 .child(div().flex_1().min_w_0().truncate().child(name))
-                .children(steps)
-                // Another part of the list begins here. Not said beside the row the keys
-                // are on, whose ring the line would lie on.
-                .when(
-                    parts.contains(&index)
-                        && selected.is_none_or(|on| on != index && on + 1 != index),
-                    |row| {
-                        row.child(
-                            div()
-                                .absolute()
-                                .top(px(-1.))
-                                .left_2()
-                                .right_2()
-                                .h(px(1.))
-                                .bg(rgb(theme::LINE)),
-                        )
-                    },
-                )
+                .child(parts::row_end().children(end))
+                // Another part of the list begins here.
+                .when(begins.contains(&index), |row| {
+                    row.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left(sized(12.))
+                            .right(sized(12.))
+                            .h(px(1.))
+                            .bg(rgb(theme::LINE)),
+                    )
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(choice) = &mut this.choice {
                         choice.selected = index;
@@ -1864,6 +2039,24 @@ impl Browse {
             .chain([("Libraries".to_owned(), items)])
             .filter(|(_, count)| *count > 0)
             .collect()
+    }
+
+    /// Whether the cards here are in rows that go sideways, a section to a row: at home
+    /// and on a page. Anywhere else they are a grid.
+    fn in_rows(&self) -> bool {
+        self.at_home() || self.level().about.is_some()
+    }
+
+    /// Which section the card at `index` is in, and where in it, both counted from none.
+    fn place(&self, index: usize) -> Option<(usize, usize)> {
+        let mut first = 0;
+        for (section, (_, count)) in self.sections().iter().enumerate() {
+            if index < first + count {
+                return Some((section, index - first));
+            }
+            first += count;
+        }
+        None
     }
 
     /// Which card is selected, in a way that survives cards coming and going before it: the
@@ -2148,22 +2341,19 @@ impl Browse {
         let selected = index.min(last);
         let level = self.level_mut();
         (level.selected, level.moved) = (selected, true);
-        if self.at_home() {
-            // Home is laid out as a name and a block of cards per section; bring the block
-            // with the selected card into view.
-            let mut end = 0;
-            let section = self.sections().iter().position(|(_, count)| {
-                end += count;
-                selected < end
-            });
-            if let Some(section) = section {
-                self.home_scroll.scroll_to_item(2 * section + 1);
+        if self.in_rows() {
+            // A picture with words across the top, and under it a row to a section: the
+            // row with the selected card comes into view, and the card within its row. At
+            // home the first row shows together with the picture; on a page the picture
+            // is the first section, the page's own.
+            let section = self.place(selected).map_or(0, |(section, _)| section);
+            if self.at_home() {
+                let child = if section == 0 { 0 } else { section + 1 };
+                self.home_scroll.scroll_to_item(child);
+            } else {
+                self.level().page_scroll.scroll_to_item(section);
             }
-        } else if self.level().about.is_some() {
-            // A page is its own card with the words, then a name and the cards like it.
-            self.level()
-                .page_scroll
-                .scroll_to_item(if selected == 0 { 0 } else { 2 });
+            self.reveal = true;
         } else {
             self.level()
                 .scroll
@@ -2174,12 +2364,20 @@ impl Browse {
 
     /// Moves the selection one card left or right, staying where it is at either end.
     fn sideways(&mut self, by: isize, cx: &mut Context<Self>) {
-        // In an open list only a row of steps has a left and a right.
-        if self.choice.is_some() {
+        if let Some(choice) = &self.choice {
+            // A question's answers are side by side; in a list only a row of steps has a
+            // left and a right.
+            if choice.of.asks() {
+                return self.choice_move(by > 0, cx);
+            }
             return self.choice_step(by > 0, cx);
         }
-        let target = self.level().selected.saturating_add_signed(by);
-        if target < self.card_count() {
+        let selected = self.level().selected;
+        let target = selected.saturating_add_signed(by);
+        // A row that goes sideways ends where its section does.
+        let section = |index| self.place(index).map(|(section, _)| section);
+        let same_row = !self.in_rows() || section(target) == section(selected);
+        if target < self.card_count() && same_row {
             self.select(target, cx);
         }
     }
@@ -2194,7 +2392,13 @@ impl Browse {
             return;
         }
         let counts: Vec<usize> = self.sections().iter().map(|(_, count)| *count).collect();
-        let rows = rows(&counts, self.columns);
+        // A row that goes sideways has all of its section.
+        let columns = if self.in_rows() {
+            usize::MAX
+        } else {
+            self.columns
+        };
+        let rows = rows(&counts, columns);
         match vertical(&rows, self.level().selected, down) {
             Some(target) => self.select(target, cx),
             // Up from the first row of what was found is the field again.
@@ -2238,22 +2442,27 @@ impl Browse {
             self.reload(cx);
             cx.notify();
         } else if item.is_folder {
-            let narrowed = self.narrowed.get(&item.id).cloned().unwrap_or_default();
-            let mut level = Level::new(item.name, Some(item.id));
-            level.sortable = item.kind == ItemKind::Folder;
-            // A library comes back narrowed down as it was left.
-            if level.sortable {
-                (level.genre, level.year) = narrowed;
-            }
-            level.playlist = item.kind == ItemKind::Playlist;
-            self.levels.push(level);
-            self.reload(cx);
-            cx.notify();
+            self.enter(item, cx);
         } else if item.playable == Some(MediaKind::Video) {
             self.play_picked(item, from_start, cx);
         } else {
             log::warn!("{:?} neither opens nor plays as video", item.name);
         }
+    }
+
+    /// Goes into `folder`: a level of its own under where the user is.
+    fn enter(&mut self, folder: MediaItem, cx: &mut Context<Self>) {
+        let narrowed = self.narrowed.get(&folder.id).cloned().unwrap_or_default();
+        let mut level = Level::new(folder.name, Some(folder.id));
+        level.sortable = folder.kind == ItemKind::Folder;
+        // A library comes back narrowed down as it was left.
+        if level.sortable {
+            (level.genre, level.year) = narrowed;
+        }
+        level.playlist = folder.kind == ItemKind::Playlist;
+        self.levels.push(level);
+        self.reload(cx);
+        cx.notify();
     }
 
     /// Shows a page about the card at `index`: what a card has no room for. A library has
@@ -2570,13 +2779,31 @@ impl Browse {
         &mut self,
         index: usize,
         shape: Shape,
+        wider: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<PictureKey> {
+        let (image, kind) = picture_of(self.card_item(index)?, shape)?;
+        let image = image.clone();
+        // By quarters of how much wider the cards are drawn: a window dragged wider does
+        // not ask for every width on the way.
+        let wider = (wider * 4.).ceil() / 4.;
+        self.want(image, kind, shape.width * wider, false, window, cx)
+    }
+
+    /// The same for `image`, a picture of the `kind`, drawn `points` wide. `big` is the
+    /// one across the window: another picture than a card's of the same thing.
+    fn want(
+        &mut self,
+        image: ItemImage,
+        kind: ImageKind,
+        points: f32,
+        big: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<PictureKey> {
         self.shown += 1;
-        let (image, kind) = picture_of(self.card_item(index)?, shape)?;
-        let image = image.clone();
-        let key = (image.item.clone(), kind, image.tag.clone());
+        let key = (image.item.clone(), kind, image.tag.clone(), big);
         if let Some(picture) = self.pictures.get_mut(&key) {
             picture.shown = self.shown;
             return Some(key);
@@ -2589,10 +2816,8 @@ impl Browse {
             .and_then(|hash| blurhash::bmp(hash, 16, 16))
             .map(|file| Arc::new(Image::from_bytes(ImageFormat::Bmp, file)));
         let dots = window.scale_factor() * size::times(window);
-        // By quarters of how much wider the cards are drawn: a window dragged wider does
-        // not ask for every width on the way.
-        let wider = (self.wider * 4.).ceil() / 4.;
-        let width = (shape.width * wider * dots).ceil() as u32;
+        // No wider than a server keeps pictures worth having.
+        let width = ((points * dots).ceil() as u32).min(1920);
         let request = ImageRequest::new(image.item, kind, image.tag, width);
         let fetched_key = key.clone();
         let fetching = cx.spawn(async move |this, cx| {
@@ -2647,15 +2872,18 @@ impl Browse {
         }
     }
 
+    /// A card: an item's picture with its marks on it, and under that its name. `wider` is
+    /// how many times as big as its shape it is drawn.
     fn card(
         &mut self,
         index: usize,
         shape: Shape,
+        wider: f32,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
         let picture = self
-            .want_picture(index, shape, window, cx)
+            .want_picture(index, shape, wider, window, cx)
             .and_then(|key| self.pictures.get(&key));
         let blur = picture.and_then(|picture| picture.blur.clone());
         let loaded = picture.and_then(|picture| picture.loaded.clone());
@@ -2670,16 +2898,144 @@ impl Browse {
         let level = self.level();
         let away =
             self.at_home() || level.search.is_some() || level.about.is_some() || level.playlist;
-        let own = level.about.as_ref() == Some(&item.id);
-        let name = if own {
-            String::new()
-        } else {
-            label(item, away)
+        // Its name, and under it what else a card says: which episode, whose part, or
+        // the year.
+        let said = label(item, away);
+        let (name, under) = match said.split_once('\n') {
+            Some((name, under)) => (name.to_owned(), Some(under.to_owned())),
+            // A poster is too narrow to cut a name short for the sake of a year.
+            None => {
+                let year = item.production_year.filter(|_| shape == WIDE);
+                (said, year.map(|year| year.to_string()))
+            }
         };
         // What has a page gets a way to it for a pointer, which a click alone plays.
-        let has_page = !own && !matches!(item.kind, ItemKind::Folder | ItemKind::Person);
-        // A page's own card stands beside its words, as big as its shape says.
-        let wider = if own { 1. } else { self.wider };
+        let has_page = !matches!(item.kind, ItemKind::Folder | ItemKind::Person);
+        // What stands for a picture there is none of.
+        let stand_in = match item.kind {
+            ItemKind::Person => Icon::User,
+            ItemKind::Folder => Icon::Folder,
+            _ => Icon::Film,
+        };
+        let corner = sized(CORNER);
+        let picture = div()
+            .relative()
+            .w_full()
+            .h(sized(shape.height * wider))
+            .rounded(corner)
+            .bg(rgb(theme::RAISED))
+            // The picture covers the blur once it is there.
+            .children(blur.filter(|_| loaded.is_none()).map(|blur| {
+                img(blur)
+                    .absolute()
+                    .size_full()
+                    .rounded(corner)
+                    .object_fit(ObjectFit::Fill)
+            }))
+            .children(loaded.map(|loaded| {
+                img(loaded)
+                    .absolute()
+                    .size_full()
+                    .rounded(corner)
+                    .object_fit(ObjectFit::Cover)
+            }))
+            // Nothing to show, and nothing on its way: a sign of what kind of thing it is.
+            .when(pictureless, |picture| {
+                picture.child(
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(stand_in.sized(28., theme::TEXT_QUIET)),
+                )
+            })
+            // A favourite in one corner, and what was seen to the end in the other.
+            .when(favourite || played, |picture| {
+                let heart = favourite.then(|| {
+                    div()
+                        .size(sized(22.))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(rgba(theme::SHADE))
+                        .child(Icon::Heart.sized(13., theme::HEART))
+                });
+                picture.child(
+                    div()
+                        .absolute()
+                        .top(sized(8.))
+                        .left(sized(8.))
+                        .right(sized(8.))
+                        .flex()
+                        .items_start()
+                        .justify_between()
+                        .child(div().children(heart))
+                        .children(played.then(parts::seen)),
+                )
+            })
+            // Left in the middle: how far, along the bottom.
+            .children(progress.map(|progress| {
+                div()
+                    .absolute()
+                    .left(sized(8.))
+                    .right(sized(8.))
+                    .bottom(sized(8.))
+                    .child(parts::progress(progress))
+            }))
+            // The way to its page: on the card the keys are on, and on the one under the
+            // pointer.
+            .when(has_page, |picture| {
+                picture.child(
+                    div()
+                        .id(("about", index))
+                        .debug_selector(|| format!("about-{index}"))
+                        .absolute()
+                        .right(sized(8.))
+                        .bottom(sized(if progress.is_some() { 20. } else { 8. }))
+                        .size(sized(28.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(rgba(theme::SHADE))
+                        .when(!selected, |mark| {
+                            mark.invisible()
+                                .group_hover("card", |style| style.visible())
+                        })
+                        .hover(|style| style.bg(rgb(theme::LIT)))
+                        .active(|style| style.bg(rgb(theme::PRESSED)))
+                        .child(Icon::About.sized(16., theme::WHITE))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            // Not for the card as well, which would play it.
+                            cx.stop_propagation();
+                            this.about(index, cx);
+                        })),
+                )
+            })
+            // The card under the pointer shows that it is, and that it is pressed; the one
+            // the keys are on has the line around it.
+            .map(|picture| {
+                if selected {
+                    picture.child(parts::ring(CORNER))
+                } else {
+                    picture.child(
+                        div()
+                            .id(("under-pointer", index))
+                            .absolute()
+                            .inset_0()
+                            .rounded(corner)
+                            .border(sized(2.))
+                            .border_color(gpui::transparent_black())
+                            .group_hover("card", |style| {
+                                style.border_color(rgb(theme::LINE_STRONG))
+                            })
+                            .group_active("card", |style| style.border_color(rgb(theme::WHITE))),
+                    )
+                }
+            });
+        let lone = under.is_none();
         let card = div()
             .id(("card", index))
             .debug_selector(|| format!("card-{index}"))
@@ -2696,144 +3052,40 @@ impl Browse {
                 MouseButton::Right,
                 cx.listener(move |this, _, _, cx| this.about(index, cx)),
             )
+            .child(picture)
             .child(
                 div()
-                    .id(("picture", index))
-                    .relative()
-                    .w_full()
-                    .h(sized(shape.height * wider))
-                    .rounded_md()
-                    .overflow_hidden()
-                    .bg(rgb(theme::RAISED))
-                    // Wide enough to find from across a room, and growing with the size.
-                    .border(sized(3.))
-                    .border_color(if selected {
-                        rgb(theme::ACCENT)
-                    } else {
-                        rgb(theme::GROUND)
-                    })
-                    // The card under the pointer shows that it is, and that it is pressed.
-                    .when(!selected, |picture| {
-                        picture
-                            .group_hover("card", |style| {
-                                style.border_color(rgb(theme::LINE_STRONG))
-                            })
-                            .group_active("card", |style| style.border_color(rgb(theme::ACCENT)))
-                    })
-                    // The picture covers the blur once it is there.
-                    .children(
-                        blur.filter(|_| loaded.is_none()).map(|blur| {
-                            img(blur).absolute().size_full().object_fit(ObjectFit::Fill)
-                        }),
-                    )
-                    .children(loaded.map(|loaded| {
-                        img(loaded)
-                            .absolute()
-                            .size_full()
-                            .object_fit(ObjectFit::Cover)
-                    }))
-                    // Nothing to show, and nothing on its way: the name, large and quiet.
-                    .when(pictureless, |picture| {
-                        picture.child(
-                            div()
-                                .size_full()
-                                .p_3()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_center()
-                                .text_color(rgb(theme::TEXT_QUIET))
-                                .line_clamp(3)
-                                .child(item.name.clone()),
-                        )
-                    })
-                    // Seen to the end: a mark in the corner.
-                    .when(played, |picture| {
-                        picture.child(
-                            div()
-                                .absolute()
-                                .top_1()
-                                .right_1()
-                                .p(sized(2.))
-                                .rounded_full()
-                                .bg(rgb(theme::ACCENT_FILL))
-                                .child(
-                                    Icon::Check.element().size_3().text_color(rgb(theme::WHITE)),
-                                ),
-                        )
-                    })
-                    // A favourite: a heart in the other corner.
-                    .when(favourite, |picture| {
-                        picture.child(
-                            div()
-                                .absolute()
-                                .top_1()
-                                .left_1()
-                                .p(sized(2.))
-                                .rounded_full()
-                                .bg(rgba(theme::SHADE))
-                                .child(
-                                    Icon::Heart.element().size_3().text_color(rgb(theme::HEART)),
-                                ),
-                        )
-                    })
-                    // Left in the middle: how far, along the bottom.
-                    .children(progress.map(|progress| {
-                        div()
-                            .absolute()
-                            .left_0()
-                            .right_0()
-                            .bottom_0()
-                            .h(sized(4.))
-                            .bg(rgba(theme::SHADE))
-                            // White, as the seek bar is: the accent would run into
-                            // the ring of the card the keys are on.
-                            .child(div().h_full().w(relative(progress)).bg(rgb(theme::WHITE)))
-                    }))
-                    // The way to its page: on the card the keys are on, and on the one
-                    // under the pointer.
-                    .when(has_page, |picture| {
-                        picture.child(
-                            div()
-                                .id(("about", index))
-                                .debug_selector(|| format!("about-{index}"))
-                                .absolute()
-                                .right_1()
-                                .bottom_2()
-                                .p_1()
-                                .rounded_full()
-                                .bg(rgba(theme::SHADE))
-                                .when(!selected, |mark| {
-                                    mark.invisible()
-                                        .group_hover("card", |style| style.visible())
-                                })
-                                .hover(|style| style.bg(rgb(theme::ACCENT_FILL)))
-                                .active(|style| style.bg(rgb(theme::ACCENT_FILL_OVER)))
-                                // Not the dots of "More", which open a list.
-                                .child(Icon::About.element().size_4().text_color(rgb(theme::WHITE)))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    // Not for the card as well, which would play it.
-                                    cx.stop_propagation();
-                                    this.about(index, cx);
-                                })),
-                        )
-                    }),
-            )
-            // A page says its own name beside the card, which keeps no room for one.
-            .children((!own).then(|| {
-                div()
                     .h(sized(NAME_HEIGHT))
+                    .px(sized(2.))
                     .overflow_hidden()
                     .line_height(sized(NAME_LINE))
-                    .line_clamp(2)
-                    .text_sm()
-                    .text_color(if selected {
-                        rgb(theme::TEXT)
-                    } else {
-                        rgb(theme::TEXT_SOFT)
-                    })
-                    .child(name)
-            }));
+                    .child(
+                        div()
+                            .text_size(sized(14.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(if selected {
+                                theme::TEXT
+                            } else {
+                                theme::TEXT_SOFT
+                            }))
+                            // A name alone may take both lines.
+                            .map(|name| {
+                                if lone {
+                                    name.line_clamp(2)
+                                } else {
+                                    name.truncate()
+                                }
+                            })
+                            .child(name),
+                    )
+                    .children(under.map(|under| {
+                        div()
+                            .truncate()
+                            .text_size(sized(13.))
+                            .text_color(rgb(theme::TEXT_QUIET))
+                            .child(under)
+                    })),
+            );
         Some(card)
     }
 
@@ -2850,10 +3102,12 @@ impl Browse {
         let rows = rows
             .map(|row| {
                 let cards = (row * columns..count.min((row + 1) * columns))
-                    .filter_map(|index| self.card(index, shape, window, cx));
+                    .filter_map(|index| self.card(index, shape, wider, window, cx));
                 div()
                     .h(sized(shape.row_height(wider)))
                     .px(sized(EDGE))
+                    // Room over the cards for the line around the one the keys are on.
+                    .pt(sized(GAP / 2.))
                     .flex()
                     .gap(sized(GAP))
                     .children(cards.collect::<Vec<_>>())
@@ -2863,151 +3117,489 @@ impl Browse {
         rows
     }
 
-    /// Home: its sections one under the other, each under its name. All of it is built; there
-    /// is not much.
-    fn home(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// A section as a row that goes sideways under its name: at home, and on a page. Its
+    /// `cards` are drawn `wider` times their `shape`.
+    #[allow(clippy::too_many_arguments)]
+    fn shelf(
+        &mut self,
+        section: usize,
+        name: String,
+        cards: Range<usize>,
+        shape: Shape,
+        wider: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let scroll = self
+            .level_mut()
+            .rows
+            .entry(name.clone())
+            .or_default()
+            .clone();
+        // With more cards than show at once, something to click that brings the rest: a
+        // pointer's wheel goes up and down only.
+        let fit = (((self.width - 2. * EDGE + GAP) / (shape.width * wider + GAP)).floor() as isize)
+            .max(1);
+        let along = (cards.len() as isize > fit).then(|| {
+            let sign = |id: &'static str, icon: Icon, by: isize| {
+                let cards = cards.clone();
+                parts::sign((id, section), icon, 32.).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.row_along(cards.clone(), by, cx);
+                    },
+                ))
+            };
+            div()
+                .flex()
+                .gap(sized(4.))
+                .child(sign("row-back", Icon::Back, -fit))
+                .child(sign("row-forth", Icon::Forth, fit))
+        });
+        let tiles: Vec<_> = cards
+            .filter_map(|index| self.card(index, shape, wider, window, cx))
+            .collect();
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .h(sized(40.))
+                    .px(sized(EDGE))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(sized(18.))
+                            .font_weight(FontWeight::BOLD)
+                            .child(name),
+                    )
+                    .children(along),
+            )
+            .child(
+                div()
+                    .id(("row", section))
+                    .flex()
+                    .gap(sized(GAP))
+                    .px(sized(EDGE))
+                    // Room for the line around the card the keys are on.
+                    .py(sized(8.))
+                    .overflow_x_scroll()
+                    .restrict_scroll_to_axis()
+                    .track_scroll(&scroll)
+                    .children(tiles),
+            )
+    }
+
+    /// Goes `by` cards along the row that has `cards`, from the selection if it is in that
+    /// row and from the row's beginning if not.
+    fn row_along(&mut self, cards: Range<usize>, by: isize, cx: &mut Context<Self>) {
+        let selected = self.level().selected;
+        let from = if cards.contains(&selected) {
+            selected
+        } else {
+            cards.start
+        };
+        let last = cards.end.saturating_sub(1);
+        self.select(from.saturating_add_signed(by).clamp(cards.start, last), cx);
+    }
+
+    /// Brings the card the selection went to into view within its row, as far from the
+    /// window's edge as a row begins. The row says where its cards are once it was drawn.
+    fn reveal_selected(&mut self, window: &Window) {
+        if !std::mem::take(&mut self.reveal) {
+            return;
+        }
+        let Some((section, column)) = self.place(self.level().selected) else {
+            return;
+        };
+        let Some((name, _)) = self.sections().into_iter().nth(section) else {
+            return;
+        };
+        let Some(row) = self.level().rows.get(&name) else {
+            return;
+        };
+        let Some(card) = row.bounds_for_item(column) else {
+            return;
+        };
+        let (view, mut offset) = (row.bounds(), row.offset());
+        let edge = sized(EDGE).to_pixels(window.rem_size());
+        if card.left() + offset.x < view.left() + edge {
+            offset.x = view.left() + edge - card.left();
+        } else if card.right() + offset.x > view.right() - edge {
+            offset.x = view.right() - edge - card.right();
+        }
+        offset.x = offset.x.min(px(0.));
+        row.set_offset(offset);
+    }
+
+    /// What the selection is on, across the top of home: its picture, its name, what is
+    /// known of it, and what there is to do with it, to click.
+    fn hero(&mut self, width: f32, height: f32, window: &Window, cx: &mut Context<Self>) -> Div {
+        let selected = self.level().selected;
+        let Some(item) = self.card_item(selected).cloned() else {
+            return div().flex_none().h(sized(BAR));
+        };
+        let picture = picture_of(&item, WIDE)
+            .map(|(image, kind)| (image.clone(), kind))
+            .and_then(|(image, kind)| {
+                // In steps: a window dragged wider does not ask for every width on the way.
+                let points = (width / 320.).ceil() * 320.;
+                self.want(image, kind, points, true, window, cx)
+            })
+            .and_then(|key| self.pictures.get(&key));
+        let blur = picture.and_then(|picture| picture.blur.clone());
+        let loaded = picture.and_then(|picture| picture.loaded.clone());
+        let said = label(&item, true);
+        let (name, under) = match said.split_once('\n') {
+            Some((name, under)) => (name, Some(under.to_owned())),
+            None => (said.as_str(), None),
+        };
+        let facts = [
+            item.production_year.map(|year| year.to_string()),
+            item.runtime.map(length),
+        ];
+        let facts: Vec<String> = facts.into_iter().flatten().collect();
+        let has_page = !matches!(item.kind, ItemKind::Folder | ItemKind::Person);
+        let (word, plays) = match go_word(&item) {
+            "play" => ("Play", true),
+            "resume" => ("Resume", true),
+            _ => ("Open", false),
+        };
+        let go = parts::button("hero-go", Fill::White)
+            .debug_selector(|| "hero-go".to_owned())
+            .children(plays.then(|| Icon::Play.sized(18., theme::INK)))
+            .child(word)
+            .children(legend::press_on_fill(pad::Button::Accept, cx))
+            .on_click(cx.listener(move |this, _, _, cx| this.open(selected, false, cx)));
+        let about = has_page.then(|| {
+            parts::button("hero-about", Fill::Glass)
+                .debug_selector(|| "hero-about".to_owned())
+                .child(Icon::About.sized(18., theme::TEXT))
+                .child("More info")
+                .children(legend::press(pad::Button::North, cx))
+                .on_click(cx.listener(move |this, _, _, cx| this.about(selected, cx)))
+        });
+        let ground = |part: f32| parts::faded(theme::GROUND, part);
+        div()
+            .debug_selector(|| "hero".to_owned())
+            .relative()
+            .flex_none()
+            .w_full()
+            .h(sized(height))
+            .bg(rgb(theme::SHELF))
+            .children(
+                blur.filter(|_| loaded.is_none())
+                    .map(|blur| img(blur).absolute().size_full().object_fit(ObjectFit::Fill)),
+            )
+            .children(loaded.map(|loaded| {
+                img(loaded)
+                    .absolute()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+            }))
+            // A little darker all over, more so where the words are, and into the ground
+            // where the rows begin.
+            .child(div().absolute().inset_0().bg(ground(0.2)))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left_0()
+                    .w(relative(0.7))
+                    .bg(parts::scrim(Edge::Left, ground(0.94), ground(0.))),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .h(relative(0.5))
+                    .bg(parts::scrim(Edge::Bottom, ground(1.), ground(0.))),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(sized(EDGE))
+                    .bottom(sized(16.))
+                    .w(sized((width - 2. * EDGE).min(500.)))
+                    .flex()
+                    .flex_col()
+                    .gap(sized(10.))
+                    .child(parts::title(name, if height < 260. { 32. } else { 44. }).line_clamp(2))
+                    .children(under.map(|under| {
+                        div()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(under)
+                    }))
+                    .children((!facts.is_empty()).then(|| {
+                        div()
+                            .text_size(sized(14.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(theme::TEXT_SOFT))
+                            .child(facts.join("  ·  "))
+                    }))
+                    .children(item.overview.clone().map(|plot| {
+                        div()
+                            .max_w(sized(430.))
+                            .line_clamp(2)
+                            .text_color(rgb(theme::TEXT_SOFT))
+                            .child(plot)
+                    }))
+                    .child(
+                        div()
+                            .pt(sized(4.))
+                            .flex()
+                            .items_center()
+                            .gap(sized(10.))
+                            .child(go)
+                            .children(about),
+                    ),
+            )
+    }
+
+    /// Home: what the selection is on across the top, and under that its sections, each a
+    /// row under its name. All of it is built; there is not much.
+    fn home(
+        &mut self,
+        width: f32,
+        height: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        // The picture leaves the first row its room; a window too low for both has the
+        // rows, under the bar.
+        let top = if height >= HERO_FROM {
+            self.hero(width, (height - 250.).clamp(180., 420.), window, cx)
+        } else {
+            div().flex_none().h(sized(BAR))
+        };
         let mut page = div()
             .id("home")
             .flex_1()
             .overflow_y_scroll()
+            .restrict_scroll_to_axis()
             .track_scroll(&self.home_scroll)
             .flex()
-            .flex_col();
+            .flex_col()
+            .child(top);
         let mut first = 0;
-        for (name, count) in self.sections() {
-            let cards: Vec<_> = (first..first + count)
-                .filter_map(|index| self.card(index, WIDE, window, cx))
-                .collect();
+        for (section, (name, count)) in self.sections().into_iter().enumerate() {
+            let cards = first..first + count;
             first += count;
-            page = page
-                .child(
-                    // A heading, not a caption: no smaller and no quieter than the
-                    // names under the cards.
-                    div()
-                        .px(sized(EDGE))
-                        .pb_2()
-                        .text_color(rgb(theme::TEXT_SOFT))
-                        .child(name),
-                )
-                .child(
-                    div()
-                        .px(sized(EDGE))
-                        .pb(sized(GAP))
-                        .flex()
-                        .flex_wrap()
-                        .gap(sized(GAP))
-                        .children(cards),
-                );
+            page = page.child(self.shelf(section, name, cards, WIDE, 1., window, cx));
         }
         self.forget_old_pictures(window, cx);
-        page
+        page.child(div().flex_none().h(sized(EDGE)))
     }
 
-    /// A page about one item: the item as a card with what is known about it next to it, and
-    /// under that what the server finds to be like it.
-    fn page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let shape = Shape::of(&self.level().items);
-        let own = self.card(0, shape, window, cx);
+    /// A page about one item: its picture across the top with what is known about it and
+    /// what there is to do with it, and under that who is in it and what the server finds
+    /// to be like it, each a row.
+    fn page(
+        &mut self,
+        width: f32,
+        height: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let own = self.level().items.first().cloned();
+        let picture = own
+            .as_ref()
+            .and_then(|item| picture_of(item, WIDE))
+            .map(|(image, kind)| (image.clone(), kind))
+            .and_then(|(image, kind)| {
+                let points = (width / 320.).ceil() * 320.;
+                self.want(image, kind, points, true, window, cx)
+            })
+            .and_then(|key| self.pictures.get(&key));
+        let blur = picture.and_then(|picture| picture.blur.clone());
+        let loaded = picture.and_then(|picture| picture.loaded.clone());
         // After the page's own card, each section's cards under its name.
         let mut shelves = Vec::new();
         let mut start = 0;
-        for (name, count) in self.sections() {
+        for (section, (name, count)) in self.sections().into_iter().enumerate() {
             let cards = start..start + count;
             start = cards.end;
-            if !name.is_empty() {
-                let cards: Vec<_> = cards
-                    .filter_map(|index| self.card(index, shape, window, cx))
-                    .collect();
-                shelves.push((name, cards));
+            if name.is_empty() {
+                continue;
             }
+            // Somebody is as high as wide and a half; the rest is as its kind is.
+            let first = self.card_item(cards.start).map(|item| item.kind);
+            let (shape, wider) = match first {
+                Some(ItemKind::Episode) => (WIDE, 1.),
+                _ => (POSTER, IN_ROW),
+            };
+            shelves.push(self.shelf(section, name, cards, shape, wider, window, cx));
         }
         let level = self.level();
-        let quiet = rgb(theme::TEXT_QUIET);
-        let mut words = div().flex_1().min_w_0().flex().flex_col().gap_3();
-        if let Some(item) = level.items.first() {
-            words = words.child(div().text_2xl().child(label(item, true)));
-        }
-        if let Some(details) = &level.details {
+        let soft = rgb(theme::TEXT_SOFT);
+        let mut words = div()
+            .relative()
+            .w_full()
+            .max_w(sized(640.))
+            .pt(sized(BAR + 56.))
+            .px(sized(EDGE))
+            .pb(sized(20.))
+            .flex()
+            .flex_col()
+            .gap(sized(10.));
+        if let Some(item) = &own {
+            let said = label(item, true);
+            let (name, under) = match said.split_once('\n') {
+                Some((name, under)) => (name, Some(under.to_owned())),
+                None => (said.as_str(), None),
+            };
             words = words
-                .child(div().text_sm().text_color(quiet).child(facts(details)))
+                .child(parts::title(name, 44.).line_clamp(3))
+                .children(under.map(|under| {
+                    div()
+                        .text_size(sized(18.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(under)
+                }));
+        }
+        // What is known at once, and all of it when the server has answered.
+        let details = level.details.as_ref();
+        let item = details.map(|details| &details.item).or(own.as_ref());
+        let mut facts = div()
+            .debug_selector(|| "facts".to_owned())
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(sized(10.))
+            .text_size(sized(14.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(soft);
+        if let Some(rating) = details.and_then(|details| details.community_rating) {
+            facts = facts.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(sized(3.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(theme::VOLT))
+                    .child(Icon::Star.sized(14., theme::VOLT))
+                    .child(format!("{rating:.1}")),
+            );
+        }
+        if let Some(item) = item {
+            facts = facts
+                .children(item.production_year.map(|year| year.to_string()))
+                .children(item.runtime.map(length));
+        }
+        if let Some(details) = details {
+            facts = facts
+                .children(details.official_rating.clone().map(parts::badge))
+                .children((!details.genres.is_empty()).then(|| details.genres.join(", ")));
+            words = words
+                .child(facts)
                 .children(
                     details
                         .tagline
                         .clone()
                         .map(|line| div().italic().child(line)),
                 )
-                .children(details.item.overview.clone().map(|plot| div().child(plot)))
                 .children(
-                    credits(&details.people)
-                        .into_iter()
-                        .map(|line| div().text_sm().text_color(quiet).child(line)),
-                );
+                    details
+                        .item
+                        .overview
+                        .clone()
+                        .map(|plot| div().line_clamp(5).text_color(soft).child(plot)),
+                )
+                .children(credits(&details.people).into_iter().map(|line| {
+                    div()
+                        .line_clamp(2)
+                        .text_size(sized(14.))
+                        .text_color(rgb(theme::TEXT_QUIET))
+                        .child(line)
+                }));
+        } else {
+            words = words.child(facts);
         }
         if let Some(item) = level.items.first() {
             words = words.child(self.page_buttons(item, cx));
         }
-        let mut page = div()
+        let ground = |part: f32| parts::faded(theme::GROUND, part);
+        // As high as the window nearly, so that the rows begin where it ends; higher where
+        // the words take more.
+        let top = div()
+            .relative()
+            .flex_none()
+            .w_full()
+            .min_h(sized((height - 120.).max(280.)))
+            .flex()
+            .flex_col()
+            .justify_end()
+            .bg(rgb(theme::SHELF))
+            .children(
+                blur.filter(|_| loaded.is_none())
+                    .map(|blur| img(blur).absolute().size_full().object_fit(ObjectFit::Fill)),
+            )
+            .children(loaded.map(|loaded| {
+                img(loaded)
+                    .absolute()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+            }))
+            .child(div().absolute().inset_0().bg(ground(0.3)))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left_0()
+                    .w(relative(0.85))
+                    .bg(parts::scrim(Edge::Left, ground(0.94), ground(0.))),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .h(relative(0.6))
+                    .bg(parts::scrim(Edge::Bottom, ground(1.), ground(0.))),
+            )
+            .child(words);
+        let page = div()
             .id("page")
             .flex_1()
             .overflow_y_scroll()
-            .track_scroll(&level.page_scroll)
+            .restrict_scroll_to_axis()
+            .track_scroll(&self.level().page_scroll)
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .px(sized(EDGE))
-                    .pb(sized(GAP))
-                    .flex()
-                    .gap(sized(GAP))
-                    .children(own)
-                    .child(words),
-            );
-        for (name, cards) in shelves {
-            page = page
-                .child(
-                    div()
-                        .px(sized(EDGE))
-                        .pb_2()
-                        .text_color(rgb(theme::TEXT_SOFT))
-                        .child(name),
-                )
-                .child(
-                    div()
-                        .px(sized(EDGE))
-                        .pb(sized(GAP))
-                        .flex()
-                        .flex_wrap()
-                        .gap(sized(GAP))
-                        .children(cards),
-                );
-        }
+            .child(top)
+            .children(shelves)
+            .child(div().flex_none().h(sized(EDGE)));
         self.forget_old_pictures(window, cx);
         page
     }
 
-    /// The buttons of a page about `item`: what the keys do with the page's own card, to
-    /// click. Each names its key, or a controller's button, while the selection is on that
-    /// card and the key would do the same.
+    /// The buttons of a page about `item`: what the keys do with the page's own item, to
+    /// click. The first has the line around it while the selection is on that item, and
+    /// each names a controller's button then, while one is in use.
     fn page_buttons(&self, item: &MediaItem, cx: &mut Context<Self>) -> Div {
         let on_own = self.level().selected == 0;
         let kind = cx.try_global::<pad::InUse>().map(|in_use| in_use.0);
         let acts = page_acts(item);
         let plays = acts.first().is_some_and(|(act, _)| *act == Act::Go);
-        let buttons = acts.into_iter().map(|(act, says)| {
+        let buttons = acts.into_iter().enumerate().map(|(at, (act, says))| {
             // A key is not written on what it does: only a controller's button is,
             // while one is in use.
             let (_, button) = act.press();
-            let press = kind.and_then(|kind| button.map(|button| kind.label(button)));
+            let press = kind
+                .and_then(|kind| button.map(|button| kind.label(button)))
+                .filter(|_| on_own);
             let lit = match act {
                 Act::Watched => item.user_data.played,
                 Act::Favourite => item.user_data.favorite,
                 Act::Go | Act::FromStart => false,
-            };
-            let icon = match act {
-                Act::Go if !item.is_folder => Some((Icon::Play, theme::WHITE)),
-                Act::Watched if lit => Some((Icon::Check, theme::ACCENT)),
-                Act::Favourite if lit => Some((Icon::Heart, theme::HEART)),
-                _ => None,
             };
             let name = match act {
                 Act::Go => "act-go",
@@ -3015,30 +3607,34 @@ impl Browse {
                 Act::Watched => "act-watched",
                 Act::Favourite => "act-favourite",
             };
-            let button = div()
-                .id(name)
-                .debug_selector(|| name.to_owned())
-                .h(sized(36.))
-                .px_3()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap_2()
-                .rounded_md()
-                .border_1()
-                .text_sm()
-                .cursor_pointer()
-                .children(
-                    icon.map(|(icon, colour)| icon.element().size_4().text_color(rgb(colour))),
-                )
-                .child(says)
-                .children(press.filter(|_| on_own).map(|press| {
-                    if act == Act::Go {
-                        legend::cap_on_fill(press)
+            let button = match act {
+                // One of them leads: the one enter is for.
+                Act::Go => parts::button(name, Fill::White)
+                    .children((!item.is_folder).then(|| Icon::Play.sized(18., theme::INK)))
+                    .child(says)
+                    .children(legend::press_on_fill(pad::Button::Accept, cx).filter(|_| on_own)),
+                Act::FromStart => parts::button(name, Fill::Glass)
+                    .child(Icon::Again.sized(18., theme::TEXT))
+                    .child(says),
+                // A mark is a sign alone, lit while the item has it: round, and with a
+                // controller's button beside the sign while that says what does it.
+                Act::Watched | Act::Favourite => {
+                    let (icon, colour) = if act == Act::Watched {
+                        (Icon::Check, theme::VOLT)
                     } else {
-                        legend::cap(press)
+                        (Icon::Heart, theme::HEART)
+                    };
+                    let sign = icon.sized(20., if lit { colour } else { theme::TEXT });
+                    match press {
+                        Some(press) => parts::button(name, Fill::Glass)
+                            .child(sign)
+                            .child(legend::button(press)),
+                        None => parts::round(name, Fill::Glass).child(sign),
                     }
-                }))
+                }
+            };
+            let button = button
+                .debug_selector(|| name.to_owned())
                 .on_click(cx.listener(move |this, _, _, cx| match act {
                     Act::Go => this.open(0, false, cx),
                     Act::FromStart => this.open(0, true, cx),
@@ -3053,37 +3649,19 @@ impl Browse {
                         this.toggle(mark, cx);
                     }
                 }));
-            // One of them leads: the one enter is for.
-            if act == Act::Go {
-                button
-                    .bg(rgb(theme::ACCENT_FILL))
-                    .border_color(rgb(theme::ACCENT_FILL))
-                    .text_color(rgb(theme::WHITE))
-                    .hover(|style| style.bg(rgb(theme::ACCENT_FILL_OVER)))
-                    .active(|style| style.bg(rgb(theme::ACCENT_DIM)))
-            } else {
-                button
-                    .bg(rgb(theme::SURFACE))
-                    .border_color(rgb(if lit {
-                        theme::ACCENT
-                    } else {
-                        theme::LINE_STRONG
-                    }))
-                    .hover(|style| style.bg(rgb(theme::RAISED)))
-                    .active(|style| style.bg(rgb(theme::PRESSED)))
-            }
+            parts::ringed(button, on_own && at == 0, 8.)
         });
         div()
-            .pt_1()
+            .pt(sized(8.))
             .flex()
             .flex_wrap()
             .items_center()
-            .gap_2()
+            .gap(sized(10.))
             .children(buttons)
             .when(!plays, |row| {
                 row.child(
                     div()
-                        .text_sm()
+                        .text_size(sized(14.))
                         .text_color(rgb(theme::TEXT_QUIET))
                         .child("This does not play here."),
                 )
@@ -3098,13 +3676,13 @@ impl Browse {
         }
         let status = match level.total {
             None if level.search.as_ref().is_some_and(String::is_empty) => {
-                "type what to look for".to_owned()
+                "Type what to look for".to_owned()
             }
-            None => "asking the server".to_owned(),
-            Some(0) if level.search.is_some() => "nothing is called that".to_owned(),
+            None => "Asking the server".to_owned(),
+            Some(0) if level.search.is_some() => "Nothing is called that".to_owned(),
             // Home says what it has section by section, a page in its own words.
             Some(_) if self.at_home() || level.about.is_some() => String::new(),
-            Some(0) => "nothing here".to_owned(),
+            Some(0) => "Nothing here".to_owned(),
             Some(total) if level.items.len() < total => {
                 format!("{} of {total}", level.items.len())
             }
@@ -3114,100 +3692,239 @@ impl Browse {
         (status, false)
     }
 
-    /// The line at the top: the way back if there is one, where the user is, and the status.
-    fn heading(&self, width: f32, cx: &mut Context<Self>) -> Div {
-        let wide = width >= NARROW;
-        let back = (!self.at_home()).then(|| {
-            div()
-                .id("back")
-                .debug_selector(|| "back".to_owned())
-                .p_1()
-                .rounded_md()
-                .cursor_pointer()
-                .hover(|style| style.bg(rgb(theme::RAISED)))
-                .active(|style| style.bg(rgb(theme::PRESSED)))
-                .child(Icon::Back.element().size_5().text_color(rgb(theme::TEXT)))
-                .on_click(cx.listener(|this, _, _, cx| this.back(cx)))
-        });
-        // At home, at the far end of the line: who is signed in. The ways out are in the
-        // list of what else there is, where a stray click does not find them.
-        let who = self.at_home().then(|| {
-            div()
-                .px_2()
-                .text_sm()
-                // Quieter than what can be clicked beside it: it only says who.
-                .text_color(rgb(theme::TEXT_QUIET))
-                .debug_selector(|| "signed-in".to_owned())
-                .child(self.connection.who().1)
-        });
-        // What the keys reach that a pointer has to find: the search, and what else there is.
-        let tool = |id: &'static str, icon: Icon, label: &'static str| {
+    /// The bar across the top, which every screen here has: the program's name, home and
+    /// the libraries to go to, the search, and who is signed in, which opens the list of
+    /// what else there is. `solid` where cards go under it, and not a picture.
+    fn bar(&self, wide: bool, solid: bool, cx: &mut Context<Self>) -> Div {
+        let here = self.levels.get(1).and_then(|level| level.parent.as_ref());
+        let place = |id: ElementId, name: String, on: bool| {
             div()
                 .id(id)
-                .debug_selector(move || id.to_owned())
-                .h(sized(32.))
-                .px_2()
-                .flex()
+                .relative()
                 .flex_none()
-                .items_center()
-                .gap_1()
-                .rounded_md()
-                .text_sm()
-                .text_color(rgb(theme::TEXT_SOFT))
+                .px(sized(12.))
+                .py(sized(8.))
+                .rounded(sized(8.))
+                .text_size(sized(15.))
                 .cursor_pointer()
-                .hover(|style| style.bg(rgb(theme::RAISED)))
-                .active(|style| style.bg(rgb(theme::PRESSED)))
-                .child(icon.element().size_4().text_color(rgb(theme::TEXT_SOFT)))
-                .child(label)
+                .map(|place| {
+                    if on {
+                        place
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(theme::TEXT))
+                    } else {
+                        place
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(theme::TEXT_SOFT))
+                    }
+                })
+                .hover(|style| style.bg(rgba(theme::ROW_LIT)).text_color(rgb(theme::TEXT)))
+                .active(|style| style.bg(rgba(theme::ROW_PRESSED)))
+                .child(name)
+                // Three blocks under where the user is.
+                .children(on.then(|| {
+                    div()
+                        .absolute()
+                        .left(sized(12.))
+                        .bottom(sized(1.))
+                        .flex()
+                        .gap(sized(3.))
+                        .children((0..3).map(|_| div().size(sized(4.)).bg(rgb(theme::VOLT))))
+                }))
         };
-        let searching = self.level().search.is_some();
-        let search = (!searching).then(|| {
-            tool("search", Icon::Search, "Search")
-                .on_click(cx.listener(|this, _, _, cx| this.search(cx)))
+        // The libraries by name, as home has them: not in a window with no room for them.
+        let places = wide.then(|| {
+            let home = place("at-home".into(), "Home".to_owned(), self.at_home())
+                .debug_selector(|| "at-home".to_owned())
+                .on_click(cx.listener(|this, _, _, cx| this.back_to(0, cx)));
+            let libraries = self.levels[0]
+                .items
+                .iter()
+                .enumerate()
+                .map(|(at, library)| {
+                    place(
+                        ("library", at).into(),
+                        library.name.clone(),
+                        here == Some(&library.id),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.go_to_library(at, cx)))
+                });
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .flex()
+                .items_center()
+                .gap(sized(4.))
+                .child(home)
+                .children(libraries.collect::<Vec<_>>())
         });
+        let searching = self.level().search.is_some();
         // What a list that is open is of: what opened it is lit.
         let open = self.choice.as_ref().map(|choice| choice.of);
-        let more = (!searching).then(|| {
-            tool("more", Icon::More, "More")
-                .when(open == Some(Pick::Options), |tool| {
-                    tool.bg(rgb(theme::RAISED))
+        let search = (!searching).then(|| {
+            parts::sign("search", Icon::Search, 40.)
+                .debug_selector(|| "search".to_owned())
+                .on_click(cx.listener(|this, _, _, cx| this.search(cx)))
+        });
+        // Who is signed in: the way to the list of what else there is, where the ways out
+        // are, and a stray click does not find them.
+        let who = (!searching).then(|| {
+            let face = parts::face(&self.connection.who().1, 36.);
+            div()
+                .id("more")
+                .debug_selector(|| "more".to_owned())
+                .relative()
+                .flex_none()
+                .rounded(sized(8.))
+                .cursor_pointer()
+                .hover(|style| style.opacity(0.85))
+                .active(|style| style.opacity(0.7))
+                .child(face.debug_selector(|| "signed-in".to_owned()))
+                .when(open == Some(Pick::Options), |who| {
+                    who.child(parts::ring(8.))
                 })
                 .on_click(cx.listener(|this, _, _, cx| this.choose(Pick::Options, cx)))
         });
-        // In a library, before those: what it is narrowed down by, and its order. Two
-        // things to press, as the libraries people know have them (docs/decisions/0067),
-        // each saying how it is where that is not how libraries start. Not in a narrow
-        // window: they are in the list of what else there is.
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(sized(BAR))
+            .px(sized(EDGE))
+            .flex()
+            .items_center()
+            .gap(sized(28.))
+            .map(|bar| {
+                if solid {
+                    bar.bg(rgb(theme::GROUND))
+                        .border_b_1()
+                        .border_color(rgb(theme::LINE))
+                } else {
+                    let ground = |part: f32| parts::faded(theme::GROUND, part);
+                    bar.bg(parts::scrim(Edge::Top, ground(0.86), ground(0.)))
+                }
+            })
+            .child(
+                div()
+                    .id("mark")
+                    .flex_none()
+                    .cursor_pointer()
+                    .hover(|style| style.opacity(0.85))
+                    .active(|style| style.opacity(0.7))
+                    .child(parts::wordmark(parts::Mark::Blitfin, 20.))
+                    .on_click(cx.listener(|this, _, _, cx| this.back_to(0, cx))),
+            )
+            .children(places)
+            .child(
+                div()
+                    .ml_auto()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(sized(8.))
+                    .children(search)
+                    .children(who),
+            )
+    }
+
+    /// Goes to the library that is home's card `at`, from wherever the user is: what the
+    /// names in the bar are for. Home's own selection stays where it was.
+    fn go_to_library(&mut self, at: usize, cx: &mut Context<Self>) {
+        let Some(library) = self.levels[0].items.get(at).cloned() else {
+            return;
+        };
+        self.back_to(0, cx);
+        (self.keyboard, self.in_box) = (None, false);
+        self.enter(library, cx);
+    }
+
+    /// Under the bar, over the cards of a level that is not home nor a page: the way back,
+    /// where the user is, how much there is, and in a library what narrows and orders it.
+    /// A search has its field there.
+    fn head(&self, wide: bool, cx: &mut Context<Self>) -> Div {
+        let back = parts::sign("back", Icon::Back, 40.)
+            .debug_selector(|| "back".to_owned())
+            .on_click(cx.listener(|this, _, _, cx| this.back(cx)));
+        let head = div()
+            .flex_none()
+            .pt(sized(BAR + 16.))
+            .pb(sized(10.))
+            // The way back stands in the edge, so that the name begins where the cards do.
+            .pl(sized(EDGE - 44.))
+            .pr(sized(EDGE))
+            .flex()
+            .items_center()
+            .gap(sized(4.));
+        // What is searched for, as it is typed. Lit while the keys are its own, or the
+        // board's that types into it.
+        if self.level().search.is_some() {
+            let typing = self.in_box || self.keyboard.is_some();
+            return head.child(back).child(
+                div()
+                    .id("search-field")
+                    .debug_selector(|| "search-field".to_owned())
+                    .flex_1()
+                    .h(sized(52.))
+                    .px(sized(16.))
+                    .flex()
+                    .items_center()
+                    .gap(sized(10.))
+                    .rounded(sized(8.))
+                    .overflow_hidden()
+                    .bg(rgb(theme::RAISED))
+                    .border_1()
+                    .border_color(rgb(if typing {
+                        theme::WHITE
+                    } else {
+                        theme::LINE_STRONG
+                    }))
+                    .text_size(sized(18.))
+                    // As the button goes down, which is when the field itself takes the keys.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.in_box = true;
+                            cx.notify();
+                        }),
+                    )
+                    .child(Icon::Search.sized(20., theme::TEXT_QUIET))
+                    .child(div().flex_1().min_w_0().child(self.search_field.clone())),
+            );
+        }
+        // In a library: what it is narrowed down by, and its order. Two things to press,
+        // as the libraries people know have them (docs/decisions/0067), each saying how it
+        // is where that is not how libraries start. Not in a narrow window: they are in
+        // the list of what else there is.
         let level = self.level();
         let choices = level.sortable && wide;
-        let plain = |id: &'static str, label: String, of: &'static [Pick], lit: bool| {
+        let open = self.choice.as_ref().map(|choice| choice.of);
+        let chip = |id: &'static str, icon: Icon, label: String, of: &'static [Pick], on: bool| {
             let is_open = open.is_some_and(|open| of.contains(&open));
-            div()
-                .id(id)
+            let colour = if on { theme::VOLT } else { theme::TEXT };
+            parts::chip(id, on)
                 .debug_selector(move || id.to_owned())
-                .h(sized(32.))
-                .px_2()
-                .flex()
-                .flex_none()
-                .items_center()
-                .rounded_md()
-                .text_sm()
-                // The one that leaves some of the library out stands out.
-                .text_color(rgb(if lit { theme::ACCENT } else { theme::TEXT_SOFT }))
-                .when(is_open, |tool| tool.bg(rgb(theme::RAISED)))
-                .cursor_pointer()
-                .hover(|style| style.bg(rgb(theme::RAISED)))
-                .active(|style| style.bg(rgb(theme::PRESSED)))
                 .max_w(sized(280.))
+                .child(icon.sized(16., colour))
                 .child(div().min_w_0().truncate().child(label))
+                .when(is_open, |chip| chip.child(parts::ring(18.)))
                 .on_click(cx.listener(move |this, _, _, cx| this.choose(of[0], cx)))
         };
         let narrowed = !self.narrowing().is_empty();
         let filter = choices.then(|| {
             const OF: &[Pick] = &[Pick::Filter, Pick::Genre, Pick::Year, Pick::Shown];
-            plain("filter", self.filter_label(), OF, narrowed)
+            chip("filter", Icon::Filter, self.filter_label(), OF, narrowed)
         });
-        let order = choices.then(|| plain("order", self.sort_label(), &[Pick::Order], false));
+        let order = choices.then(|| {
+            chip(
+                "order",
+                Icon::Sort,
+                self.sort_label(),
+                &[Pick::Order],
+                false,
+            )
+        });
         let only_some = self.only != Only::Everything;
         let by_year = level.year.map(|year| year.to_string());
         let (mut status, wrong) = self.status();
@@ -3223,99 +3940,62 @@ impl Browse {
                 status = format!("{status}  ·  {part}");
             }
         }
-        // Where the user is, each level a way back to it.
+        // Where this is, over its name: each level between home and here a way back to
+        // it. Home is in the bar.
         let last = self.levels.len() - 1;
-        let crumbs = self.levels.iter().enumerate().flat_map(|(depth, level)| {
-            let crumb = div()
-                .id(("crumb", depth))
-                .flex_none()
-                .child(level.name.clone());
-            let crumb = if depth == last {
-                crumb
-            } else {
-                crumb
-                    .text_color(rgb(theme::TEXT_SOFT))
+        let between = self.levels.iter().enumerate().skip(1).take(last - 1);
+        let crumbs: Vec<AnyElement> = between
+            .flat_map(|(depth, level)| {
+                let crumb = div()
+                    .id(("crumb", depth))
+                    .flex_none()
                     .cursor_pointer()
                     .hover(|style| style.text_color(rgb(theme::TEXT)))
-                    .on_click(cx.listener(move |this, _, _, cx| this.back_to(depth, cx)))
-            };
-            let then = (depth < last).then(|| {
-                div()
-                    .flex_none()
-                    .text_color(rgb(theme::TEXT_QUIET))
-                    .child("›")
-                    .into_any_element()
-            });
-            std::iter::once(crumb.into_any_element()).chain(then)
-        });
-        let crumbs: Vec<AnyElement> = crumbs.collect();
-        div()
-            .flex_none()
-            .h(sized(52.))
-            .px(sized(EDGE))
-            .flex()
-            .items_center()
-            .gap_3()
-            .children(back)
+                    .child(level.name.clone())
+                    .on_click(cx.listener(move |this, _, _, cx| this.back_to(depth, cx)));
+                [
+                    crumb.into_any_element(),
+                    div().flex_none().child("›").into_any_element(),
+                ]
+            })
+            .collect();
+        head.child(back)
             .child(
                 div()
+                    .min_w_0()
                     .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap_2()
+                    .flex_col()
                     .debug_selector(|| "path".to_owned())
-                    .children(crumbs),
-            )
-            // What is searched for, as it is typed. Lit while the keys are its own, or the
-            // board's that types into it.
-            .children(self.level().search.is_some().then(|| {
-                let typing = self.in_box || self.keyboard.is_some();
-                div()
-                    .id("search-field")
-                    .debug_selector(|| "search-field".to_owned())
-                    .h(sized(32.))
-                    .w(sized(260.))
-                    .flex()
-                    .items_center()
-                    .rounded_md()
-                    .overflow_hidden()
-                    .bg(rgb(theme::SURFACE))
-                    .border_1()
-                    .border_color(rgb(if typing {
-                        theme::ACCENT
-                    } else {
-                        theme::LINE_STRONG
+                    .children((!crumbs.is_empty()).then(|| {
+                        div()
+                            .flex()
+                            .gap(sized(6.))
+                            .text_size(sized(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(theme::TEXT_QUIET))
+                            .children(crumbs)
                     }))
-                    // As the button goes down, which is when the field itself takes the keys.
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.in_box = true;
-                            cx.notify();
-                        }),
-                    )
-                    .child(self.search_field.clone())
-            }))
+                    .child(parts::title(&level.name, 32.).truncate()),
+            )
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
+                    .pl(sized(10.))
+                    .pt(sized(10.))
                     .truncate()
-                    .text_sm()
+                    .text_size(sized(14.))
                     .text_color(rgb(theme::TEXT_QUIET))
                     .child(status),
             )
             .children(filter)
-            .children(order)
-            .children(search)
-            .children(more)
-            .children(who)
+            .children(order.map(|order| order.ml(sized(8.))))
     }
 }
 
 impl Browse {
-    /// What stands where the cards would be while there are none: something that turns
-    /// while the server is asked, and the words for nothing having come of it.
+    /// What stands where the cards would be while there are none: the mark, lit block by
+    /// block while the server is asked, and the words for nothing having come of it.
     fn nothing_yet(&self) -> Option<Div> {
         let level = self.level();
         if self.card_count() > 0 || level.about.is_some() {
@@ -3333,21 +4013,22 @@ impl Browse {
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap_3()
-                .text_color(rgb(theme::TEXT_QUIET))
-                .children(asking.then(|| app::turning(32.)))
+                .gap(sized(14.))
+                .text_color(rgb(theme::TEXT_SOFT))
+                .children(asking.then(|| parts::waiting(parts::Mark::Blitfin, 44.)))
                 .children((!wrong).then_some(status))
                 // And what to try, where a search found nothing.
                 .children((level.search.is_some() && level.total == Some(0)).then(|| {
                     div()
-                        .text_sm()
+                        .text_size(sized(14.))
+                        .text_color(rgb(theme::TEXT_QUIET))
                         .child("A search looks for part of a name: try fewer letters.")
                 })),
         )
     }
 
-    /// What went wrong, in a line of its own under the top one, whole; and beside it a way
-    /// to ask again where the level would not load.
+    /// What went wrong, on a plate of its own, whole; and beside it a way to ask again
+    /// where the level would not load.
     fn trouble_line(&self, cx: &mut Context<Self>) -> Option<Div> {
         let (problem, true) = self.status() else {
             return None;
@@ -3357,23 +4038,9 @@ impl Browse {
             let press = (self.card_count() == 0)
                 .then(|| legend::press(pad::Button::Accept, cx))
                 .flatten();
-            div()
-                .id("again")
+            parts::button("again", Fill::Plain)
                 .debug_selector(|| "again".to_owned())
-                .h(sized(32.))
-                .px_2()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap_2()
-                .rounded_md()
-                .border_1()
-                .border_color(rgb(theme::LINE_STRONG))
-                .text_sm()
-                .cursor_pointer()
-                .hover(|style| style.bg(rgb(theme::RAISED)))
-                .active(|style| style.bg(rgb(theme::PRESSED)))
-                .child(Icon::Again.element().size_4().text_color(rgb(theme::TEXT)))
+                .child(Icon::Again.sized(18., theme::TEXT))
                 .child("Try again")
                 .children(press)
                 .on_click(cx.listener(|this, _, _, cx| this.retry(cx)))
@@ -3381,17 +4048,25 @@ impl Browse {
         Some(
             div()
                 .flex_none()
-                .px(sized(EDGE))
-                .pb_3()
+                .mx(sized(EDGE))
+                .mb(sized(12.))
+                .pl(sized(16.))
+                .pr(sized(8.))
+                .py(sized(8.))
+                .min_h(sized(60.))
                 .flex()
                 .items_center()
-                .gap_3()
+                .gap(sized(12.))
+                .rounded(sized(8.))
+                .bg(rgb(theme::SURFACE))
+                .border_1()
+                .border_color(rgb(theme::LINE))
+                .child(Icon::About.sized(20., theme::WRONG))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_sm()
-                        .text_color(rgb(theme::WRONG))
+                        .text_color(rgb(theme::TEXT))
                         .debug_selector(|| "problem".to_owned())
                         .child(problem),
                 )
@@ -3427,26 +4102,38 @@ impl Render for Browse {
         // Where the next character goes shows while the board types too.
         self.search_field
             .update(cx, |field, cx| field.hold_caret(typing, cx));
-        let shape = if self.at_home() {
-            WIDE
-        } else if searching {
+        let shape = if searching {
             // What is found is of all kinds; posters are what most of it has.
             POSTER
         } else {
             Shape::of(&self.level().items)
         };
         // In the lengths this is written in, which the window may draw bigger.
-        let width = f32::from(window.viewport_size().width) / size::times(window);
+        let times = size::times(window);
+        let width = f32::from(window.viewport_size().width) / times;
+        let height = f32::from(window.viewport_size().height) / times;
+        self.width = width;
         self.columns = shape.columns(width);
         self.wider = shape.wider(width, self.columns);
+        // Where the selection went scrolls into view as this is laid out, after the bar was
+        // made: once more then, for the bar to know what is under it.
+        if self.reveal {
+            cx.on_next_frame(window, |_, _, cx| cx.notify());
+        }
+        self.reveal_selected(window);
+        let wide = width >= NARROW;
+        // Home and a page begin under the bar with a picture; the rest with a name.
+        let in_rows = self.in_rows();
+        let nothing = self.nothing_yet();
+        let head = (!in_rows).then(|| self.head(wide, cx));
         // Each with the bar that says how far it goes (`app::scrollbar`).
-        let cards: AnyElement = if let Some(nothing) = self.nothing_yet() {
+        let cards: AnyElement = if let Some(nothing) = nothing {
             nothing.into_any_element()
         } else if self.at_home() {
-            let home = self.home(window, cx);
+            let home = self.home(width, height, window, cx);
             app::scrollbar::beside(home, "home-bar", &self.home_scroll).into_any_element()
         } else if self.level().about.is_some() {
-            let page = self.page(window, cx);
+            let page = self.page(width, height, window, cx);
             let scroll = self.level().page_scroll.clone();
             app::scrollbar::beside(page, ("page-bar", depth), &scroll).into_any_element()
         } else {
@@ -3465,6 +4152,28 @@ impl Render for Browse {
             let scroll = self.level().scroll.0.borrow().base_handle.clone();
             app::scrollbar::beside(list, ("grid-bar", depth), &scroll).into_any_element()
         };
+        // What went wrong: under the name where there is one, and under the bar otherwise.
+        let trouble = self.trouble_line(cx).map(|trouble| {
+            if in_rows {
+                trouble.absolute().top(sized(BAR + 8.)).left_0().right_0()
+            } else {
+                trouble
+            }
+        });
+        // Over a picture the bar lets it through, until the rows have come up under it.
+        let scrolled = if self.at_home() {
+            self.home_scroll.offset().y < px(0.)
+        } else {
+            self.level().page_scroll.offset().y < px(0.)
+        };
+        let solid = !in_rows || scrolled || (self.at_home() && height < HERO_FROM);
+        let (trouble_under, trouble_over) = if in_rows {
+            (None, trouble)
+        } else {
+            (trouble, None)
+        };
+        // A question is asked in the middle of the screen, the rest behind it darker.
+        let asked = self.choice.as_ref().is_some_and(|choice| choice.of.asks());
         div()
             .size_full()
             .flex()
@@ -3554,11 +4263,12 @@ impl Render for Browse {
             .on_action(cx.listener(|this, _: &ToggleFavourite, _, cx| {
                 this.toggle(Mark::Favourite, cx);
             }))
-            .child(self.heading(width, cx))
-            .children(self.trouble_line(cx))
+            .children(head)
+            .children(trouble_under)
             .child(cards)
             // What to press here: a controller's buttons while one is in use, or the keys
-            // when they are asked for. The board of keys has a line of its own.
+            // when they are asked for, under the cards, which it would cover the names
+            // of. The board of keys has a line of its own.
             .children(
                 self.keyboard
                     .is_none()
@@ -3569,15 +4279,19 @@ impl Render for Browse {
                     .flatten()
                     .map(|line| {
                         div()
+                            .debug_selector(|| "legend".to_owned())
                             .flex_none()
-                            .h(sized(32.))
-                            .px(sized(EDGE))
+                            .h(sized(60.))
+                            .px(sized(16.))
                             .flex()
                             .items_center()
+                            .justify_center()
                             .overflow_hidden()
                             .child(line)
                     }),
             )
+            .child(self.bar(wide, solid, cx))
+            .children(trouble_over)
             .children(self.keyboard.filter(|_| searching).map(|keyboard| {
                 let in_use = cx.try_global::<pad::InUse>();
                 keyboard.render(
@@ -3597,6 +4311,7 @@ impl Render for Browse {
                     .absolute()
                     .inset_0()
                     .occlude()
+                    .when(asked, |beside| beside.bg(rgba(theme::VEIL)))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.choice = None;
                         cx.notify();
@@ -3655,13 +4370,14 @@ pub(crate) mod tests {
 
     #[test]
     fn as_many_cards_as_fit_and_never_none() {
-        // 960 wide: 24 at either edge leaves 912, which five posters of 150 and four gaps of
-        // 16 fit into (814) and six do not (980); of the wide ones, three (752) and not four.
-        assert_eq!(POSTER.columns(960.), 5);
+        // 960 wide: 48 at either edge leaves 864, which seven posters of 108 and six gaps of
+        // 12 fit into (828) and eight do not (948); of the wide ones, three (744) and not
+        // four.
+        assert_eq!(POSTER.columns(960.), 7);
         assert_eq!(WIDE.columns(960.), 3);
-        assert_eq!(POSTER.columns(24. + 150. + 24.), 1);
-        assert_eq!(POSTER.columns(24. + 150. + 16. + 150. + 24.), 2);
-        assert_eq!(POSTER.columns(24. + 150. + 16. + 149. + 24.), 1);
+        assert_eq!(POSTER.columns(48. + 108. + 48.), 1);
+        assert_eq!(POSTER.columns(48. + 108. + 12. + 108. + 48.), 2);
+        assert_eq!(POSTER.columns(48. + 108. + 12. + 107. + 48.), 1);
         assert_eq!(POSTER.columns(10.), 1);
         assert_eq!(WIDE.columns(0.), 1);
         // Drawn as much wider as fills the row: its end is as far from the right edge as
@@ -4032,6 +4748,12 @@ pub(crate) mod tests {
         // An empty section takes no row.
         assert_eq!(rows(&[0, 3], 2), [0..2, 2..3]);
         assert_eq!(rows(&[], 3), [0..0; 0]);
+        // Rows that go sideways have all of their section each, however long it is.
+        let sideways = rows(&[2, 5, 1], usize::MAX);
+        assert_eq!(sideways, [0..2, 2..7, 7..8]);
+        // Down from the fourth of five to a row of one, and up to a row of two: their last.
+        assert_eq!(vertical(&sideways, 5, true), Some(7));
+        assert_eq!(vertical(&sideways, 5, false), Some(1));
     }
 
     #[test]

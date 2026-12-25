@@ -7,10 +7,15 @@ use crate::{
     direct::{Direct, Start},
     files::{self, Files, Picked},
 };
-use app::{Back, Check, Icon, PlayerOptions, PlayerView, pad, size::sized, theme};
+use app::{
+    Back, Check, Icon, PlayerOptions, PlayerView, pad,
+    parts::{self, Fill, Mark},
+    size::sized,
+    theme,
+};
 use futures::StreamExt as _;
 use gpui::{
-    App, Context, Div, Entity, ExternalPaths, FocusHandle, KeyBinding, Menu, MenuItem,
+    App, Context, Entity, ExternalPaths, FocusHandle, KeyBinding, Menu, MenuItem,
     PathPromptOptions, Subscription, Task, Window, actions, div, prelude::*, rgb,
 };
 use platform::storage::FileValues;
@@ -30,25 +35,10 @@ actions!(
 /// The key context of the screen that has nothing to play.
 const CONTEXT: &str = "Welcome";
 
-/// How high a window has to be, in points, for that screen to have room for the mark
-/// above its words.
-const ROOM_FOR_MARK: f32 = 330.;
-
-/// Blit's mark, as its icon has it: a triangle of blocks that points on, five in its
-/// first column and one in its last.
-fn mark() -> Div {
-    let columns = theme::MARK.iter().enumerate().map(|(column, colour)| {
-        let blocks = (column..theme::MARK.len())
-            .map(|_| div().size(sized(18.)).rounded(sized(3.)).bg(rgb(*colour)));
-        div().flex().flex_col().gap(sized(3.)).children(blocks)
-    });
-    div()
-        .debug_selector(|| "mark".to_owned())
-        .flex()
-        .items_center()
-        .gap(sized(3.))
-        .children(columns)
-}
+/// How high the mark is on that screen, in points, and how high a window has to be for
+/// the screen to have room for it above its words.
+const MARK: f32 = 104.;
+const ROOM_FOR_MARK: f32 = 380.;
 
 /// The key that asks for a file, anywhere in the program: the one every program has for it.
 const OPEN_KEY: &str = if cfg!(target_os = "macos") {
@@ -382,28 +372,10 @@ impl Root {
                 "Open…",
             ),
         };
-        let open = div()
-            .id("open")
+        let open = parts::button("open", Fill::White)
             .debug_selector(|| "open".to_owned())
-            .h(sized(36.))
-            .px_4()
-            .flex()
-            .items_center()
-            .gap_2()
-            .rounded_md()
-            .bg(rgb(theme::ACCENT_FILL))
-            .text_color(rgb(theme::WHITE))
-            .cursor_pointer()
-            .hover(|style| style.bg(rgb(theme::ACCENT_FILL_OVER)))
-            .active(|style| style.bg(rgb(theme::ACCENT_DIM)))
             .child(cap.map_or_else(
-                || {
-                    Icon::Folder
-                        .element()
-                        .size(sized(16.))
-                        .text_color(rgb(theme::WHITE))
-                        .into_any_element()
-                },
+                || Icon::Folder.sized(20., theme::INK).into_any_element(),
                 IntoElement::into_any_element,
             ))
             .child(press)
@@ -420,18 +392,13 @@ impl Root {
             .flex()
             .flex_col()
             .items_center()
-            .gap(sized(6.))
+            .gap(sized(10.))
+            .child(parts::title(title, 36.).when(held, |title| title.text_color(rgb(theme::VOLT))))
             .child(
                 div()
-                    .text_2xl()
-                    .text_color(rgb(if held { theme::ACCENT } else { theme::TEXT }))
-                    .child(title),
-            )
-            .child(
-                div()
-                    .max_w(sized(340.))
+                    .max_w(sized(360.))
                     .text_center()
-                    .text_color(rgb(theme::TEXT_QUIET))
+                    .text_color(rgb(theme::TEXT_SOFT))
                     .child(how),
             );
         div()
@@ -455,11 +422,16 @@ impl Root {
                     .rounded(sized(14.))
                     .border_2()
                     .border_dashed()
-                    .border_color(rgb(if held { theme::ACCENT } else { theme::GROUND }))
-                    .when(held, |frame| frame.bg(rgb(theme::SURFACE)))
-                    .children((room >= ROOM_FOR_MARK).then(|| mark().mb(sized(28.))))
+                    .border_color(rgb(if held { theme::VOLT } else { theme::GROUND }))
+                    .when(held, |frame| frame.bg(rgb(theme::SHELF)))
+                    .children(
+                        (room >= ROOM_FOR_MARK)
+                            .then(|| parts::mark(Mark::Blit, MARK).mb(sized(32.))),
+                    )
                     .child(words)
-                    .child(open.mt(sized(22.))),
+                    // The one thing to press here, and so where the selection is, unless
+                    // a file is on its way.
+                    .child(parts::ringed(open, !held, 8.).mt(sized(28.))),
             )
             .into_any_element()
     }
