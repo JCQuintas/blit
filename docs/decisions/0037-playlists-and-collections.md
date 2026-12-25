@@ -58,3 +58,13 @@ Gate: format, lint for both targets and the tests pass.
 - With a collection on the server its folder comes first among the libraries at home, before
   Movies. Scripted runs that go by `end` and `left` still arrive where they did.
 - Not run on Linux. No click was made, only keys and a controller's presses.
+- 2026-12-25: **the folder of playlists is left out while nothing is in it**, at home and
+  so in the bar, which is home's libraries by name: a place to go where there is nothing
+  is no place. The server lists the folder to everybody, whether or not they have a
+  playlist. Whether it is empty is asked of the folder itself, how many it holds and none
+  of them (`Jellyfin::empty_playlists_folder`), together with home's libraries: the
+  count a server puts beside a folder has not always been a count. Where that cannot be
+  asked the folder is shown. Tried against a pretend server, and in a browser without a
+  window with the answer changed on its way to say nothing is there: the bar ends with
+  the last library, and `end` is on it. The folder of collections is the server's to
+  leave out, which it does until there is a collection.

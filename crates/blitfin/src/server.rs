@@ -602,6 +602,22 @@ impl Connection {
     }
 
     /// One page of what the server has.
+    /// The server's folder for playlists while it holds none for this user: no place to
+    /// go, and not shown. `None` too where that could not be asked, and it is shown.
+    pub(crate) fn empty_playlists(&self) -> impl Future<Output = Option<ItemId>> + use<> {
+        let client = self.client.clone();
+        let asking = self.network.run(async move {
+            let empty = client.empty_playlists_folder().await;
+            empty.map_err(|error| error.to_string())
+        });
+        async move {
+            asking.await.unwrap_or_else(|problem| {
+                log::warn!("the folder for playlists could not be asked about: {problem}");
+                None
+            })
+        }
+    }
+
     pub(crate) fn items(
         &self,
         query: ItemQuery,

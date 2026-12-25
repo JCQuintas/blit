@@ -153,7 +153,8 @@ Jellyfin client on GPUI (desktop + web).
   and `enter` on the page's own card plays the episode that comes next. One more `down`
   from a page's last row brings its foot into view ("About": who made it, what its file
   holds). `end` is
-  the last card there, the server's folder for playlists, so `end left enter` opens the last
+  the last card there, the server's folder for playlists (left out while nothing is in it,
+  which on the test server something is), so `end left enter` opens the last
   library ("Stacks" on the test server) and `end left left left enter` the first, Movies;
   the server's folder for collections comes before that one (docs/decisions/0037).
 - `BLIT_LOG=info` or `BLITFIN_LOG=info` makes a program say more on standard error (default

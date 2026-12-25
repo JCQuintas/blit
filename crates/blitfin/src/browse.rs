@@ -2633,8 +2633,12 @@ impl Browse {
                 .ok();
             });
         }
+        // At home the server's folder for playlists is left out while nothing is in it:
+        // asked together with the first of the libraries.
+        let mut playlists = (depth == 0).then(|| connection.empty_playlists());
         self.level_mut().loading = cx.spawn(async move |this, cx| {
             let mut start = 0;
+            let (mut left_out, mut hidden) = (None, 0);
             loop {
                 let query = match &person {
                     // What somebody had a part in, wherever it is.
@@ -2648,17 +2652,23 @@ impl Browse {
                     },
                     None => listing(parent.clone(), only, genre.clone(), year),
                 };
-                let page = connection
-                    .items(ItemQuery {
-                        // A playlist comes as it was put together, which is how the server
-                        // lists it when no order is asked for.
-                        sort: (!playlist).then_some(sort),
-                        descending,
-                        start,
-                        limit: Some(PAGE),
-                        ..query
-                    })
-                    .await;
+                let page = connection.items(ItemQuery {
+                    // A playlist comes as it was put together, which is how the server
+                    // lists it when no order is asked for.
+                    sort: (!playlist).then_some(sort),
+                    descending,
+                    start,
+                    limit: Some(PAGE),
+                    ..query
+                });
+                let page = match playlists.take() {
+                    Some(asking) => {
+                        let (page, empty) = futures::future::join(page, asking).await;
+                        left_out = empty;
+                        page
+                    }
+                    None => page.await,
+                };
                 let more = this.update(cx, |this, cx| {
                     // The level this was asked for; it is dropped with its task otherwise.
                     let level = this.levels.get_mut(depth)?;
@@ -2670,9 +2680,12 @@ impl Browse {
                                 level.problem = None;
                             }
                             let got = page.items.len();
-                            level.items.extend(page.items);
-                            level.total = Some(page.total);
-                            Some(got > 0 && level.items.len() < page.total)
+                            let shown = |item: &MediaItem| Some(&item.id) != left_out.as_ref();
+                            level.items.extend(page.items.into_iter().filter(shown));
+                            hidden = start + got - level.items.len();
+                            let total = page.total.saturating_sub(hidden);
+                            level.total = Some(total);
+                            Some(got > 0 && level.items.len() < total)
                         }
                         Err(problem) => {
                             level.problem = Some(problem);

@@ -366,6 +366,53 @@ async fn listed(recording: &str) -> Vec<domain::MediaItem> {
 }
 
 #[tokio::test]
+async fn the_folder_for_playlists_is_known_to_be_empty_by_asking_it() {
+    let top = fixture("items_top");
+    let folder = top["Items"][3]["Id"].as_str().unwrap().to_owned();
+    assert_eq!(top["Items"][3]["CollectionType"], "playlists");
+    // How many the folder holds, asked for without any of them.
+    let holds = |count: u32| {
+        Mock::given(method("GET"))
+            .and(path("/Items"))
+            .and(query_param("parentId", hyphenated(&folder)))
+            .and(query_param("limit", "0"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "Items": [],
+                "TotalRecordCount": count,
+                "StartIndex": 0
+            })))
+            .expect(1)
+    };
+    let listing = |name: &str| {
+        Mock::given(method("GET"))
+            .and(path("/Items"))
+            .and(query_param_is_missing("parentId"))
+            .respond_with(recorded(name))
+            .expect(1)
+    };
+
+    let server = MockServer::start().await;
+    listing("items_top").mount(&server).await;
+    holds(0).mount(&server).await;
+    let client = signed_in(&server).await;
+    let empty = client.empty_playlists_folder().await.unwrap();
+    assert_eq!(empty, Some(ItemId(folder.clone())));
+
+    // With a playlist in it there is nothing to leave out.
+    let server = MockServer::start().await;
+    listing("items_top").mount(&server).await;
+    holds(1).mount(&server).await;
+    let client = signed_in(&server).await;
+    assert_eq!(client.empty_playlists_folder().await.unwrap(), None);
+
+    // Nor where the server lists no such folder: nothing more is asked then.
+    let server = MockServer::start().await;
+    listing("items_movies").mount(&server).await;
+    let client = signed_in(&server).await;
+    assert_eq!(client.empty_playlists_folder().await.unwrap(), None);
+}
+
+#[tokio::test]
 async fn what_opens_and_what_plays_is_told_apart_all_the_way_down() {
     // The top: libraries, and the folder the server keeps for playlists.
     let top = listed("items_top").await;

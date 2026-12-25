@@ -143,6 +143,32 @@ impl Jellyfin {
 }
 
 impl Jellyfin {
+    /// The server's folder for playlists, where it holds none that this user may see:
+    /// something for a program to leave out of what it shows. `None` where the server
+    /// lists no such folder, or something is in it. The folder is asked itself: the count
+    /// a server gives beside a folder has not always been one.
+    pub async fn empty_playlists_folder(&self) -> Result<Option<ItemId>> {
+        let user = self.user_id()?;
+        let top = self.api.get_items().user_id(user).send().await?;
+        let playlists = Some(types::CollectionType::Playlists);
+        let mut top = top.into_inner().items.into_iter();
+        let folder = top.find(|item| item.collection_type == playlists);
+        let Some(id) = folder.and_then(|folder| folder.id) else {
+            return Ok(None);
+        };
+        let inside = self
+            .api
+            .get_items()
+            .user_id(user)
+            .parent_id(id)
+            .limit(0)
+            .enable_total_record_count(true)
+            .send()
+            .await?
+            .into_inner();
+        Ok((inside.total_record_count == Some(0)).then(|| item_id(id)))
+    }
+
     /// The genres and the years that occur in a library or folder (`GetQueryFiltersLegacy`:
     /// one answer for both).
     pub async fn filters(&self, parent: &ItemId) -> Result<Filters> {
