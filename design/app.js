@@ -8,7 +8,13 @@ const el = (strings, ...values) => String.raw({ raw: strings }, ...values.map((v
 
 const lockup = (which) => `${mark(which, 1.625)}<span>blit${which === "blitfin" ? "<b>fin</b>" : ""}</span>`;
 
-function bar(here, solid) {
+// The group somebody watches with (docs/decisions/0071): that it is on, how many are in
+// it, and the way to what there is to do about it.
+const GROUP = { name: "Marta's group", with: "With Jonas and Ines", members: 3 };
+const together = (to) =>
+  `<a class="with" href="#/${to}" data-f aria-label="Watching together, ${GROUP.members} here">${sign("users")}<b>${GROUP.members}</b></a>`;
+
+function bar(here, solid, grouped) {
   return el`<header class="bar ${solid ? "solid" : ""}">
     <a class="brand" href="#/home" data-f>${lockup("blitfin")}</a>
     <nav class="nav">${["Home", ...LIBRARIES].map(
@@ -16,6 +22,7 @@ function bar(here, solid) {
     )}</nav>
     <div class="end">
       <a class="ib" href="#/search" data-f aria-label="Search">${sign("search")}</a>
+      ${grouped ? together("home?group") : ""}
       <a class="me" href="#/home?menu" data-f aria-label="Marta">${face("Marta", 2.25)}</a>
     </div>
   </header>`;
@@ -102,13 +109,14 @@ function home(_, state) {
           ${shelf("New in Shows", shows().concat(shows()).map(tall), "library")}
           ${shelf("Libraries", libraries)}
         </main></div>`;
-  return bar("Home", state === "loading") + body + (HOME_OVER[state]?.() ?? "");
+  return bar("Home", state === "loading", state === "group") + body + (HOME_OVER[state]?.() ?? "");
 }
 
 const HOME_OVER = {
   menu: () => el`<div class="pop panel" data-scope>
     <div class="who">${face("Marta", 3)}<div><b>Marta</b><span class="quiet small">${SERVER.name} · ${SERVER.address}</span></div></div>
     <div class="sep"></div>
+    ${row("users", "Watch together")}
     <div class="group">Playback</div>
     ${row("skip", "Skip intros and credits", toggle(true))}
     ${row("audio", "Pass surround sound through", toggle(false))}
@@ -116,8 +124,23 @@ const HOME_OVER = {
     ${row("size", "Size", steps(3))}
     ${row("keys", "Keyboard shortcuts", "<kbd>?</kbd>")}
     <div class="sep"></div>
-    ${row("users", "Switch user")}
+    ${row("user", "Switch user")}
     ${row("leave", "Sign out", "", "danger")}
+  </div>`,
+  // The server's groups, to join one, after the way to start one.
+  together: () => el`<div class="pop panel" data-scope>
+    <div class="group">Watch together</div>
+    ${row("", "Start a group")}
+    ${row("", "Jonas's group", "2")}
+    ${row("", "Film club", "4")}
+  </div>`,
+  // In one: which, with whom, and what there is to do about it. The way back to what it
+  // plays is there for who left its player.
+  group: () => el`<div class="pop panel" data-scope>
+    <div class="group">${GROUP.name} · ${GROUP.with}</div>
+    ${row("", "Stay in the group")}
+    ${row("", "Watch what the group plays")}
+    ${row("", "Leave the group")}
   </div>`,
   keys: () => el`<div class="hud">
     <span><kbd>enter</kbd>play</span><span><kbd>i</kbd>about</span><span><kbd>w</kbd>watched</span>
@@ -247,6 +270,9 @@ function player(_, state) {
       ${row("speed", "Speed", `1×&ensp;${steps(3, 7)}`)}
       ${row("fullscreen", "Small window above the others", toggle(false))}
       ${row("keys", "Keyboard shortcuts", "<kbd>?</kbd>")}</aside>`,
+    group: el`<aside class="sheet" data-scope><header><h2>Watching together</h2></header>
+      <div class="group">${GROUP.name} · ${GROUP.with}</div>
+      ${row("", "Stay in the group")}${row("", "Leave the group")}</aside>`,
   };
   const floats = {
     skip: `<div class="float"><button class="btn white" data-f data-first>${sign("skip")}Skip intro</button></div>`,
@@ -262,6 +288,7 @@ function player(_, state) {
     <div class="top">
       <a class="ib" href="#/item/harbor-lights" data-f aria-label="Back">${sign("back", 1.375)}</a>
       ${paused ? "" : `<div><b>${show.title}</b><span class="soft">S2 · E4 · A Quiet Tide</span></div>`}
+      ${state === "group" ? together("player") : ""}
     </div>
     ${floats[state] ?? ""}
     <div class="bottom">
@@ -430,12 +457,12 @@ const brand = () =>
 const SCREENS = { home, library, item: about, search, player, server, signin, code, who, blit, files, brand };
 const INDEX = [
   ["Blitfin", null], ["home", "Home"], ["home?menu", "Home · the user's menu"], ["home?keys", "Home · keys, asked for"], ["home?pad", "Home · a controller's line"],
-  ["home?leave", "Home · signing out"], ["home?loading", "Home · waiting"], ["library", "A library"], ["library?filter", "A library · filter"],
+  ["home?leave", "Home · signing out"], ["home?loading", "Home · waiting"], ["home?together", "Home · watch together"], ["home?group", "Home · in a group"], ["library", "A library"], ["library?filter", "A library · filter"],
   ["library?genre", "A library · genres"], ["library?sort", "A library · sort"], ["library?narrowed", "A library · narrowed"],
   ["item/quiet-orbit", "A film's page"], ["item/harbor-lights", "A series' page"], ["search", "Search"], ["search?none", "Search · nothing found"],
   ["server", "Choose a server"], ["who", "Who is watching"], ["signin", "Sign in"], ["signin?board", "Sign in · a controller types"], ["code", "Sign in · by a code"],
   ["The player", null], ["player", "Playing"], ["player?paused", "Paused"], ["player?peek", "Seeking"], ["player?audio", "Audio"],
-  ["player?subtitles", "Subtitles"], ["player?options", "Options"], ["player?skip", "Skip intro"], ["player?next", "What is next"],
+  ["player?subtitles", "Subtitles"], ["player?options", "Options"], ["player?skip", "Skip intro"], ["player?next", "What is next"], ["player?group", "Watching together"],
   ["Blit", null], ["blit", "Start"], ["blit?held", "Start · a file held over it"], ["blit?pad", "Start · a controller"], ["files", "A folder"],
   ["The brand", null], ["brand", "Marks, colour, type, parts"],
 ];

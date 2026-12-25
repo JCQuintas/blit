@@ -354,6 +354,10 @@ With two machines, or the program and a browser, signed in as two users of one s
   is by now.
 - [ ] One leaves the group and joins again while it plays: the other pauses for a moment,
   then both play, in step.
+- [ ] In the player the sign with the count stands at the top right while the controls
+  show. A click on it, or `shift-g`, lists "Stay in the group" and "Leave the group";
+  leaving plays on alone, and the other's pause no longer reaches it. With a controller
+  the way there is "Watching together" in the options.
 - [ ] A series: at an episode's end both go on to the next together.
 - [ ] One on a slow connection (or with the quality turned down until the server
   converts): when it has to wait, the other waits with it, and both go on together.

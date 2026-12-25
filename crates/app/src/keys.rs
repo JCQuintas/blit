@@ -22,6 +22,7 @@ actions!(
         AudioList,
         SubtitlesList,
         QualityList,
+        GroupList,
         ListUp,
         ListDown,
         ListPick,
@@ -138,6 +139,9 @@ pub(crate) fn bind(cx: &mut App) {
         KeyBinding::new("shift-a", AudioList, context),
         KeyBinding::new("shift-s", SubtitlesList, context),
         KeyBinding::new("shift-q", QualityList, context),
+        // What there is to do about a group watched with. A controller gets to it in the
+        // list of options: its buttons are all taken.
+        KeyBinding::new("shift-g", GroupList, context),
         KeyBinding::new("padwest", SubtitlesList, context),
         KeyBinding::new("padnorth", AudioList, context),
         KeyBinding::new("padselect", QualityList, context),
@@ -170,6 +174,7 @@ pub(crate) fn bind(cx: &mut App) {
         KeyBinding::new("shift-a", AudioList, list),
         KeyBinding::new("shift-s", SubtitlesList, list),
         KeyBinding::new("shift-q", QualityList, list),
+        KeyBinding::new("shift-g", GroupList, list),
         KeyBinding::new("padwest", SubtitlesList, list),
         KeyBinding::new("padnorth", AudioList, list),
         KeyBinding::new("padselect", QualityList, list),

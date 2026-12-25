@@ -59,8 +59,7 @@ what follows true):
 - **Blitfin** puts the two together: a list to make, join and leave a group, the group's
   queue as what plays, the reports, the clock, and who came and went said on the screen.
 - **Left for later**: the group's queue edited (add, remove, move, shuffle, repeat),
-  playing on without a slow member as somebody's own choice, a sign and a list for the
-  group in the player itself, and music.
+  playing on without a slow member as somebody's own choice, and music.
 
 ## Made so far
 
@@ -142,6 +141,23 @@ what follows true):
     group's place now unless it is within 20 milliseconds of it, as the server's own
     client always does.
 
+- 2026-12-25: the group in the player itself. Beside the name of what plays stands the
+  sign the grid has beside the face, with how many are in the group, where services that
+  have this put it; it goes away with the controls. It opens a list, "Watching together"
+  (`shift-g`): which group and with whom, "Stay in the group", "Leave the group". A
+  controller, whose buttons are all taken there, gets to it by a row of the options, as
+  it does to the small window. Leaving plays on, alone: the player is its own again when
+  the server says the group is left. The player knows of no server for it: a program
+  says who watches along (`app::Company`, `PlayerView::set_company`) and hears
+  `app::LeaveGroup`. Drawn in `design/` first (`player?group`, `home?together`,
+  `home?group`), which had nothing of groups.
+  - Tried: `app`'s test with the pointer, the keys and a controller; a step more of
+    `web/together.mjs`, where one leaves from the player and a pause of theirs is
+    nothing to the other, who plays on; and all the lists about a group, the grid's and
+    the player's, gone through with a pretend controller in a browser without a window
+    (`web/look.mjs --pad`): a group started, something played in it, the group left from
+    the player's options, started again and left from the grid's list.
+
 ### What it brought up in the page
 
 Two things that had nothing to do with groups made two pages unable to keep time, and were
@@ -169,5 +185,5 @@ found by the check above:
 - **A member that has to wait for data** in earnest: the authority's part is tested with a
   pretend player, and happened by accident in the browsers before the page kept time.
 - More than two members, members far from the server, a member whose connection is slow
-  in earnest, and a controller's buttons on the new lists (they are the lists every other
-  row uses).
+  in earnest, and a controller that is a real one on the new lists (a pretend one went
+  through them all).

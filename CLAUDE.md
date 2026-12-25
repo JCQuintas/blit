@@ -126,7 +126,10 @@ Jellyfin client on GPUI (desktop + web).
   for who left its player, "Leave the group"), as the sign beside the face does, and a
   run says `together="<name>" members=<n>`. What somebody in a group picks plays for all
   of it, each in a player that does what the group says: leaving that player (`escape`)
-  leaves the group playing. A group's members are users, so trying it takes two of them
+  leaves the group playing. The player has the sign too, at its top right, and
+  `shift-g` there lists "Stay in the group" and "Leave the group" (`shift-g down enter`
+  leaves, and plays on alone; a controller gets to it by "Watching together" in the
+  options). A group's members are users, so trying it takes two of them
   (`guest` is the second); `node web/together.mjs` does, in two browsers without windows,
   and says how far apart the two play, and `BLITFIN_TEST_SERVER=http://127.0.0.1:8096
   cargo test -p blitfin --test together` does with two of mpv itself, playing into

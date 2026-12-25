@@ -12,8 +12,8 @@ use crate::{
 };
 use app::parts::{self, Fill, Mark};
 use app::{
-    Back, Check, Finished, Icon, PlayerOptions, PlayerView, Request, legend, pad, size,
-    size::sized, theme,
+    Back, Check, Company, Finished, Icon, LeaveGroup, PlayerOptions, PlayerView, Request, legend,
+    pad, size, size::sized, theme,
 };
 use domain::{ItemId, MediaItem, MediaKind, QueueItem};
 use futures::{StreamExt as _, channel::mpsc};
@@ -59,8 +59,9 @@ enum Screen {
         /// It plays what a group plays, and does what the group says
         /// (docs/decisions/0071).
         with_group: bool,
-        /// The ears for the player's wish to be left, and for its being done.
-        _left: [Subscription; 2],
+        /// The ears for the player's wish to be left, for its being done, and for the wish
+        /// to leave the group it plays with.
+        _left: [Subscription; 3],
     },
 }
 
@@ -451,9 +452,27 @@ impl Root {
         }
     }
 
-    /// Has the grid show the group this user is in, as it is now.
+    /// Has the grid show the group this user is in, as it is now, and the player that
+    /// plays what the group plays.
     fn show_watching(&mut self, cx: &mut Context<Self>) {
         let shown = self.watching.as_ref().map(Watching::shown);
+        if let Screen::Playing {
+            player,
+            with_group: true,
+            ..
+        } = &self.screen
+        {
+            let me = self
+                .connection
+                .as_ref()
+                .map(|connection| connection.who().1);
+            let company = shown.as_ref().map(|shown| Company {
+                name: shown.name.clone(),
+                with: shown.with(&me.unwrap_or_default()),
+                members: shown.members.len(),
+            });
+            player.update(cx, |player, cx| player.set_company(company, cx));
+        }
         if let Some((browse, _)) = &self.browse {
             browse.update(cx, |browse, cx| browse.set_watching(shown, cx));
         }
@@ -622,8 +641,9 @@ impl Root {
         } = &mut self.screen
             && std::mem::take(with_group)
         {
-            player.update(cx, |player, _| {
+            player.update(cx, |player, cx| {
                 player.set_authority(Box::new(LocalAuthority));
+                player.set_company(None, cx);
             });
         }
     }
@@ -829,12 +849,18 @@ impl Root {
         let done = cx.subscribe_in(&player, window, |this, _, _: &Finished, window, cx| {
             this.leave_player(window, cx);
         });
+        // The group is left from the player, which plays on: the server says when that is
+        // done, and the player is its own again then.
+        let alone = cx.subscribe(&player, |this, _, _: &LeaveGroup, _| {
+            this.call(GroupCall::Leave);
+        });
         self.screen = Screen::Playing {
             player,
             listed,
             with_group,
-            _left: [left, done],
+            _left: [left, done, alone],
         };
+        self.show_watching(cx);
         cx.notify();
     }
 

@@ -406,6 +406,8 @@ enum Menu {
     /// Audio tracks, or subtitles.
     Tracks(TrackKind),
     Quality,
+    /// What there is to do about the group watched with ([`Company`]).
+    Company,
 }
 
 impl Menu {
@@ -415,6 +417,7 @@ impl Menu {
             Self::Tracks(TrackKind::Audio) => "Audio",
             Self::Tracks(_) => "Subtitles",
             Self::Quality => "Options",
+            Self::Company => "Watching together",
         }
     }
 }
@@ -481,6 +484,12 @@ enum MenuPick {
     Speed(usize),
     /// What the keys do, said on the screen from here on, or no longer.
     Keys,
+    /// On to the list about the group watched with.
+    Company,
+    /// Nothing: the group is stayed in, and the list about it closes.
+    Stay,
+    /// The group is left ([`LeaveGroup`]).
+    LeaveGroup,
 }
 
 /// A row of an open list.
@@ -515,6 +524,24 @@ pub struct PlayerOptions {
     /// together says it ([`PlayerView::play_as_told`]).
     pub told_what: bool,
 }
+
+/// The group that watches what plays, where one does: said beside the name of what plays,
+/// with a list of what there is to do about it ([`PlayerView::set_company`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Company {
+    /// What the group is called.
+    pub name: String,
+    /// Who else is in it, in words: "With ada and bo".
+    pub with: String,
+    /// How many are in it, the user too.
+    pub members: usize,
+}
+
+/// The user wants to leave the group they watch with. What plays is left alone: whoever
+/// holds the view says what becomes of it.
+pub struct LeaveGroup;
+
+impl EventEmitter<LeaveGroup> for PlayerView {}
 
 /// The user wants to leave the player.
 pub struct Back;
@@ -603,6 +630,8 @@ pub struct PlayerView {
     /// The moment something was put off until by whoever says what playback does, and the
     /// wait for it.
     due: Option<(Instant, Task<()>)>,
+    /// The group that watches along, where one does.
+    company: Option<Company>,
     /// The list that is open, if one is.
     menu: Option<Menu>,
     /// The row of it the keys are on.
@@ -661,6 +690,16 @@ impl PlayerView {
         if let Some(session) = &mut self.session {
             session.set_authority(authority);
         }
+    }
+
+    /// Says which group watches along, or that none does any more: a sign beside the
+    /// name of what plays, which opens the list of what there is to do about the group.
+    pub fn set_company(&mut self, company: Option<Company>, cx: &mut Context<Self>) {
+        if company.is_none() && self.menu == Some(Menu::Company) {
+            self.menu = None;
+        }
+        self.company = company;
+        cx.notify();
     }
 
     /// Plays what somebody else says is played, as a group that watches together does
@@ -737,6 +776,7 @@ impl PlayerView {
             said: None,
             unsay: None,
             due: None,
+            company: None,
             menu: None,
             menu_row: 0,
             menu_scroll: ScrollHandle::new(),
@@ -1666,6 +1706,7 @@ impl PlayerView {
             }
             // How fast it plays is always there to pick.
             Menu::Quality => true,
+            Menu::Company => self.company.is_some(),
         }
     }
 
@@ -1780,6 +1821,19 @@ impl PlayerView {
                 });
                 none.into_iter().chain(offered).collect()
             }
+            Menu::Company => [("stay", "Stay in the group", MenuPick::Stay)]
+                .into_iter()
+                .chain([("leave-group", "Leave the group", MenuPick::LeaveGroup)])
+                .enumerate()
+                .map(|(key, (selector, name, pick))| MenuEntry {
+                    key,
+                    selector: selector.to_owned(),
+                    name: name.to_owned(),
+                    on: false,
+                    stands: None,
+                    pick,
+                })
+                .collect(),
             Menu::Quality => self
                 .source
                 .qualities()
@@ -1875,6 +1929,18 @@ impl PlayerView {
                 pick: MenuPick::Mini,
             });
         }
+        // The way to the list about the group, for a controller, which has no button left
+        // for it.
+        if let (Menu::Quality, Some(company)) = (menu, &self.company) {
+            rows.push(MenuEntry {
+                key: usize::MAX - 3,
+                selector: "company".to_owned(),
+                name: Menu::Company.title().to_owned(),
+                on: false,
+                stands: Some(company.members.to_string()),
+                pick: MenuPick::Company,
+            });
+        }
         // Where what the keys do is to be found by somebody who does not know its key:
         // it is said nowhere unasked (docs/decisions/0067).
         if menu == Menu::Quality {
@@ -1915,9 +1981,11 @@ impl PlayerView {
             MenuPick::SubtitleColour | MenuPick::SubtitleEdge | MenuPick::SubtitleBack => {
                 return self.look_step(pick, true, cx);
             }
+            MenuPick::Company => return self.toggle_menu(Menu::Company, cx),
             _ => self.menu = None,
         }
         match pick {
+            MenuPick::LeaveGroup => cx.emit(LeaveGroup),
             MenuPick::Keys => crate::legend::toggle_keys(cx),
             MenuPick::Mini => self.toggle_mini(window, cx),
             MenuPick::Track(kind, to) => self.press(PlaybackCommand::SelectTrack(kind, to), cx),
@@ -1931,8 +1999,10 @@ impl PlayerView {
                 }
                 self.source.set_passthrough(self.passthrough);
             }
-            // Done above.
-            MenuPick::SubtitleSize(_)
+            // Done above, or nothing to do but close the list.
+            MenuPick::Company
+            | MenuPick::Stay
+            | MenuPick::SubtitleSize(_)
             | MenuPick::SubtitleSizeFollows
             | MenuPick::Speed(_)
             | MenuPick::SubtitleColour
@@ -1993,6 +2063,11 @@ impl PlayerView {
                         })),
                 ),
                 MenuPick::Speed(_) => Some(parts::group("Playback")),
+                // Which group, and with whom.
+                MenuPick::Stay => self.company.as_ref().map(|company| {
+                    parts::group(format!("{} · {}", company.name, company.with))
+                        .debug_selector(|| "company-named".to_owned())
+                }),
                 MenuPick::SubtitleSize(_) => Some(parts::group("Look")),
                 MenuPick::Passthrough => Some(parts::rule()),
                 _ => None,
@@ -2347,6 +2422,37 @@ impl PlayerView {
                 .tooltip(|_, cx| cx.new(|_| Tip("Back", "esc", false)).into())
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(Back)))
         });
+        // The group that watches along: that it is on, how many are in it, and the way to
+        // what there is to do about it.
+        let company = self.company.as_ref().map(|company| {
+            div()
+                .id("together")
+                .debug_selector(|| "together".to_owned())
+                .flex_none()
+                .h(sized(40.))
+                .px(sized(10.))
+                .flex()
+                .items_center()
+                .gap(sized(6.))
+                .rounded_full()
+                .cursor_pointer()
+                .hover(|style| style.bg(rgba(theme::ON_PICTURE_HOVER)))
+                .active(|style| style.bg(rgba(theme::ON_PICTURE_PRESSED)))
+                // A click here is for the sign, not for the picture behind it.
+                .occlude()
+                .tooltip(|_, cx| {
+                    cx.new(|_| Tip("Watching together", "shift-g", false))
+                        .into()
+                })
+                .child(Icon::Users.sized(20., theme::VOLT))
+                .child(
+                    div()
+                        .text_size(sized(14.))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .child(company.members.to_string()),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Company, cx)))
+        });
         let plate = || {
             div()
                 .px(sized(12.))
@@ -2377,7 +2483,7 @@ impl PlayerView {
             .text_color(rgb(theme::TEXT))
             .child(
                 div()
-                    .max_w_full()
+                    .w_full()
                     .flex()
                     .items_center()
                     .gap(sized(6.))
@@ -2385,6 +2491,7 @@ impl PlayerView {
                     // A long name is cut short, and what it is doing stays said under it.
                     .child(
                         div()
+                            .flex_1()
                             .min_w_0()
                             .px(sized(8.))
                             .flex()
@@ -2407,7 +2514,8 @@ impl PlayerView {
                                         .child(status),
                                 )
                             }),
-                    ),
+                    )
+                    .children(company),
             )
             .children(self.problem.clone().map(|problem| {
                 // Tried again by a click here, and by the keys and buttons that play where
@@ -2672,6 +2780,9 @@ impl PlayerView {
             )
         });
         let list = list.map_or_else(String::new, |list| format!(" list={list:?}"));
+        let company = self.company.as_ref().map_or_else(String::new, |company| {
+            format!(" together={:?} members={}", company.name, company.members)
+        });
         let skip = self.skippable().map(|segment| skip_label(segment.kind));
         let skip = skip.map_or_else(String::new, |skip| format!(" skip={skip:?}"));
         let passed = self.passed_through();
@@ -2687,7 +2798,7 @@ impl PlayerView {
             format!(" dropped={} delayed={}", late.dropped, late.delayed)
         });
         println!(
-            "check: status={status} item={place:?} audio={audio:?} passed={passed} subtitles={subtitles:?}{list}{skip}{listed} next={next:?} pointed={pointed:?} position={:.2}s frames={drawn}{late} title={:?}{from_the_source} problem={:?}",
+            "check: status={status} item={place:?} audio={audio:?} passed={passed} subtitles={subtitles:?}{list}{company}{skip}{listed} next={next:?} pointed={pointed:?} position={:.2}s frames={drawn}{late} title={:?}{from_the_source} problem={:?}",
             position.as_secs_f64(),
             self.title_line(),
             self.problem
@@ -2950,6 +3061,9 @@ impl Render for PlayerView {
             }))
             .on_action(cx.listener(|this, _: &keys::QualityList, _, cx| {
                 this.toggle_menu(Menu::Quality, cx);
+            }))
+            .on_action(cx.listener(|this, _: &keys::GroupList, _, cx| {
+                this.toggle_menu(Menu::Company, cx);
             }))
             .on_action(cx.listener(|this, _: &keys::ListUp, _, cx| this.menu_move(false, cx)))
             .on_action(cx.listener(|this, _: &keys::ListDown, _, cx| this.menu_move(true, cx)))
@@ -5209,6 +5323,79 @@ mod tests {
         cx.simulate_keystrokes("escape");
         assert_eq!(backs.get(), 0);
         assert_eq!(cx.debug_bounds("back"), None);
+    }
+
+    #[gpui::test]
+    fn a_group_watched_with_is_said_and_left_from_its_list(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+        handle.clear_calls();
+        let left = Rc::new(Cell::new(0));
+        let counted = left.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&view, move |_, _: &LeaveGroup, _| {
+                counted.set(counted.get() + 1);
+            })
+            .detach();
+        });
+        let list =
+            |cx: &mut VisualTestContext| view.read_with(cx, |this, _| (this.menu, this.menu_row));
+
+        // Nobody watches along: no sign, and its key opens nothing.
+        assert_eq!(cx.debug_bounds("together"), None);
+        cx.simulate_keystrokes("shift-g");
+        assert_eq!(list(cx).0, None);
+
+        let company = Company {
+            name: "ada's group".to_owned(),
+            with: "With bo".to_owned(),
+            members: 2,
+        };
+        view.update(cx, |this, cx| this.set_company(Some(company), cx));
+        cx.run_until_parked();
+        // The sign opens the list, which says which group it is, on the row that changes
+        // nothing.
+        let sign = cx.debug_bounds("together").unwrap().center();
+        cx.simulate_click(sign, Modifiers::none());
+        assert_eq!(list(cx), (Some(Menu::Company), 0));
+        assert!(cx.debug_bounds("company-named").is_some());
+        cx.simulate_keystrokes("enter");
+        assert_eq!((list(cx).0, left.get()), (None, 0));
+        // Its key opens it too, and the row after leaves: said to whoever holds the view.
+        cx.simulate_keystrokes("shift-g down enter");
+        assert_eq!((list(cx).0, left.get()), (None, 1));
+
+        // A controller has no button left for it, and gets there through the options.
+        let press = |button, cx: &mut VisualTestContext| {
+            let press = pad::Press {
+                button,
+                kind: pad::Kind::Xbox,
+            };
+            cx.update(|window, cx| pad::press(press, window, cx));
+        };
+        use pad::Button as B;
+        press(B::Select, cx);
+        let row = view.read_with(cx, |this, _| {
+            let rows = this.menu_entries(Menu::Quality);
+            rows.iter().position(|row| row.pick == MenuPick::Company)
+        });
+        for _ in 0..row.unwrap() {
+            press(B::Down, cx);
+        }
+        press(B::Accept, cx);
+        assert_eq!(list(cx), (Some(Menu::Company), 0));
+        press(B::Down, cx);
+        press(B::Accept, cx);
+        assert_eq!((list(cx).0, left.get()), (None, 2));
+
+        // The group gone, so are the sign and the list about it.
+        cx.simulate_keystrokes("shift-g");
+        assert_eq!(list(cx).0, Some(Menu::Company));
+        view.update(cx, |this, cx| this.set_company(None, cx));
+        cx.run_until_parked();
+        assert_eq!(list(cx).0, None);
+        assert_eq!(cx.debug_bounds("together"), None);
+        // And none of it did anything to what plays.
+        assert_eq!(handle.calls(), []);
     }
 
     #[gpui::test]

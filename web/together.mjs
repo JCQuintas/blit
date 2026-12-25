@@ -287,21 +287,38 @@ try {
     for (const one of members) await one.shot("8-again");
     return says;
   });
-  await step("both leave, and the group is no more", async () => {
+  await step("one leaves the group from its player, and plays on alone", async () => {
+    // The list about the group, in the player: its key, and the row after the one to stay.
+    await second.press("Shift+G");
+    await second.page.waitForTimeout(400);
+    for (const one of members) await one.shot("9-in-the-player");
+    const left = second.asks("Leave");
+    await second.press("ArrowDown", "Enter");
+    await left;
+    await second.page.waitForTimeout(1500);
+    await second.shot("10-alone");
+    // Its own again: a pause there is nothing to the other.
+    await second.press("Space");
+    await second.page.waitForTimeout(1500);
+    const [one, other] = await Promise.all(members.map((each) => each.video()));
+    if (!stands(other)) throw new Error(`it does not stand: ${JSON.stringify(other)}`);
+    if (!plays(one, at)) throw new Error(`the group does not play on: ${JSON.stringify(one)}`);
+    return `: the one at ${other.at.toFixed(1)} s, paused, the group at ${one.at.toFixed(1)} s`;
+  });
+  await step("the other leaves too, and the group is no more", async () => {
     for (const one of members) {
       await one.press("Escape");
       await one.page.waitForTimeout(600);
-      await one.press(...about);
-      const left = one.asks("Leave");
-      await one.press("End", "Enter");
-      await left;
-      await one.page.waitForTimeout(600);
     }
+    const left = first.asks("Leave");
+    await first.press(...about, "End", "Enter");
+    await left;
+    await first.page.waitForTimeout(600);
     const listed = first.asks("List");
     await first.press(...about);
     const groups = await (await listed).json();
     if (groups.length) throw new Error(`${groups.length} groups are left`);
-    await first.shot("9-none");
+    await first.shot("11-none");
   });
   await step("nothing broke in either page, and none was kept busy by its subtitles", async () => {
     if (broke.length) throw new Error(broke.join(" | "));

@@ -30,5 +30,6 @@ pub use picture::toggle_fullscreen;
 pub use shot::screenshot;
 pub use source::{Drawn, Located, Numbered, Opened, Pending, Previews, Quality, Source};
 pub use window::{
-    Back, Check, Finished, PlayerOptions, PlayerView, Request, Step, menu_bar, opened, run,
+    Back, Check, Company, Finished, LeaveGroup, PlayerOptions, PlayerView, Request, Step, menu_bar,
+    opened, run,
 };
