@@ -1,0 +1,498 @@
+// The screens of Blit and Blitfin, drawn as a page to decide how they look. It plays nothing
+// and asks no server: what it shows is made up (`data.js`, `art.js`).
+
+const view = document.getElementById("app");
+const el = (strings, ...values) => String.raw({ raw: strings }, ...values.map((v) => (Array.isArray(v) ? v.join("") : v ?? "")));
+
+// ---- Parts ----
+
+const lockup = (which) => `${mark(which, 1.625)}<span>blit${which === "blitfin" ? "<b>fin</b>" : ""}</span>`;
+
+function bar(here, solid) {
+  return el`<header class="bar ${solid ? "solid" : ""}">
+    <a class="brand" href="#/home" data-f>${lockup("blitfin")}</a>
+    <nav class="nav">${["Home", ...LIBRARIES].map(
+      (name) => `<a href="#/${name === "Home" ? "home" : "library"}" data-f ${name === here ? 'aria-current="page"' : ""}>${name}</a>`,
+    )}</nav>
+    <div class="end">
+      <a class="ib" href="#/search" data-f aria-label="Search">${sign("search")}</a>
+      <a class="me" href="#/home?menu" data-f aria-label="Marta">${face("Marta", 2.25)}</a>
+    </div>
+  </header>`;
+}
+
+function meta(it) {
+  return el`<div class="meta">
+    <span class="score">${sign("star", 0.875)}${it.score}</span><span>${it.year}</span>
+    <span>${it.kind === "show" ? `${it.seasons} seasons` : length(it.mins)}</span>
+    <span class="badge">${it.rated}</span>${it.tags.map((tag) => `<span class="badge">${tag}</span>`)}
+    <span>${it.genres.join(", ")}</span>
+  </div>`;
+}
+
+function wide(it, { line = it.title, sub = "", to = "player", picture = backdrop(it), left = it.progress, size = "" } = {}) {
+  return el`<a class="tile ${size}" href="#/${to}" data-f>
+    <div class="pic"><img src="${picture}" alt=""><div class="shade"></div>
+      <div class="name ${left ? "has-progress" : ""}">${it.title}</div>
+      ${left ? `<div class="progress"><i style="width:${left * 100}%"></i></div>` : ""}
+    </div>
+    <div class="cap"><b>${line}</b><span>${sub}</span></div>
+  </a>`;
+}
+
+function tall(it) {
+  const mark = it.watched ? `<span class="seen">${sign("check", 0.875)}</span>` : it.unplayed ? `<span class="count">${it.unplayed}</span>` : "";
+  return el`<a class="tile poster" href="#/item/${it.id}" data-f aria-label="${it.title}">
+    <div class="pic"><img src="${poster(it)}" alt=""><div class="shade"></div><div class="name">${it.title}</div>
+      <div class="at-top">${it.fresh ? '<span class="new">NEW</span>' : "<span></span>"}${mark}</div>
+    </div>
+  </a>`;
+}
+
+const shelf = (title, tiles, all) => el`<section class="shelf">
+  <header><h2>${title}</h2>${all ? `<a href="#/${all}" data-f>See all${sign("forth", 0.875)}</a>` : ""}</header>
+  <div class="strip">${tiles}</div>
+</section>`;
+
+const row = (icon, label, end = "", more = "") =>
+  `<button class="row ${more}" data-f>${icon ? sign(icon) : ""}<span>${label}</span>${end ? `<span class="end">${end}</span>` : ""}</button>`;
+const tick = sign("check");
+const steps = (on, of = 6) => `<span class="steps">${Array.from({ length: of }, (_, i) => `<i class="${i < on ? "on" : ""}"></i>`).join("")}</span>`;
+const toggle = (on) => `<span class="switch ${on ? "on" : ""}"></span>`;
+
+// ---- Blitfin ----
+
+const FEATURED = ["quiet-orbit", "midnight-arcade", "harbor-lights"];
+let featured = 0;
+
+function hero(it) {
+  return el`<section class="hero">
+    <div class="art"><img src="${backdrop(it)}" alt=""></div><div class="scrim-l"></div><div class="scrim-b"></div>
+    <div class="say">
+      <div class="display">${it.title}</div>${meta(it)}<p class="about">${it.about}</p>
+      <div class="actions">
+        <a class="btn white" href="#/player" data-f data-first>${sign("play")}${it.progress ? "Resume" : "Play"}</a>
+        <a class="btn glass" href="#/item/${it.id}" data-f>${sign("info")}More info</a>
+      </div>
+    </div>
+    <div class="pager">${FEATURED.map((_, i) => `<i class="${i === featured ? "on" : ""}"></i>`)}</div>
+  </section>`;
+}
+
+const movies = () => LIBRARY.filter((it) => it.kind === "movie");
+const shows = () => LIBRARY.filter((it) => it.kind === "show");
+
+function home(_, state) {
+  const lead = item(FEATURED[featured]), harbor = item("harbor-lights");
+  const going = [
+    wide(harbor, { line: "S2 · E4 · A Quiet Tide", sub: "29 min left", picture: still(harbor, 4), left: 0.42 }),
+    wide(item("quiet-orbit"), { sub: "1h 23m left" }),
+    wide(item("salt-and-ember"), { sub: "34 min left" }),
+    wide(item("field-notes"), { line: "S4 · E2 · Brackish", sub: "Next up", picture: still(item("field-notes"), 2), left: 0 }),
+    wide(item("static"), { line: "S1 · E6 · Carrier Wave", sub: "Next up", picture: still(item("static"), 6), left: 0 }),
+  ];
+  const libraries = LIBRARIES.map((name, i) =>
+    wide({ ...LIBRARY[[2, 12, 11, 8][i]], title: name }, { line: ["12 films", "4 series", "3 collections", "2 playlists"][i], to: "library", size: "lib" }));
+  const body =
+    state === "loading"
+      ? `<div class="empty loading" style="padding-top:11rem">${mark("blitfin", 3.5)}<span class="quiet">Asking Attic</span></div>`
+      : el`<div style="--tint:${tintOf(lead)}">${hero(lead)}<main class="under">
+          ${shelf("Continue watching", going)}
+          ${shelf("New in Movies", movies().map(tall), "library")}
+          ${shelf("New in Shows", shows().concat(shows()).map(tall), "library")}
+          ${shelf("Libraries", libraries)}
+        </main></div>`;
+  return bar("Home", state === "loading") + body + (HOME_OVER[state]?.() ?? "");
+}
+
+const HOME_OVER = {
+  menu: () => el`<div class="pop panel" data-scope>
+    <div class="who">${face("Marta", 3)}<div><b>Marta</b><span class="quiet small">${SERVER.name} · ${SERVER.address}</span></div></div>
+    <div class="sep"></div>
+    <div class="group">Playback</div>
+    ${row("skip", "Skip intros and credits", toggle(true))}
+    ${row("audio", "Pass surround sound through", toggle(false))}
+    <div class="group">Display</div>
+    ${row("size", "Size", steps(3))}
+    ${row("keys", "Keyboard shortcuts", "<kbd>?</kbd>")}
+    <div class="sep"></div>
+    ${row("users", "Switch user")}
+    ${row("leave", "Sign out", "", "danger")}
+  </div>`,
+  keys: () => el`<div class="hud">
+    <span><kbd>enter</kbd>play</span><span><kbd>i</kbd>about</span><span><kbd>w</kbd>watched</span>
+    <span><kbd>f</kbd>favourite</span><span><kbd>/</kbd>search</span><span><kbd>m</kbd>more</span><span><kbd>?</kbd>hide these</span>
+  </div>`,
+  pad: () => el`<div class="hud">
+    <span><span class="pad">X</span>watched</span><span><span class="pad">Y</span>about</span><span><span class="pad">LS</span>favourite</span>
+    <span><span class="pad">View</span>search</span><span><span class="pad">Menu</span>more</span>
+  </div>`,
+  leave: () => el`<div class="veil" data-scope><div class="dialog panel">
+    <h2>Sign out of Attic?</h2>
+    <p>Marta's name stays on the list of who signed in here. The password is asked for again.</p>
+    <div class="actions"><button class="btn plain" data-f data-first>Stay</button><button class="btn danger" data-f>Sign out</button></div>
+  </div></div>`,
+};
+
+function library(_, state) {
+  const narrowed = state === "narrowed";
+  const all = movies().concat(movies().slice(5), movies().slice(0, 9), movies().slice(7));
+  const list = narrowed ? all.filter((it) => it.genres.includes("Drama") && !it.watched) : all;
+  const over = {
+    filter: () => el`<div class="pop panel" style="top:8.75rem" data-scope>
+      ${row("eye", "Show", `Everything${sign("forth", 1)}`)}
+      ${row("film", "Genre", `Any${sign("forth", 1)}`)}
+      ${row("clock", "Year", `Any${sign("forth", 1)}`)}
+    </div>`,
+    genre: () => el`<div class="pop panel" style="top:8.75rem;max-height:23rem;overflow-y:auto" data-scope>
+      <button class="row" data-f>${sign("back")}<b>Genre</b></button><div class="sep"></div>
+      ${["Any", ...GENRES].map((name) => row("", name, name === "Drama" ? tick : "", name === "Drama" ? "on" : ""))}
+    </div>`,
+    sort: () => el`<div class="pop panel" style="top:8.75rem" data-scope>
+      ${["Name", "Date added", "Release date", "Rating", "Length", "Random"].map((name, i) => row("", name, i === 0 ? `<span class="tick">${tick}</span>` : ""))}
+      <div class="sep"></div>${row("sort", "Last first", toggle(false))}
+    </div>`,
+  };
+  return (
+    bar("Movies", true) +
+    el`<main class="page" style="--tint:${tintOf(item("northbound"))}">
+      <div class="page-head">
+        <h1>Movies</h1><span class="quiet">${list.length} films</span>
+        <div class="end">
+          <a class="chip ${narrowed ? "on" : ""}" href="#/library?filter" data-f data-first>${sign("filter", 1.125)}${narrowed ? "Drama, unwatched" : "Filter"}</a>
+          <a class="chip" href="#/library?sort" data-f>${sign("sort", 1.125)}Name</a>
+        </div>
+      </div>
+      <div class="grid">${list.map(tall)}</div>
+    </main>
+    <nav class="letters">${[..."#ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((letter) => `<a class="${letter === "N" ? "on" : ""}">${letter}</a>`)}</nav>` +
+    (over[state]?.() ?? "")
+  );
+}
+
+function about(id) {
+  const it = item(id), series = it.kind === "show";
+  const resume = series ? "Resume S2 · E4" : it.progress ? "Resume" : "Play";
+  const facts = el`<div class="facts">
+    <div><span>Genres</span><br>${it.genres.join(", ")}</div>
+    <div><span>Audio</span><br>English · 5.1, Português · Stereo</div>
+    <div><span>Subtitles</span><br>English, Português</div>
+  </div>`;
+  const below = series
+    ? el`<div class="tabs">${[1, 2, 3].map((n) => `<button class="chip ${n === 2 ? "on" : ""}" data-f>Season ${n}</button>`)}</div>
+        <div class="episodes">${EPISODES.map(
+          (ep) => el`<a class="episode" href="#/player" data-f>
+            <span class="n">${ep.n}</span>
+            <div class="pic"><img src="${still(it, ep.n)}" alt="">${ep.progress ? `<div class="progress"><i style="width:${ep.progress * 100}%"></i></div>` : ""}
+              ${ep.watched ? `<div class="at-top"><span></span><span class="seen">${sign("check", 0.875)}</span></div>` : ""}</div>
+            <div><b>${ep.title}</b><p>${ep.about}</p></div>
+            <span class="end">${ep.progress ? `${Math.round(ep.mins * (1 - ep.progress))} min left` : `${ep.mins} min`}</span>
+          </a>`,
+        )}</div>`
+    : shelf("More like this", LIBRARY.filter((other) => other !== it && other.genres.some((g) => it.genres.includes(g))).map(tall));
+  return (
+    bar(series ? "Shows" : "Movies") +
+    el`<div style="--tint:${tintOf(it)}"><section class="item-top">
+      <div class="art"><img src="${backdrop(it)}" alt=""></div><div class="scrim-l"></div><div class="scrim-r"></div><div class="scrim-b"></div>
+      <div class="say">
+        <div class="display mid">${it.title}</div>${meta(it)}<p class="about">${it.about}</p>
+        <div class="actions">
+          <a class="btn white" href="#/player" data-f data-first>${sign("play")}${resume}</a>
+          ${it.progress || series ? `<a class="btn glass" href="#/player" data-f>${sign("again")}From the start</a>` : ""}
+          <button class="btn glass round" data-f aria-label="Favourite">${sign("heart")}</button>
+          <button class="btn glass round ${it.watched ? "on" : ""}" data-f aria-label="Watched">${sign("check")}</button>
+        </div>
+      </div>${facts}
+    </section>
+    <main class="under">${below}</main></div>`
+  );
+}
+
+function search(_, state) {
+  const none = state === "none", typed = none ? "qzx" : "the";
+  const found = LIBRARY.filter((it) => it.title.toLowerCase().includes(typed));
+  return (
+    bar("", true) +
+    el`<main class="page">
+      <div class="field big" style="margin-bottom:1.75rem">${sign("search", 1.375)}<input value="${typed}" aria-label="Search" data-f data-first>
+        <button class="ib" aria-label="Clear" data-f>${sign("close", 1.125)}</button></div>
+      ${
+        none
+          ? `<div class="empty"><h2>Nothing found for “qzx”</h2><p class="quiet">Check the spelling, or try fewer letters.</p></div>`
+          : el`<section class="shelf" style="padding-top:0"><header style="padding:0"><h2>Movies</h2></header></section>
+              <div class="grid" style="margin-bottom:2rem">${found.filter((it) => it.kind === "movie").map(tall)}</div>
+              <section class="shelf" style="padding-top:0"><header style="padding:0"><h2>Shows</h2></header></section>
+              <div class="grid">${found.filter((it) => it.kind === "show").map(tall)}</div>`
+      }
+    </main>`
+  );
+}
+
+function player(_, state) {
+  const show = item("harbor-lights"), paused = state === "paused";
+  const ib = (name, label, size = 1.375, more = "") => `<button class="ib ${more}" data-f aria-label="${label}">${sign(name, size)}</button>`;
+  const sheets = {
+    audio: el`<aside class="sheet" data-scope><header><h2>Audio</h2></header>
+      ${row("", "English<small>5.1 · AAC</small>", `<span class="tick">${tick}</span>`)}
+      ${row("", "Português<small>Stereo · AAC</small>")}
+      <div class="sep"></div>${row("audio", "Pass surround sound through", toggle(false))}</aside>`,
+    subtitles: el`<aside class="sheet" data-scope><header><h2>Subtitles</h2></header>
+      ${row("", "Off")}${row("", "English", `<span class="tick">${tick}</span>`)}${row("", "Português")}${row("", "English<small>Only what is not in English</small>")}
+      <div class="sep"></div>${row("size", "Size", steps(3))}</aside>`,
+    options: el`<aside class="sheet" data-scope><header><h2>Options</h2></header>
+      <div class="group">Quality</div>
+      ${row("", "As it is<small>4K · 18 Mbps</small>", `<span class="tick">${tick}</span>`)}
+      ${row("", "Up to 8 Mbps<small>1080p</small>")}${row("", "Up to 4 Mbps<small>720p</small>")}${row("", "Up to 1.5 Mbps<small>480p</small>")}
+      <div class="group">Playback</div>
+      ${row("speed", "Speed", `1×&ensp;${steps(3, 7)}`)}
+      ${row("fullscreen", "Small window above the others", toggle(false))}
+      ${row("keys", "Keyboard shortcuts", "<kbd>?</kbd>")}</aside>`,
+  };
+  const floats = {
+    skip: `<div class="float"><button class="btn white" data-f data-first>${sign("skip")}Skip intro</button></div>`,
+    next: el`<div class="float nextup panel">
+      <div class="pic"><img src="${still(show, 5)}" alt=""></div>
+      <div><span class="quiet small">Next in 12 s</span><b style="display:block">S2 · E5 · Night Ferry</b>
+        <div class="actions"><button class="btn white" data-f data-first>${sign("play", 1)}Play now</button><button class="btn plain" data-f>Stay</button></div></div>
+    </div>`,
+  };
+  return el`<div class="player ${sheets[state] ? "with-sheet" : ""}">
+    <div class="frame"><img src="${still(show, 4)}" alt=""></div>
+    ${paused ? `<div class="dim"></div><div class="paused"><div class="display mid">${show.title}</div><b>S2 · E4 · A Quiet Tide</b><p class="about">${EPISODES[3].about}</p></div>` : ""}
+    <div class="top">
+      <a class="ib" href="#/item/harbor-lights" data-f aria-label="Back">${sign("back", 1.375)}</a>
+      ${paused ? "" : `<div><b>${show.title}</b><span class="soft">S2 · E4 · A Quiet Tide</span></div>`}
+    </div>
+    ${floats[state] ?? ""}
+    <div class="bottom">
+      <div class="seek">
+        <span class="time">21:34</span>
+        <div class="track"><div class="loaded" style="width:61%"></div><div class="played" style="width:42%"></div><div class="knob" style="left:42%"></div>
+          ${state === "peek" ? `<div class="peek" style="left:63%"><div class="pic"><img src="${still(show, 9)}" alt=""></div><span class="time">32:10</span></div>` : ""}
+        </div>
+        <span class="time">-29:26</span>
+      </div>
+      <div class="ctl">
+        ${ib("previous", "Previous")}${ib("rewind", "Back ten seconds")}
+        <a class="ib" href="#/player${paused ? "" : "?paused"}" data-f data-first aria-label="${paused ? "Play" : "Pause"}">${sign(paused ? "play" : "pause", 1.75)}</a>
+        ${ib("forward", "On thirty seconds")}${ib("next", "Next")}
+        <span class="vol">${ib("volume", "Mute")}<div class="track"><div class="played" style="width:70%"></div><div class="knob" style="left:70%"></div></div></span>
+        <span class="gap"></span>
+        <a class="ib" href="#/player?subtitles" data-f aria-label="Subtitles">${sign("subtitles", 1.375)}</a>
+        <a class="ib" href="#/player?audio" data-f aria-label="Audio">${sign("audio", 1.375)}</a>
+        <a class="ib" href="#/player?options" data-f aria-label="Options">${sign("options", 1.375)}</a>
+        ${ib("fullscreen", "Full screen")}
+      </div>
+    </div>
+    ${sheets[state] ?? ""}
+  </div>`;
+}
+
+// ---- Signing in ----
+
+const BOARD = ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm._@"];
+
+const wall = (over = "") => el`<div class="wall">
+  <div class="posters">${LIBRARY.concat(LIBRARY).slice(0, 20).map((it) => `<div class="pic"><img src="${poster(it)}" alt=""></div>`)}</div>
+  <div class="scrim-r"></div><div class="scrim-u"></div>
+  ${over || `<div class="say"><div class="brand">${mark("blitfin", 2.75)}<span>blit<b>fin</b></span></div>
+    <div class="display mid">Your films and shows, from your own server.</div></div>`}
+</div>`;
+
+const server = () => el`<div class="gate">${wall()}
+  <div class="form">
+    <h2>Choose a server</h2>
+    <div><label class="over">Found on this network</label>
+      <a class="row card" href="#/who" data-f data-first>${sign("server")}<span>${SERVER.name}<small>${SERVER.address} · Jellyfin ${SERVER.version}</small></span><span class="end">${sign("forth", 1)}</span></a>
+      <a class="row card" href="#/who" data-f>${sign("server")}<span>Den<small>192.168.1.31:8096 · Jellyfin 12.4</small></span><span class="end">${sign("forth", 1)}</span></a></div>
+    <div class="or">or</div>
+    <div><label class="over" for="address">Address</label><div class="field"><input id="address" placeholder="media.example:8096" data-f></div></div>
+    <a class="btn plain wide" href="#/who" data-f>Connect</a>
+  </div>
+</div>`;
+
+function signin(_, state) {
+  const typing = state === "board";
+  const dock = el`<div class="dock panel" data-scope>
+    <div class="typed">mar<i></i></div>
+    <div class="board">${BOARD.map((keys) => [...keys].map((key) => `<button data-f ${key === "t" ? "data-first" : ""}>${key}</button>`).join(""))}
+      <button class="w2" data-f aria-label="Capitals">${sign("up", 1)}</button><button class="w4" data-f>space</button>
+      <button class="w2" data-f aria-label="Take one away">${sign("erase", 1.125)}</button><button class="w2" data-f>Done</button></div>
+  </div>`;
+  return el`<div class="gate">${wall(typing ? dock : "")}
+    <div class="form">
+      <div><h2>Sign in to ${SERVER.name}</h2><p class="quiet small">${SERVER.address}&emsp;<a class="soft" href="#/server" data-f>Another server</a></p></div>
+      <div><label class="over" for="name">Name</label><div class="field"><input id="name" value="${typing ? "mar" : "marta"}" data-f data-first></div></div>
+      <div><label class="over" for="word">Password</label><div class="field"><input id="word" type="password" value="${typing ? "" : "lanterns"}" data-f>
+        <button class="ib" data-f aria-label="Show the password">${sign("eye", 1.125)}</button></div></div>
+      <a class="btn white wide" href="#/home" data-f>Sign in</a>
+      <div class="or">or</div>
+      <a class="btn plain wide" href="#/code" data-f>${sign("code")}Use a code from another device</a>
+    </div>
+  </div>`;
+}
+
+const code = () => el`<div class="whos">
+  <div class="brand">${lockup("blitfin")}</div>
+  <div style="text-align:center;display:grid;gap:.5rem"><h1>Enter this code</h1>
+    <p class="soft" style="max-width:26rem">On a device that is signed in to ${SERVER.name}: Settings, then Quick Connect. This screen goes on by itself.</p></div>
+  <div class="digits num">${[..."482913"].map((digit) => `<b>${digit}</b>`)}</div>
+  <div class="loading">${mark("blitfin", 1.75)}</div>
+  <a class="btn plain" href="#/signin" data-f data-first>Give up</a>
+</div>`;
+
+const who = () => el`<div class="whos">
+  <div class="brand">${lockup("blitfin")}</div>
+  <h1>Who is watching?</h1>
+  <div class="people">
+    ${USERS.map((name, i) => `<a class="person" href="#/home" data-f ${i ? "" : "data-first"}>${face(name, 7.5)}<span>${name}</span></a>`)}
+    <a class="person" href="#/signin" data-f><span class="add">${sign("plus", 2)}</span><span>Somebody else</span></a>
+  </div>
+  <p class="quiet small">${SERVER.name} · ${SERVER.address}&emsp;<a class="soft" href="#/server" data-f>Another server</a></p>
+</div>`;
+
+// ---- Blit ----
+
+function blit(_, state) {
+  const held = state === "held", pad = state === "pad";
+  return el`<div class="start ${held ? "held" : ""}"><div class="in">
+    ${mark("blit", 6.5)}
+    <h1>${held ? "Drop to play" : "Play a video"}</h1>
+    <p class="soft">${held ? "A folder opens as a list." : pad ? "Pick one from your folders." : "Drop a file or a folder here, or open one."}</p>
+    <a class="btn white" href="#/files" data-f data-first>${pad ? '<span class="pad">A</span>Browse…' : `${sign("folder")}Open…`}</a>
+  </div></div>`;
+}
+
+const files = () =>
+  el`<header class="bar solid"><a class="brand" href="#/blit" data-f>${lockup("blit")}</a></header>
+  <main class="page">
+    <div class="page-head"><h1>Films</h1><span class="path">${["Volumes", "Media"].map((part) => `${part}${sign("forth", 0.875)}`)}Films</span></div>
+    <div class="files">
+      <button class="row" data-f>${sign("up")}<span class="soft">Up to Media</span></button>
+      ${FILES.map((file, i) => `<a class="row ${file.folder ? "folder" : ""}" href="#/player" data-f ${i === 2 ? "data-first" : ""}>${sign(file.folder ? "folder" : "film")}<span>${file.name}</span><span class="end">${file.note}</span></a>`)}
+    </div>
+  </main>`;
+
+// ---- What the brand is ----
+
+const SWATCHES = [
+  ["Ground", "#0b0b0d", "What everything stands on. It takes a tint from the artwork in front."],
+  ["Surface", "#18191d", "A panel: a menu, a list to pick from, a dialog."],
+  ["Raised", "#23242a", "Where a picture is to come, a field, a chip."],
+  ["Text", "#f4f5f6", "What is read. Softer and quieter steps for what stands beside it."],
+  ["White", "#ffffff", "Where the selection is, and the one button that goes on."],
+  ["Volt", "#c6ff3a", "The mark, how far something played, what is on, what is new."],
+];
+
+const brand = () =>
+  bar("", true) +
+  el`<main class="sheet-page">
+    <section><h1>The marks</h1>
+      <div class="lockups">
+        <div class="lockup">${icon("blit", 5)}<div class="brand">${mark("blit", 2.5)}<span>blit</span></div></div>
+        <div class="lockup">${icon("blitfin", 5)}<div class="brand">${mark("blitfin", 2.5)}<span>blit<b>fin</b></span></div></div>
+      </div>
+      <p class="soft" style="max-width:38rem">A blit moves a block of picture to the screen. The block is the unit of both marks, a play triangle and a fin, and of what counts in the programs: steps, pages of the featured row, faces of users without a picture, and what is waited for.</p>
+    </section>
+    <section><h1>Colour</h1>
+      <div class="swatches">${SWATCHES.map(([name, colour, use]) => `<div class="swatch"><i style="background:${colour}"></i><div><b>${name}</b><span class="quiet">${colour}</span><p class="soft">${use}</p></div></div>`)}</div>
+    </section>
+    <section><h1>Type</h1>
+      <div class="specimen">
+        <span class="quiet small">Titles: Archivo, narrow and heavy, as a poster sets them</span><div class="display">The Quiet Orbit</div>
+        <span class="quiet small">A page's name</span><h1>Movies</h1>
+        <span class="quiet small">A row's name</span><h2>Continue watching</h2>
+        <span class="quiet small">What is read</span><p style="max-width:30rem">A lone surveyor, eleven months from home, hears a second voice on a channel that should be empty.</p>
+        <span class="quiet small">Beside it</span><p class="quiet small num">2024 · 2h 14m · 29 min left</p>
+      </div>
+    </section>
+    <section><h1>Parts</h1>
+      <div class="parts">
+        <button class="btn white" data-f>${sign("play")}Play</button><button class="btn glass" data-f style="background:var(--raised)">${sign("info")}More info</button>
+        <button class="btn plain" data-f>Stay</button><button class="btn danger" data-f>Sign out</button>
+        <button class="btn plain round" data-f>${sign("heart")}</button>
+        <span class="chip">${sign("filter", 1.125)}Filter</span><span class="chip on">${sign("filter", 1.125)}Drama, unwatched</span>
+        <span class="badge">4K</span><span class="badge">HDR</span><span class="new">NEW</span><span class="seen">${sign("check", 0.875)}</span><span class="count">5</span>
+        ${toggle(true)}${toggle(false)}${steps(3)}<span class="pad">A</span><kbd>?</kbd>
+        <div class="progress" style="width:10rem"><i style="width:42%"></i></div>
+        <div class="loading">${mark("blit", 2.25)}</div>
+      </div>
+      <div class="panel" style="width:20.5rem">
+        <div class="group">Playback</div>${row("skip", "Skip intros and credits", toggle(true))}${row("size", "Size", steps(3))}
+        <div class="sep"></div>${row("leave", "Sign out", "", "danger")}
+      </div>
+    </section>
+    <section><h1>Signs</h1><div class="signs">${Object.keys(SIGNS).map((name) => `<div>${sign(name, 1.5)}${name}</div>`)}</div></section>
+  </main>`;
+
+// ---- Which screen, and the mock's own way between them ----
+
+const SCREENS = { home, library, item: about, search, player, server, signin, code, who, blit, files, brand };
+const INDEX = [
+  ["Blitfin", null], ["home", "Home"], ["home?menu", "Home · the user's menu"], ["home?keys", "Home · keys, asked for"], ["home?pad", "Home · a controller's line"],
+  ["home?leave", "Home · signing out"], ["home?loading", "Home · waiting"], ["library", "A library"], ["library?filter", "A library · filter"],
+  ["library?genre", "A library · genres"], ["library?sort", "A library · sort"], ["library?narrowed", "A library · narrowed"],
+  ["item/quiet-orbit", "A film's page"], ["item/harbor-lights", "A series' page"], ["search", "Search"], ["search?none", "Search · nothing found"],
+  ["server", "Choose a server"], ["who", "Who is watching"], ["signin", "Sign in"], ["signin?board", "Sign in · a controller types"], ["code", "Sign in · by a code"],
+  ["The player", null], ["player", "Playing"], ["player?paused", "Paused"], ["player?peek", "Seeking"], ["player?audio", "Audio"],
+  ["player?subtitles", "Subtitles"], ["player?options", "Options"], ["player?skip", "Skip intro"], ["player?next", "What is next"],
+  ["Blit", null], ["blit", "Start"], ["blit?held", "Start · a file held over it"], ["blit?pad", "Start · a controller"], ["files", "A folder"],
+  ["The brand", null], ["brand", "Marks, colour, type, parts"],
+];
+
+function show() {
+  const here = location.hash.slice(2) || "home";
+  const [path, state = ""] = here.split("?");
+  const [name, arg] = path.split("/");
+  view.innerHTML =
+    (SCREENS[name] ?? home)(arg, state) +
+    el`<div class="mock"><button>Mock · screens · made-up titles and artwork</button><nav class="panel">${INDEX.map(([to, label]) =>
+      label ? `<a href="#/${to}" class="${to === here ? "on" : ""}">${label}</a>` : `<div class="group">${to}</div>`)}</nav></div>`;
+  view.querySelector(".mock > button").onclick = (event) => event.currentTarget.parentElement.classList.toggle("open");
+  scrollTo(0, 0);
+  // Where the selection starts: inside what is over the screen, if anything is.
+  const scope = view.querySelector("[data-scope]") ?? view;
+  scope.querySelector("[data-first]")?.focus({ preventScroll: true });
+}
+
+addEventListener("hashchange", show);
+addEventListener("scroll", () => document.querySelector(".bar")?.classList.toggle("solid", scrollY > 40 || !document.querySelector(".hero, .item-top")));
+
+// The arrows move the selection to the nearest thing that way, as a controller's stick does.
+addEventListener("keydown", (event) => {
+  const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+  const from = document.activeElement;
+  if (event.key === "Escape") return history.back();
+  if (!way || (from?.tagName === "INPUT" && way[1] === 0)) return;
+  const scope = view.querySelector("[data-scope]") ?? view;
+  const at = (node) => {
+    const box = node.getBoundingClientRect();
+    return [box.left + box.width / 2, box.top + box.height / 2, box];
+  };
+  const [x, y] = from?.matches?.("[data-f]") ? at(from) : [0, 0];
+  let best = null, least = Infinity;
+  for (const node of scope.querySelectorAll("[data-f]")) {
+    if (node === from) continue;
+    const [nx, ny, box] = at(node);
+    if (!box.width) continue;
+    const along = (nx - x) * way[0] + (ny - y) * way[1], across = Math.abs((nx - x) * way[1]) + Math.abs((ny - y) * way[0]);
+    if (along <= 4) continue;
+    const far = along + across * 3;
+    if (far < least) [best, least] = [node, far];
+  }
+  if (best) {
+    event.preventDefault();
+    best.focus();
+    best.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+  }
+});
+
+// The featured item changes by itself while nobody is on it.
+setInterval(() => {
+  if ((location.hash.slice(2) || "home") !== "home" || document.activeElement?.closest(".hero") === null) return;
+  if (document.activeElement && !document.activeElement.closest(".hero")) return;
+  featured = (featured + 1) % FEATURED.length;
+  show();
+}, 9000);
+
+show();
