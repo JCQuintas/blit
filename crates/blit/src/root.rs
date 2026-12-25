@@ -393,7 +393,7 @@ impl Root {
             .flex_col()
             .items_center()
             .gap(sized(10.))
-            .child(parts::title(title, 36.).when(held, |title| title.text_color(rgb(theme::VOLT))))
+            .child(parts::title(title, 46.).when(held, |title| title.text_color(rgb(theme::VOLT))))
             .child(
                 div()
                     .max_w(sized(360.))
@@ -449,6 +449,7 @@ impl Render for Root {
         // A file dropped anywhere on the window is played, a folder listed.
         div()
             .size_full()
+            .font_family(theme::FONT)
             .child(screen)
             .on_action(cx.listener(|this, _: &OpenFile, window, cx| this.ask(window, cx)))
             .on_action(cx.listener(|this, _: &Browse, window, cx| this.browse(window, cx)))

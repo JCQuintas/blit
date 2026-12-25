@@ -441,6 +441,8 @@ impl Render for Tip {
             .border_1()
             .border_color(rgb(theme::LINE))
             .text_size(sized(13.))
+            // Drawn outside everything else in the window: it says its typeface itself.
+            .font_family(theme::FONT)
             .text_color(rgb(theme::TEXT))
             .child(self.0)
             .child(crate::legend::cap(self.1));
@@ -2929,16 +2931,38 @@ pub fn run<V: Render>(
         // press say it in keys again.
         cx.observe_keystrokes(|_, window, cx| pad::key_pressed(window, cx))
             .detach();
-        // A page has no way to the system's fonts; it brings the one it draws with, and
-        // one of the few signs printed that that one has not (`fonts/make_signs.py`).
-        #[cfg(target_arch = "wasm32")]
-        if let Err(error) = cx.text_system().add_fonts(vec![
-            std::borrow::Cow::Borrowed(
-                include_bytes!("../fonts/IBMPlexSans-Regular.ttf").as_slice(),
-            ),
-            std::borrow::Cow::Borrowed(include_bytes!("../fonts/BlitSigns.ttf").as_slice()),
-        ]) {
-            log::error!("the page's fonts could not be taken in: {error}");
+        // What the programs write in comes with them (`theme::FONT`): three weights of
+        // it, and a narrow and a wide cut for names.
+        let mut fonts: Vec<std::borrow::Cow<'static, [u8]>> = vec![
+            include_bytes!("../fonts/Archivo-Regular.ttf")
+                .as_slice()
+                .into(),
+            include_bytes!("../fonts/Archivo-SemiBold.ttf")
+                .as_slice()
+                .into(),
+            include_bytes!("../fonts/Archivo-Bold.ttf")
+                .as_slice()
+                .into(),
+            include_bytes!("../fonts/ArchivoExtraCondensed-ExtraBold.ttf")
+                .as_slice()
+                .into(),
+            include_bytes!("../fonts/ArchivoSemiExpanded-ExtraBold.ttf")
+                .as_slice()
+                .into(),
+        ];
+        // A page has no way to the system's fonts for what that one has no letter for: it
+        // brings one with more writings in it, and one of the few signs printed that
+        // neither has (`fonts/make_signs.py`).
+        if cfg!(target_arch = "wasm32") {
+            fonts.push(
+                include_bytes!("../fonts/IBMPlexSans-Regular.ttf")
+                    .as_slice()
+                    .into(),
+            );
+            fonts.push(include_bytes!("../fonts/BlitSigns.ttf").as_slice().into());
+        }
+        if let Err(error) = cx.text_system().add_fonts(fonts) {
+            log::error!("the programs' fonts could not be taken in: {error}");
         }
         // `BLIT_WINDOW=1920x1080` opens the window another size, for a scripted run to look
         // at what a television shows, or a narrow window.

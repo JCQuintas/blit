@@ -20,6 +20,14 @@ an item's page, below.
   on. What is selected has a white line around it, a gap away, and the one button a
   screen is about is white: both to find from across a room, on a ground that is nearly
   black. Nothing else has a colour but what went wrong and a favourite's heart.
+- **A typeface of its own, brought along.** Everything is written in Archivo
+  (`theme::FONT`), whose files are in `crates/app/fonts/` and inside the programs (SIL
+  Open Font License, its text beside them): three weights, a narrow heavy cut for names
+  in capitals (`parts::title`), a wide heavy one for the programs' own names. A name
+  then looks the same on every system, and a page in a browser has bold: this takes the
+  place of what ADR 0055, 0057 and 0066 say of one weight there. What Archivo has no
+  letter for is the system's to draw, and on a page the font that was there before
+  (IBM Plex Sans), which has more writings.
 - **Parts that match.** Screens are put together from `app::parts`: the mark, buttons (a
   white one, glass ones over a picture, plain ones, a red one for what cannot be taken
   back), round signs, the line around what is selected, panels with rows that have a sign,
@@ -69,10 +77,12 @@ an item's page, below.
 
 ## What it leaves out
 
-- The page writes in Archivo. The programs write in the system's own font until its files
-  are in the repository: they come from outside, which the owner is asked about first.
-  A page in a browser has the one cut it brings (ADR 0055), so nothing is bold there
-  until then.
+- A name in another writing than Archivo has (Cyrillic, Greek) is drawn in the font that
+  stands in, not in the narrow cut: lighter and wider than its neighbours on a page.
+- The typeface was looked at in a browser, and the Mac's own text system was asked for
+  each cut without a window and found it. Not looked at on Windows, where the system
+  may take the narrow and the wide cut for faces of "Archivo" and not find them by
+  their own names.
 - GPUI blurs nothing behind a panel and spaces no letters: panels are solid, and names in
   capitals stand as the font sets them.
 - The page's row of letters beside a library is not built: the list of letters there

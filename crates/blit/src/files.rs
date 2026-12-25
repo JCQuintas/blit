@@ -377,7 +377,7 @@ impl Render for Files {
                                 None if self.dir == disks() => "Drives".to_owned(),
                                 None => self.dir.display().to_string(),
                             },
-                            36.,
+                            44.,
                         )
                         .flex_none()
                         .debug_selector(|| "folder".to_owned()),

@@ -87,7 +87,7 @@ Jellyfin client on GPUI (desktop + web).
   their keys itself; so do a browser with `--headed` and `tools/bench/bench.py`. What is
   tried without one: `cargo test`; Blitfin's screens as a page in a browser that has no
   window (`web/build.sh dev`, `target/web` served on `127.0.0.1`, then `node web/look.mjs`
-  and `node web/smoke.mjs`; that build has one weight of its font); and the programs
+  and `node web/smoke.mjs`); and the programs
   themselves on a Linux machine in a container with a display of its own
   (`docs/linux-runs.md`). A window here only when the owner asks to see the program.
 - For either, `--check 5 --shot out.png` runs for five seconds without sound, prints what
@@ -208,6 +208,9 @@ Jellyfin client on GPUI (desktop + web).
   words, a face for a name) and `app::Icon` for a sign (`crates/app/icons/`), not a
   character. The brand's colour (`theme::VOLT`) is for the mark, for progress and for
   what is on; what is selected, and the one button a screen is about, are white.
+  Everything is written in Archivo (`theme::FONT`; its files are in `crates/app/fonts/`
+  and are built in), a name in capitals by `parts::title` in its narrow cut. What is
+  drawn outside a program's top view (a tip under the pointer) says its font itself.
 - A screen writes out no colour: they have names in `crates/app/src/theme.rs`. Nor a
   length in pixels: `app::size::sized(points)`, which grows with the size picked, and
   arithmetic on the window's size divides it by `app::size::times` first

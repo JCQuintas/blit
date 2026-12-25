@@ -1132,7 +1132,7 @@ impl Render for SignInForm {
                             } else {
                                 "Your films and shows, from your own server."
                             },
-                            40.,
+                            52.,
                         ))
                         .children(on_wall.into_iter().flatten()),
                 )

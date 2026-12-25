@@ -3361,7 +3361,7 @@ impl Browse {
                     .flex()
                     .flex_col()
                     .gap(sized(10.))
-                    .child(parts::title(name, if height < 260. { 32. } else { 44. }).line_clamp(2))
+                    .child(parts::title(name, if height < 260. { 40. } else { 56. }).line_clamp(2))
                     .children(under.map(|under| {
                         div()
                             .truncate()
@@ -3487,7 +3487,7 @@ impl Browse {
                 None => (said.as_str(), None),
             };
             words = words
-                .child(parts::title(name, 44.).line_clamp(3))
+                .child(parts::title(name, 56.).line_clamp(2))
                 .children(under.map(|under| {
                     div()
                         .text_size(sized(18.))
@@ -4012,7 +4012,7 @@ impl Browse {
                             .text_color(rgb(theme::TEXT_QUIET))
                             .children(crumbs)
                     }))
-                    .child(parts::title(&level.name, 32.).truncate()),
+                    .child(parts::title(&level.name, 40.).truncate()),
             )
             .child(
                 div()

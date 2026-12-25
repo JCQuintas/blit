@@ -803,7 +803,12 @@ impl Render for Root {
                 .justify_center()
                 .child(plate)
         });
-        div().size_full().relative().child(screen).children(said)
+        div()
+            .size_full()
+            .relative()
+            .font_family(theme::FONT)
+            .child(screen)
+            .children(said)
     }
 }
 

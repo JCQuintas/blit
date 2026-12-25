@@ -82,6 +82,14 @@ pub const SHADE: u32 = 0x0000_0099;
 /// What a panel casts on what is behind it.
 pub const SHADOW: u32 = 0x0000_008c;
 
+/// What everything is written in (docs/decisions/0068): Archivo, whose files the programs
+/// bring with them (`fonts/`), so that a name looks the same on every system.
+pub const FONT: &str = "Archivo";
+/// Its narrow, heavy cut: names in capitals, as a poster sets them.
+pub const FONT_NARROW: &str = "Archivo ExtraCondensed";
+/// Its wide, heavy cut: the programs' own names.
+pub const FONT_WIDE: &str = "Archivo SemiExpanded";
+
 /// `ground` with a little of `colour` in it, red, green and blue: what is under a picture
 /// that goes across the window takes after it, so that one film's page is not another's
 /// (docs/decisions/0068).
