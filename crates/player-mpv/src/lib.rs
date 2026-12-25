@@ -408,6 +408,29 @@ impl Player for MpvPlayer {
         self.set("sub-scale", &format!("{times:.2}"));
     }
 
+    fn set_subtitle_look(&mut self, look: player::SubtitleLook) {
+        use player::{SubtitleBack as Back, SubtitleEdge as Edge};
+        // Text only, and not what a file styles itself: `sub-ass-override` is left as it
+        // is, so somebody's typesetting stays theirs.
+        let [red, green, blue] = look.colour.rgb();
+        self.set("sub-color", &format!("#{red:02X}{green:02X}{blue:02X}"));
+        let (outline, shadow) = match look.edge {
+            Edge::Outline => ("2", "0"),
+            Edge::Shadow => ("0", "2"),
+            Edge::None => ("0", "0"),
+        };
+        self.set("sub-outline-size", outline);
+        self.set("sub-shadow-offset", shadow);
+        // The one colour is the shadow's without a box and the box's with one; alpha first.
+        let (style, back) = match look.back {
+            Back::None => ("outline-and-shadow", "#C0000000"),
+            Back::Dim => ("background-box", "#80000000"),
+            Back::Black => ("background-box", "#FF000000"),
+        };
+        self.set("sub-border-style", style);
+        self.set("sub-back-color", back);
+    }
+
     fn select_track(&mut self, kind: TrackKind, id: Option<TrackId>) {
         let property = match kind {
             TrackKind::Video => "vid",
@@ -856,6 +879,40 @@ mod tests {
         assert_eq!(scale(&player), Some(1.5));
         player.set_subtitle_scale(1.);
         assert_eq!(scale(&player), Some(1.));
+    }
+
+    #[test]
+    fn mpv_takes_how_subtitles_are_to_look() {
+        use player::{Player as _, SubtitleBack, SubtitleColour, SubtitleEdge, SubtitleLook};
+        let mut player = super::MpvPlayer::without_output(|_| {}).unwrap();
+        let said = |player: &super::MpvPlayer, name: &str| player.core.get_string(name);
+        let size = |player: &super::MpvPlayer, name: &str| {
+            said(player, name).and_then(|said| said.parse::<f64>().ok())
+        };
+        player.set_subtitle_look(SubtitleLook {
+            colour: SubtitleColour::Yellow,
+            edge: SubtitleEdge::Shadow,
+            back: SubtitleBack::Dim,
+        });
+        // mpv says a colour back as it was told it, alpha first.
+        assert_eq!(said(&player, "sub-color").as_deref(), Some("#FFFFE64D"));
+        assert_eq!(size(&player, "sub-outline-size"), Some(0.));
+        assert_eq!(size(&player, "sub-shadow-offset"), Some(2.));
+        assert_eq!(
+            said(&player, "sub-border-style").as_deref(),
+            Some("background-box")
+        );
+        assert_eq!(
+            said(&player, "sub-back-color").as_deref(),
+            Some("#80000000")
+        );
+        player.set_subtitle_look(SubtitleLook::default());
+        assert_eq!(said(&player, "sub-color").as_deref(), Some("#FFFFFFFF"));
+        assert_eq!(size(&player, "sub-outline-size"), Some(2.));
+        assert_eq!(
+            said(&player, "sub-border-style").as_deref(),
+            Some("outline-and-shadow")
+        );
     }
 
     #[test]

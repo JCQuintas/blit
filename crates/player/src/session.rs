@@ -232,6 +232,11 @@ impl PlaybackSession {
         self.player.set_subtitle_scale(times);
     }
 
+    /// Tells the player how subtitles are to look. About what is drawn, as the one above.
+    pub fn set_subtitle_look(&mut self, look: crate::SubtitleLook) {
+        self.player.set_subtitle_look(look);
+    }
+
     /// Whether the player can hand sound on undecoded at all.
     pub fn can_pass_through(&self) -> bool {
         self.player.can_pass_through()

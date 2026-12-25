@@ -212,6 +212,9 @@ pub trait Player: Send {
     /// How many times as big as it draws them by itself the player is to draw subtitles
     /// that are text. Those that are pictures stay as they were made.
     fn set_subtitle_scale(&mut self, _times: f32) {}
+    /// How the player is to draw subtitles that are text and say nothing of their look
+    /// themselves. Pictures, and text a file styles itself, stay as they were made.
+    fn set_subtitle_look(&mut self, _look: SubtitleLook) {}
     fn attach_surface(&mut self, surface: VideoSurface) -> Result<()>;
     fn detach_surface(&mut self);
     fn stop(&mut self);
@@ -224,4 +227,58 @@ pub trait Player: Send {
     /// What this player can take. Whoever negotiates playback with a server asks here, so
     /// nothing outside a player assumes what it can play.
     fn capabilities(&self) -> PlayerCapabilities;
+}
+
+/// How subtitles that are text are drawn, where they do not say so themselves
+/// (docs/decisions/0069).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SubtitleLook {
+    pub colour: SubtitleColour,
+    pub edge: SubtitleEdge,
+    pub back: SubtitleBack,
+}
+
+/// What colour the letters are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SubtitleColour {
+    #[default]
+    White,
+    Yellow,
+    Cyan,
+    Green,
+}
+
+impl SubtitleColour {
+    /// Red, green and blue.
+    pub fn rgb(self) -> [u8; 3] {
+        match self {
+            Self::White => [0xff, 0xff, 0xff],
+            Self::Yellow => [0xff, 0xe6, 0x4d],
+            Self::Cyan => [0x6b, 0xe4, 0xff],
+            Self::Green => [0x86, 0xf9, 0x7a],
+        }
+    }
+}
+
+/// What tells the letters from the picture around them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SubtitleEdge {
+    /// A dark line around each letter.
+    #[default]
+    Outline,
+    /// A dark shadow under each.
+    Shadow,
+    None,
+}
+
+/// What is behind the letters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SubtitleBack {
+    /// The picture.
+    #[default]
+    None,
+    /// A box that lets half of the picture through.
+    Dim,
+    /// A black box.
+    Black,
 }

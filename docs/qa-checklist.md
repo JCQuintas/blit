@@ -220,6 +220,9 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   buttons, as that controller has them printed. (0051; the card for skipping was not seen)
 - [ ] Click the audio and subtitle buttons on a file with several tracks and pick from the
   lists. Subtitles show.
+- [ ] In the subtitle list, under "Look": pick another colour, "Shadow" and "None" for the
+  edge, "Dim" and "Black" for the background. The subtitles on screen change each time
+  and the list stays. Quit and start again: still so, in Blit and in Blitfin.
 - [ ] In Blitfin, click the quality button while something plays and pick a low limit: the
   picture comes back within a few seconds where it was, the line at the top says "converted
   by the server", and the next thing played comes in the same quality. Quit and start

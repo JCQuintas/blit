@@ -145,6 +145,10 @@ impl Root {
             Ok(values) => app::sound::keep(values, cx),
             Err(problem) => log::warn!("how loud it is will not be kept: {problem}"),
         }
+        match kept::values() {
+            Ok(values) => app::subtitles::keep(values, cx),
+            Err(problem) => log::warn!("how subtitles look will not be kept: {problem}"),
+        }
         // Any of them leads on from what failed: there is one thing to do there.
         cx.bind_keys(
             ["enter", "escape", "padaccept", "padback"]

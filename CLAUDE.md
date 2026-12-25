@@ -146,11 +146,14 @@ Jellyfin client on GPUI (desktop + web).
   (docs/decisions/0045; the switch is the last row of the player's audio list, and a
   scripted run says `passed=true` when it happens, which takes a file with such sound).
   `k-sizes` is the step everything is drawn at, 0 to 5, and after a space the subtitles'
-  own if they have one (docs/decisions/0058; theirs is the last rows of the player's
-  subtitle list). Nothing is drawn bigger than the window has room for, so a step shows
-  in a big window only: remove it before a scripted run that compares pictures.
+  own if they have one (docs/decisions/0058; theirs is in the player's subtitle list,
+  after the subtitles). Nothing is drawn bigger than the window has room for, so a step
+  shows in a big window only: remove it before a scripted run that compares pictures.
+  `k-subtitles` is how subtitles look, three words: the colour, what is around the
+  letters and what is behind them (docs/decisions/0069; the last three rows of that
+  list, "Colour", "Edge" and "Background", each going on to the next when picked).
   `k-sound` is how loud things play, in hundredths (docs/decisions/0062). Blit keeps that
-  too, and nothing else: under `dev.jcquintas.blit`, or where `BLIT_CONFIG_DIR` says. A
+  too, and how subtitles look, and nothing else: under `dev.jcquintas.blit`, or where `BLIT_CONFIG_DIR` says. A
   scripted run plays at full volume and neither takes nor keeps it; in the player a wheel
   turns the volume, and the pointer goes away with the controls, which only a run by hand
   shows.

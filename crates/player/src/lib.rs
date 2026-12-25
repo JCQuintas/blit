@@ -18,7 +18,8 @@ pub use authority::{
 };
 pub use player::{
     EndReason, LateFrames, LoadRequest, Player, PlayerError, PlayerEvent, PlayerSnapshot, Result,
-    SeekTarget, SubMeta, SubtitleStart, Track, TrackId, TrackKind, VideoParams, VideoSurface,
+    SeekTarget, SubMeta, SubtitleBack, SubtitleColour, SubtitleEdge, SubtitleLook, SubtitleStart,
+    Track, TrackId, TrackKind, VideoParams, VideoSurface,
 };
 pub use queue::{Advance, Queue, RepeatMode};
 pub use session::{PlaybackSession, PlaybackState, SessionEvent, SourcePurpose, Status};

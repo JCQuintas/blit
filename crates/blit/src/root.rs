@@ -120,7 +120,10 @@ impl Root {
         // A scripted run plays as it always does, and leaves what is kept alone.
         if !scripted {
             match settings_dir() {
-                Some(dir) => app::sound::keep(FileValues::new(dir), cx),
+                Some(dir) => {
+                    app::sound::keep(FileValues::new(dir.clone()), cx);
+                    app::subtitles::keep(FileValues::new(dir), cx);
+                }
                 None => log::warn!(
                     "how loud it is will not be kept: the environment names no home directory"
                 ),

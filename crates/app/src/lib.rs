@@ -19,6 +19,7 @@ mod shot;
 pub mod size;
 pub mod sound;
 mod source;
+pub mod subtitles;
 pub mod theme;
 mod tracks;
 mod wheel;

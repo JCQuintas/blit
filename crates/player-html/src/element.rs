@@ -70,6 +70,25 @@ fn time(seconds: f64) -> Option<Duration> {
     Duration::try_from_secs_f64(seconds).ok()
 }
 
+/// What a browser's own subtitles are told for a look, as the inside of a rule.
+fn cue(look: player::SubtitleLook) -> String {
+    use player::{SubtitleBack as Back, SubtitleEdge as Edge};
+    let [red, green, blue] = look.colour.rgb();
+    let edge = match look.edge {
+        Edge::Outline => {
+            "-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 0 3px #000"
+        }
+        Edge::Shadow => "2px 2px 3px #000",
+        Edge::None => "none",
+    };
+    let back = match look.back {
+        Back::None => "transparent",
+        Back::Dim => "rgba(0,0,0,.5)",
+        Back::Black => "#000",
+    };
+    format!("color:#{red:02x}{green:02x}{blue:02x};text-shadow:{edge};background-color:{back};")
+}
+
 fn said(text: String) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
@@ -91,6 +110,7 @@ struct Element {
     covered: Cell<f32>,
     /// How many times as big as a browser draws them the subtitles are to be.
     scale: Cell<f32>,
+    look: Cell<player::SubtitleLook>,
     /// The rule that makes them so, once there has been one.
     sized: RefCell<Option<web_sys::Element>>,
     /// Whether it was asked to be paused. A new item starts as the last one was left.
@@ -206,14 +226,15 @@ impl Element {
         }
     }
 
-    /// Has the browser draw subtitles as big as asked: by a rule in the page, which is the
-    /// one way to tell it. The video fills the page, so a twentieth of the page's height
-    /// is what a browser takes by itself; with nothing asked there is no rule, and the
-    /// browser's own choice stands.
+    /// Has the browser draw subtitles as big as asked, and looking as asked: by a rule in
+    /// the page, which is the one way to tell it. The video fills the page, so a twentieth
+    /// of the page's height is what a browser takes by itself; with no size asked the
+    /// rule says none, and the browser's own choice of it stands.
     fn size(&self) {
         let scale = self.scale.get();
+        let look = cue(self.look.get());
         let mut sized = self.sized.borrow_mut();
-        if sized.is_none() && scale != 1. {
+        if sized.is_none() {
             let rule = document().ok().and_then(|document| {
                 let rule = document.create_element("style").ok()?;
                 document.body()?.append_child(&rule).ok()?;
@@ -222,11 +243,12 @@ impl Element {
             *sized = rule;
         }
         if let Some(rule) = sized.as_ref() {
-            let says = if scale == 1. {
+            let size = if scale == 1. {
                 String::new()
             } else {
-                format!("video::cue{{font-size:calc(5vh*{scale:.2})}}")
+                format!("font-size:calc(5vh*{scale:.2});")
             };
+            let says = format!("video::cue{{{size}{look}}}");
             rule.set_text_content(Some(&says));
         }
     }
@@ -458,6 +480,7 @@ impl HtmlPlayer {
                 shown: Cell::new(None),
                 covered: Cell::new(0.),
                 scale: Cell::new(1.),
+                look: Cell::new(player::SubtitleLook::default()),
                 sized: RefCell::new(None),
                 paused: Cell::new(false),
                 buffering: Cell::new(false),
@@ -587,6 +610,11 @@ impl Player for HtmlPlayer {
         self.element.size();
         // A line is as high as its letters: how many keep clear of the controls changes.
         self.element.place();
+    }
+
+    fn set_subtitle_look(&mut self, look: player::SubtitleLook) {
+        self.element.look.set(look);
+        self.element.size();
     }
 
     fn attach_surface(&mut self, surface: VideoSurface) -> Result<()> {

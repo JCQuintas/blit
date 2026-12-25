@@ -52,6 +52,7 @@ struct Shared {
     rate: f64,
     covered_bottom: f32,
     subtitle_scale: f32,
+    subtitle_look: crate::SubtitleLook,
     can_pass_through: bool,
 }
 
@@ -94,6 +95,7 @@ impl FakePlayer {
             rate: 1.,
             covered_bottom: 0.,
             subtitle_scale: 1.,
+            subtitle_look: crate::SubtitleLook::default(),
             can_pass_through: false,
         }));
         (
@@ -193,6 +195,11 @@ impl Player for FakePlayer {
         lock(&self.shared).subtitle_scale = times;
     }
 
+    /// And this.
+    fn set_subtitle_look(&mut self, look: crate::SubtitleLook) {
+        lock(&self.shared).subtitle_look = look;
+    }
+
     fn attach_surface(&mut self, surface: VideoSurface) -> Result<()> {
         self.note(Call::AttachSurface(surface));
         Ok(())
@@ -242,6 +249,11 @@ impl FakeHandle {
     /// How big the player was last told to draw subtitles, in times its own size.
     pub fn subtitle_scale(&self) -> f32 {
         lock(&self.shared).subtitle_scale
+    }
+
+    /// How the player was last told subtitles are to look.
+    pub fn subtitle_look(&self) -> crate::SubtitleLook {
+        lock(&self.shared).subtitle_look
     }
 
     pub fn calls(&self) -> Vec<Call> {
