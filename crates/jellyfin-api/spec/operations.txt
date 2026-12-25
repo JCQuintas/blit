@@ -46,3 +46,6 @@ SyncPlayPing
 SyncPlayNextItem
 SyncPlayPreviousItem
 SyncPlaySetIgnoreWait
+SyncPlayQueue
+SyncPlaySetShuffleMode
+SyncPlaySetRepeatMode

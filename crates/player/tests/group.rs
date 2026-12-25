@@ -341,6 +341,58 @@ fn what_plays_next_is_the_groups_to_say() {
 }
 
 #[test]
+fn what_the_group_adds_changes_nothing_about_what_plays() {
+    let mut member = Member::playing(1);
+    member.play(2000, 2000);
+    // The group's queue with one more after what plays: nothing is loaded, paused or
+    // said for it, and it is not handed to the player ahead of time.
+    let added = QueueItem::new("film-9", MediaKind::Video, "Film");
+    let (next, items) = (added.queue_id, vec![member.items[0].clone(), added]);
+    member.told(2100, PlaybackCommand::Requeue { items });
+    assert_eq!((member.calls(), member.asked()), (vec![], vec![]));
+    let queued = |member: &Member| -> Vec<QueueId> {
+        let items = member.session.queue().items().iter();
+        items.map(|item| item.queue_id).collect()
+    };
+    assert_eq!(queued(&member), [member.ids[0], next]);
+    assert_eq!(member.session.state().current, Some(member.ids[0]));
+    // Somebody at this member's own keys does not get to do that.
+    let items = vec![member.items[0].clone()];
+    member.press(2200, PlaybackCommand::Requeue { items });
+    assert_eq!(queued(&member), [member.ids[0], next]);
+
+    // At its end something is to come now: the group is asked, and it is not over.
+    member.player.finish_current();
+    member.settle(5000);
+    assert_eq!(member.asked(), [GroupAsk::Next(member.ids[0])]);
+    assert_eq!(member.session.state().status, Status::Loaded);
+    member.told(5100, PlaybackCommand::PlayItem(next));
+    assert_eq!(member.session.state().current, Some(next));
+}
+
+#[test]
+fn a_group_that_repeats_has_the_same_again_and_not_the_end() {
+    use player::RepeatMode;
+    let mut member = Member::playing(1);
+    member.told(100, PlaybackCommand::SetRepeat(RepeatMode::One));
+    member.calls();
+    // The only one ends: something is to come, the same, so it is not over.
+    member.player.finish_current();
+    member.settle(5000);
+    assert_eq!(member.asked(), [GroupAsk::Next(member.ids[0])]);
+    assert_eq!(member.session.state().status, Status::Loaded);
+    // The group says it again: it is loaded anew, waits, and the group hears of it.
+    member.told(5100, PlaybackCommand::PlayItem(member.ids[0]));
+    let calls = member.calls();
+    assert!(
+        calls.iter().any(|call| matches!(call, Call::Load(_))),
+        "{calls:?}"
+    );
+    let ready = GroupAsk::Ready(member.place(0, false, 5100));
+    assert_eq!(member.asked(), [ready]);
+}
+
+#[test]
 fn what_is_said_of_another_item_is_let_be_and_stopping_is_about_all() {
     let mut member = Member::playing(2);
     let (position, at) = (ms(100), member.at(100));

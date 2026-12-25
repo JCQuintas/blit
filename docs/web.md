@@ -151,8 +151,10 @@ node web/together.mjs                   # --shots=<folder> for pictures, --trace
 
 signs two users of that server in to two browsers and has them watch together
 (docs/decisions/0071): one starts a group, the other joins, and after each thing either
-does it says how far apart the two play, failing beyond half a second; one leaves the
-group from the player at the end, and plays on alone. The second user is
+does it says how far apart the two play, failing beyond half a second; one puts a second
+film after what plays (`--added=<what to search for>`, something shorter than the first),
+the order and the repeating are set from both lists about the group, and "next" brings
+both to that film; one leaves the group from the player at the end, and plays on alone. The second user is
 `BLITFIN_TEST_GUEST` with `BLITFIN_TEST_GUEST_PASSWORD`, or the test server's `guest`. It
 also counts how often a page's subtitles said their lines changed: a page that keeps
 placing them is too busy to keep time.

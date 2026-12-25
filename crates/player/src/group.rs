@@ -300,6 +300,7 @@ impl PlaybackAuthority for GroupAuthority {
             | PlaybackCommand::Enqueue { .. }
             | PlaybackCommand::Remove(_)
             | PlaybackCommand::Move { .. }
+            | PlaybackCommand::Requeue { .. }
             | PlaybackCommand::SetRepeat(_)
             | PlaybackCommand::Shuffle { .. }
             | PlaybackCommand::Unshuffle

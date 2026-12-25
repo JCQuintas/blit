@@ -33,6 +33,18 @@ what follows true):
 - **The next item** is asked for by whoever gets to the end (`/SyncPlay/NextItem`, naming
   the entry that ended): asked again for an entry that is over, nothing comes of it, so
   every member can ask.
+- **The queue is said whole every time** (`PlayQueue`, with a `Reason`). Something added
+  (`/SyncPlay/Queue`, `Mode` `QueueNext` or `Queue`), another order
+  (`/SyncPlay/SetShuffleMode`) and how it goes round (`/SyncPlay/SetRepeatMode`) come as
+  the same message a new queue comes as, with what plays still the entry it was and where
+  the group had got to in it: only the reason tells a member not to start over
+  (`GroupQueue::anew`). An order that is drawn keeps what plays first; taken back, the
+  order there was is there again.
+- **What repeats is begun once for each member that asks.** With one item going round
+  (`RepeatOne`, or `RepeatAll` over one item) the next is the same entry, so the server
+  cannot tell the second member's question from a new one: it sends the queue again and
+  waits for all to be ready again. A member is told to start the same thing twice in a
+  moment (seen 2026-12-25, 12.4.0; `crates/jellyfin/tests/live.rs` holds it to that).
 - **The clocks** are compared through `GET /GetUtcTime` (`ServerClock`, ADR 0015), and
   `/SyncPlay/Ping` tells the server how long a message takes to get to a member.
 - **Who says it is ready and plays is told nothing more.** The server takes such a member
@@ -58,8 +70,9 @@ what follows true):
   given. Blit never has it.
 - **Blitfin** puts the two together: a list to make, join and leave a group, the group's
   queue as what plays, the reports, the clock, and who came and went said on the screen.
-- **Left for later**: the group's queue edited (add, remove, move, shuffle, repeat),
-  playing on without a slow member as somebody's own choice, and music.
+- **Left for later**: entries of the group's queue taken out or moved, and the queue
+  shown as a list; a series, a season or a playlist added whole; playing on without a
+  slow member as somebody's own choice; and music.
 
 ## Made so far
 
@@ -175,6 +188,40 @@ found by the check above:
   page's `main` calls it now, once; it had been about a third of what the page's own
   thread did while something played (34 % in one profile, 28 % of the busy time in
   another, 2026-12-25), and is none of it since.
+
+- 2026-12-25: the group's queue, added to and gone round. While a group plays, the list
+  of more has "Play next" and "Play last" for the card the selection is on, after "Play
+  from the start": a movie or an episode, which is put after what plays or after all of
+  it, and a plate says so to who did it. What plays plays on for everybody. A pick as
+  before still replaces what the group plays, as the server's own client has it. The
+  lists about the group, the grid's and the player's, have two rows before the one to
+  leave, while the group plays something: "Shuffle", a switch, and "Repeat", which says
+  "Off", "All" or "One" and goes on to the next when picked. The list stays open and says
+  how it is once the group has it; the player's opens on "Stay in the group" whatever is
+  on in it.
+  - `jellyfin::group`: `group_add`, `group_shuffle`, `group_repeat`, and
+    `GroupQueue::{anew, shuffled, repeat}` read from the message.
+  - `player`: `PlaybackCommand::Requeue`, the queue made over around what plays
+    (`Queue::relist`). The group's authority takes it from the group only, as it does
+    `SetRepeat`, which the session needs to know: at an item's end it stays for what is
+    to come and is over where nothing is.
+  - `PlayerView::play_as_told` got `anew`: the entry that plays already plays on with the
+    new queue around it, and is started over only where the group begins it again.
+    `app::LeaveGroup` became `app::GroupWish` (`Leave`, `Shuffle`, `Repeat`), and
+    `app::Company` says how the group plays.
+  - Tried: the server's answers in `crates/jellyfin/tests/live.rs` (added last and next,
+    drawn and taken back, round one and round all, the next asked for twice); `player`'s
+    and `app`'s tests with pretend players; mpv itself twice over
+    (`crates/blitfin/tests/together.rs`): an episode added while another plays, with
+    nothing loaded and nothing asked of the group (0 ms apart), over its end to the one
+    added (20 ms apart), and round the same one, begun twice by the server (10 ms apart);
+    three steps more of `web/together.mjs`: one leaves the player, puts a film after what
+    plays, which plays on unheld for the other; shuffle and repeat set from the grid's
+    list and taken back from the player's, which knew them from the group; and "next" in
+    one player brings both to the film that was added (0 ms apart). A pretend controller
+    went through the new rows in both lists and "Play next" (`web/look.mjs --pad`).
+  - Drawn in `design/` first: `home?add`, and the rows in `home?group` and
+    `player?group`.
 
 ## Not tried
 

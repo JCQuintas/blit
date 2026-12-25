@@ -12,7 +12,7 @@ use crate::{
 };
 use app::parts::{self, Fill, Mark};
 use app::{
-    Back, Check, Company, Finished, Icon, LeaveGroup, PlayerOptions, PlayerView, Request, legend,
+    Back, Check, Company, Finished, GroupWish, Icon, PlayerOptions, PlayerView, Request, legend,
     pad, size, size::sized, theme,
 };
 use domain::{ItemId, MediaItem, MediaKind, QueueItem};
@@ -434,7 +434,7 @@ impl Root {
                 );
             let together =
                 cx.subscribe_in(&browse, window, |this, _, asked: &Together, window, cx| {
-                    this.together(*asked, window, cx)
+                    this.together(asked.clone(), window, cx)
                 });
             (browse, [picked, leaving, together])
         });
@@ -470,6 +470,9 @@ impl Root {
                 name: shown.name.clone(),
                 with: shown.with(&me.unwrap_or_default()),
                 members: shown.members.len(),
+                order: shown
+                    .order
+                    .map(|(shuffled, repeat)| (shuffled, together::repeat_mode(repeat))),
             });
             player.update(cx, |player, cx| player.set_company(company, cx));
         }
@@ -510,6 +513,16 @@ impl Root {
                 self.play_with_group(false, window, cx);
                 self.show_watching(cx);
             }
+            Together::Add { item, name, next } => {
+                self.call(GroupCall::Add {
+                    items: vec![item],
+                    next,
+                });
+                let said = if next { "Plays next" } else { "Plays last" };
+                self.say(said.to_owned(), name, None, cx);
+            }
+            Together::Shuffle(shuffled) => self.call(GroupCall::Shuffle(shuffled)),
+            Together::Repeat(repeat) => self.call(GroupCall::Repeat(repeat)),
         }
     }
 
@@ -707,6 +720,18 @@ impl Root {
         };
         let told = watching.told.as_ref();
         let from = together::where_now(&queue, told, connection.server_now());
+        // How the group goes on is the player's to know too: at an item's end it stays
+        // for what is to come, and is over where nothing is.
+        let repeat = PlaybackCommand::SetRepeat(together::repeat_mode(queue.repeat));
+        let repeat = Request::Command(repeat);
+        // That it begins is said once: the same queue looked at again, as by one who
+        // comes back to the group, starts nothing over.
+        if let Some(Watching {
+            queue: Some(kept), ..
+        }) = &mut self.watching
+        {
+            kept.anew = false;
+        }
         if let Screen::Playing {
             player,
             listed,
@@ -720,7 +745,8 @@ impl Root {
             listed.extend(new);
             drop(listed);
             player.update(cx, |player, cx| {
-                player.play_as_told(entries, start, from, cx)
+                player.play_as_told(entries, start, from, queue.anew, cx);
+                player.request(repeat, CommandSource::SyncPlay, cx);
             });
             return;
         }
@@ -743,7 +769,8 @@ impl Root {
                 });
                 player.set_authority(Box::new(authority));
             }
-            player.play_as_told(entries, start, from, cx);
+            player.play_as_told(entries, start, from, false, cx);
+            player.request(repeat, CommandSource::SyncPlay, cx);
         });
         self.show_player(player, listed, true, window, cx);
     }
@@ -851,8 +878,13 @@ impl Root {
         });
         // The group is left from the player, which plays on: the server says when that is
         // done, and the player is its own again then.
-        let alone = cx.subscribe(&player, |this, _, _: &LeaveGroup, _| {
-            this.call(GroupCall::Leave);
+        // And so is how the group plays, which the player's list about it asks for.
+        let alone = cx.subscribe(&player, |this, _, wish: &GroupWish, _| {
+            this.call(match *wish {
+                GroupWish::Leave => GroupCall::Leave,
+                GroupWish::Shuffle(shuffled) => GroupCall::Shuffle(shuffled),
+                GroupWish::Repeat(mode) => GroupCall::Repeat(together::group_repeat(mode)),
+            });
         });
         self.screen = Screen::Playing {
             player,

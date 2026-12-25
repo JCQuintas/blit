@@ -9,7 +9,7 @@
 //!
 //! Its two users are `BLITFIN_TEST_USER` with `BLITFIN_TEST_PASSWORD` and `BLITFIN_TEST_GUEST`
 //! with `BLITFIN_TEST_GUEST_PASSWORD`, or the two that `spikes/fixtures/jellyfin_setup.py`
-//! makes. It runs in real time, half a minute, and leaves the long film marked as played
+//! makes. It runs in real time, about a minute, and leaves the long film marked as played
 //! that far (`spikes/fixtures/reset_marks.py`).
 //!
 //! What stands between the server and a session here is this file's own: a test from
@@ -22,12 +22,12 @@
 use domain::{ItemKind, MediaKind, PlayerCapabilities, QueueItem};
 use futures::{SinkExt as _, StreamExt as _};
 use jellyfin::{
-    ClientIdentity, GroupMessage, GroupOrder, GroupReport, ItemQuery, Jellyfin, ServerClock,
-    SocketProtocol, SortBy,
+    ClientIdentity, GroupMessage, GroupOrder, GroupRepeat, GroupReport, ItemQuery, Jellyfin,
+    ServerClock, SocketProtocol, SortBy,
 };
 use player::{
     CommandSource, GroupAct, GroupAsk, GroupAuthority, GroupPlace, LoadRequest, PlaybackCommand,
-    PlaybackSession, Player as _, PlayerEvent, SessionEvent, Status,
+    PlaybackSession, Player as _, PlayerEvent, RepeatMode, SessionEvent, Status,
 };
 use player_mpv::MpvPlayer;
 use std::{
@@ -152,11 +152,21 @@ impl Member {
             return;
         };
         match said {
+            // As `PlayerView::play_as_told` and `root.rs` do it between them.
             GroupMessage::Queue(queue) => {
                 let Some(start) = queue.playing else {
                     return;
                 };
-                self.from = queue.position;
+                let entry = queue.entries[start].0;
+                let state = self.session.state();
+                let plays = state.current == Some(entry) && state.status != Status::Idle;
+                let had: Vec<_> = self.session.queue().items().iter().collect();
+                let same = had.iter().map(|item| item.queue_id).collect::<Vec<_>>()
+                    == queue
+                        .entries
+                        .iter()
+                        .map(|(entry, _)| *entry)
+                        .collect::<Vec<_>>();
                 let entries = queue.entries.into_iter();
                 let items = entries.map(|(queue_id, item_id)| QueueItem {
                     queue_id,
@@ -164,11 +174,24 @@ impl Member {
                     kind: MediaKind::Video,
                     title: String::new(),
                 });
-                let play = PlaybackCommand::SetQueue {
-                    items: items.collect(),
-                    start,
-                };
-                self.told(play);
+                let items: Vec<QueueItem> = items.collect();
+                if plays && !queue.anew {
+                    if !same {
+                        self.told(PlaybackCommand::Requeue { items });
+                    }
+                } else {
+                    self.from = queue.position;
+                    self.told(if same {
+                        PlaybackCommand::PlayItem(entry)
+                    } else {
+                        PlaybackCommand::SetQueue { items, start }
+                    });
+                }
+                self.told(PlaybackCommand::SetRepeat(match queue.repeat {
+                    GroupRepeat::Off => RepeatMode::Off,
+                    GroupRepeat::All => RepeatMode::All,
+                    GroupRepeat::One => RepeatMode::One,
+                }));
             }
             GroupMessage::Command(command) => {
                 let act = match command.order {
@@ -344,6 +367,75 @@ async fn two_members_with_mpv_itself_play_as_one() {
     first.press(PlaybackCommand::SetRate(1.5));
     pass(&mut first, &mut second, Duration::from_secs(1)).await;
     assert!((first.session.state().rate - 1.5).abs() > 0.2);
+
+    // Something short instead, so that its end comes: an episode of twenty seconds.
+    let episodes = ItemQuery {
+        kinds: vec![ItemKind::Episode],
+        recursive: true,
+        sort: Some(SortBy::Name),
+        limit: Some(2),
+        ..ItemQuery::default()
+    };
+    let episodes = first.client.items(&episodes).await.unwrap().items;
+    let short = [episodes[0].id.clone()];
+    first
+        .client
+        .group_play(&short, 0, Duration::ZERO)
+        .await
+        .unwrap();
+    pass(&mut first, &mut second, Duration::from_secs(5)).await;
+    let (one, other, apart) = places(&first, &second);
+    assert!(one.1 && other.1 && apart < IN_STEP, "{one:?} {other:?}");
+    let playing = |member: &Member| member.session.state().current.unwrap();
+    let episode = playing(&first);
+    assert_eq!(playing(&second), episode);
+
+    // The other adds one to come after it: both have it to come, and what plays plays
+    // on, with nothing loaded and nothing asked of the group.
+    let (first_asked, second_asked) = (first.asked.len(), second.asked.len());
+    let after = [episodes[1].id.clone()];
+    second.client.group_add(&after, true).await.unwrap();
+    pass(&mut first, &mut second, Duration::from_secs(2)).await;
+    let (one, other, apart) = places(&first, &second);
+    eprintln!("added to: {one:?} {other:?}, {apart:.3} s apart");
+    assert!(one.1 && other.1 && apart < IN_STEP, "{one:?} {other:?}");
+    assert!(one.0 > 5., "it played on: {one:?}");
+    for member in [&first, &second] {
+        assert_eq!(member.session.queue().items().len(), 2);
+        assert_eq!(playing(member), episode);
+    }
+    assert_eq!(
+        (first.asked.len(), second.asked.len()),
+        (first_asked, second_asked)
+    );
+
+    // Near its end, and over it: the group is asked what comes, and both play that, from
+    // its start and together.
+    let near = Duration::from_secs(15);
+    first.press(PlaybackCommand::Seek(near));
+    pass(&mut first, &mut second, Duration::from_secs(12)).await;
+    let (one, other, apart) = places(&first, &second);
+    eprintln!("went on: {one:?} {other:?}, {apart:.3} s apart");
+    assert!(one.1 && other.1, "both play: {one:?} {other:?}");
+    let next = playing(&first);
+    assert!(next != episode && playing(&second) == next);
+    assert!(one.0 < 10., "from its start: {one:?}");
+    assert!(apart < IN_STEP, "{apart} s apart");
+    let asked_next = |member: &Member| member.asked.contains(&"next");
+    assert!(asked_next(&first) || asked_next(&second));
+
+    // The same one over and over: at its end both start it again, though each asked the
+    // group what comes and the server began it once for each.
+    first.client.group_repeat(GroupRepeat::One).await.unwrap();
+    pass(&mut first, &mut second, Duration::from_secs(1)).await;
+    second.press(PlaybackCommand::Seek(near));
+    pass(&mut first, &mut second, Duration::from_secs(13)).await;
+    let (one, other, apart) = places(&first, &second);
+    eprintln!("went round: {one:?} {other:?}, {apart:.3} s apart");
+    assert!(one.1 && other.1, "both play: {one:?} {other:?}");
+    assert_eq!((playing(&first), playing(&second)), (next, next));
+    assert!(one.0 < 10., "from its start: {one:?}");
+    assert!(apart < IN_STEP, "{apart} s apart");
 
     first.client.leave_group().await.unwrap();
     second.client.leave_group().await.unwrap();

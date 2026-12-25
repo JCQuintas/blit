@@ -54,6 +54,12 @@ pub enum PlaybackCommand {
         id: QueueId,
         to: usize,
     },
+    /// What there is to play is these from here on, in this order, and what plays plays
+    /// on at its place among them: nothing where it is not among them. A group's queue
+    /// comes so when something is added to it or its order changes.
+    Requeue {
+        items: Vec<QueueItem>,
+    },
     SetRepeat(RepeatMode),
     /// Shuffle the queue with this seed; the current item keeps playing.
     Shuffle {

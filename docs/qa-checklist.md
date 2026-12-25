@@ -359,6 +359,13 @@ With two machines, or the program and a browser, signed in as two users of one s
   leaving plays on alone, and the other's pause no longer reaches it. With a controller
   the way there is "Watching together" in the options.
 - [ ] A series: at an episode's end both go on to the next together.
+- [ ] While the group plays, one goes back to the grid and picks "Play next" in the list
+  of more for a film: the other's picture does not stop for it, and at the end of what
+  plays (or with "next" in the player) both go on to that film. "Play last" puts one after
+  everything.
+- [ ] "Shuffle" and "Repeat" in the list about the group, in the grid and in the player
+  (`shift-g`): the other's list says the same a moment later. With "Repeat" at "One" the
+  same thing starts again for both at its end; at "All" the first comes after the last.
 - [ ] One on a slow connection (or with the quality turned down until the server
   converts): when it has to wait, the other waits with it, and both go on together.
 - [ ] Audio, subtitles and the volume are each member's own: changing them on one changes

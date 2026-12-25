@@ -23,7 +23,7 @@ use gpui::{
     uniform_list,
 };
 use images::{ImageRequest, Images, blurhash};
-use jellyfin::{Group, GroupId, ItemQuery, Only, SortBy};
+use jellyfin::{Group, GroupId, GroupRepeat, ItemQuery, Only, SortBy};
 use platform::storage::KvStore;
 use std::{
     collections::{HashMap, VecDeque},
@@ -860,6 +860,12 @@ enum Opt {
     Filter,
     Order,
     FromStart,
+    /// While a group this user is in plays something: the card is put after what plays.
+    // ponytail: what plays by itself only, a movie or an episode. A series, a season or a
+    // playlist whole when somebody asks.
+    PlayNext,
+    /// Or after everything the group has to play.
+    PlayLast,
     /// Watching with others: the way to the groups, or to the one this user is in.
     Together,
     /// Intros, credits and the like are skipped unasked from here on.
@@ -878,12 +884,14 @@ enum Opt {
 }
 
 impl Opt {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 14] = [
         Self::Search,
         Self::Letter,
         Self::Filter,
         Self::Order,
         Self::FromStart,
+        Self::PlayNext,
+        Self::PlayLast,
         Self::Together,
         Self::SkipUnasked,
         Self::SkipAsked,
@@ -900,6 +908,8 @@ impl Opt {
             Self::Filter => "Filter",
             Self::Order => "Sort",
             Self::FromStart => "Play from the start",
+            Self::PlayNext => "Play next",
+            Self::PlayLast => "Play last",
             Self::Together => "Watch together",
             // Each says how it is now, and picking it makes it the other: the one that is
             // so now is the one shown.
@@ -917,7 +927,7 @@ impl Opt {
         match self {
             Self::Search => 0,
             Self::Letter | Self::Filter | Self::Order => 1,
-            Self::FromStart => 2,
+            Self::FromStart | Self::PlayNext | Self::PlayLast => 2,
             Self::Together => 3,
             Self::SkipUnasked | Self::SkipAsked | Self::Size | Self::Keys => 4,
             Self::Switch | Self::SignOut => 5,
@@ -978,6 +988,26 @@ impl Pick {
 const START_GROUP: &str = "Start a group";
 const LEAVE_GROUP: &str = "Leave the group";
 const WATCH_WITH_GROUP: &str = "Watch what the group plays";
+const SHUFFLE_GROUP: &str = "Shuffle";
+const REPEAT_GROUP: &str = "Repeat";
+
+/// How a group goes on, as the row for it says it.
+fn repeat_word(repeat: GroupRepeat) -> &'static str {
+    match repeat {
+        GroupRepeat::Off => "Off",
+        GroupRepeat::All => "All",
+        GroupRepeat::One => "One",
+    }
+}
+
+/// The way after `repeat`, which picking the row goes on to, and round.
+fn repeat_after(repeat: GroupRepeat) -> GroupRepeat {
+    match repeat {
+        GroupRepeat::Off => GroupRepeat::All,
+        GroupRepeat::All => GroupRepeat::One,
+        GroupRepeat::One => GroupRepeat::Off,
+    }
+}
 
 /// The group this user watches with, as the grid says it (docs/decisions/0071).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -987,6 +1017,9 @@ pub(crate) struct Watching {
     pub members: Vec<String>,
     /// The group plays something and this user does not watch it: there is a way back.
     pub apart: bool,
+    /// While the group plays something: whether in an order that was drawn, and how it
+    /// goes on. Things can be added to what it plays then.
+    pub order: Option<(bool, GroupRepeat)>,
 }
 
 impl Watching {
@@ -1012,13 +1045,21 @@ fn group_row(group: &Group) -> String {
 }
 
 /// What the user asked for about watching together.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Together {
     Start,
     Join(GroupId),
     Leave,
     /// Back to what the group plays, after having left it playing.
     Rejoin,
+    /// This item into what the group has to play: after what plays now, or after all.
+    Add {
+        item: ItemId,
+        name: String,
+        next: bool,
+    },
+    Shuffle(bool),
+    Repeat(GroupRepeat),
 }
 
 impl EventEmitter<Together> for Browse {}
@@ -1455,8 +1496,16 @@ impl Browse {
                     return self.choose_group(cx);
                 };
                 let back = watching.apart.then_some(WATCH_WITH_GROUP);
-                let rows = back.into_iter().chain([LEAVE_GROUP]);
-                return self.list(of, rows.map(str::to_owned).collect(), None, cx);
+                // What it plays through, while it plays something; leaving is the last.
+                let order = watching.order.map(|_| [SHUFFLE_GROUP, REPEAT_GROUP]);
+                let rows = back.into_iter().chain(order.into_iter().flatten());
+                let rows: Vec<String> = rows.chain([LEAVE_GROUP]).map(str::to_owned).collect();
+                let last = order.map(|_| rows.len());
+                self.list(of, rows, None, cx);
+                if let Some(choice) = &mut self.choice {
+                    choice.parts = last.into_iter().collect();
+                }
+                return;
             }
             _ => {}
         }
@@ -1578,8 +1627,17 @@ impl Browse {
         if self.watching == watching {
             return;
         }
+        // The list about the group stays where its rows do: they say how the group plays
+        // now, which is what was asked for there.
+        let rows = |watching: &Watching| (watching.apart, watching.order.is_some());
+        let was = self.watching.as_ref().map(rows);
+        let stays = was.is_some() && was == watching.as_ref().map(rows);
         self.watching = watching;
-        let about_it = |choice: &mut Choice| matches!(choice.of, Pick::Together | Pick::Group);
+        let about_it = |choice: &mut Choice| match choice.of {
+            Pick::Together => true,
+            Pick::Group => !stays,
+            _ => false,
+        };
         self.choice.take_if(about_it);
         cx.notify();
     }
@@ -1618,6 +1676,11 @@ impl Browse {
                 Opt::Letter => level.sortable && self.order == Order::Name,
                 Opt::Filter | Opt::Order => level.sortable,
                 Opt::FromStart => self.card_item(level.selected).is_some_and(playable),
+                Opt::PlayNext | Opt::PlayLast => {
+                    let plays = |watching: &Watching| watching.order.is_some();
+                    self.watching.as_ref().is_some_and(plays)
+                        && self.card_item(level.selected).is_some_and(playable)
+                }
                 Opt::SkipUnasked => !self.connection.skips(),
                 Opt::SkipAsked => self.connection.skips(),
             })
@@ -1716,6 +1779,15 @@ impl Browse {
             Opt::Filter => self.choose(Pick::Filter, cx),
             Opt::Order => self.choose(Pick::Order, cx),
             Opt::FromStart => self.open(self.level().selected, true, cx),
+            Opt::PlayNext | Opt::PlayLast => {
+                if let Some(item) = self.card_item(self.level().selected) {
+                    cx.emit(Together::Add {
+                        item: item.id.clone(),
+                        name: item.name.clone(),
+                        next: picked == Some(Opt::PlayNext),
+                    });
+                }
+            }
             Opt::Together => self.choose(Pick::Group, cx),
             // Done above.
             Opt::SkipUnasked | Opt::SkipAsked | Opt::Size => {}
@@ -2007,10 +2079,28 @@ impl Browse {
                 return cx.notify();
             }
             Pick::Group => {
-                match picked.as_deref() {
-                    Some(LEAVE_GROUP) => cx.emit(Together::Leave),
-                    Some(_) => cx.emit(Together::Rejoin),
-                    None => {}
+                let order = self.watching.as_ref().and_then(|watching| watching.order);
+                let asked = match (picked.as_deref(), order) {
+                    (Some(LEAVE_GROUP), _) => Some(Together::Leave),
+                    (Some(WATCH_WITH_GROUP), _) => Some(Together::Rejoin),
+                    (Some(SHUFFLE_GROUP), Some((shuffled, _))) => {
+                        Some(Together::Shuffle(!shuffled))
+                    }
+                    (Some(REPEAT_GROUP), Some((_, repeat))) => {
+                        Some(Together::Repeat(repeat_after(repeat)))
+                    }
+                    _ => None,
+                };
+                // How the group plays changes under the eyes: the list stays, on that
+                // row, and says how it is once the group has it.
+                if let Some(Together::Shuffle(_) | Together::Repeat(_)) = asked {
+                    self.choose(Pick::Group, cx);
+                    if let Some(again) = &mut self.choice {
+                        again.selected = choice.selected;
+                    }
+                }
+                if let Some(asked) = asked {
+                    cx.emit(asked);
                 }
                 return cx.notify();
             }
@@ -2252,6 +2342,8 @@ impl Browse {
                         Opt::Filter => Icon::Filter,
                         Opt::Order => Icon::Sort,
                         Opt::FromStart => Icon::Again,
+                        Opt::PlayNext => Icon::Next,
+                        Opt::PlayLast => Icon::Plus,
                         Opt::Together => Icon::Users,
                         Opt::SkipUnasked | Opt::SkipAsked => Icon::Skip,
                         Opt::Size => Icon::Size,
@@ -2301,6 +2393,20 @@ impl Browse {
                         None => (icon.copied(), name),
                     }
                 }
+                // How the group plays, at the end of the rows that change it.
+                (Some(Pick::Group), None) => {
+                    let order = self.watching.as_ref().and_then(|watching| watching.order);
+                    match (name.as_str(), order) {
+                        (SHUFFLE_GROUP, Some((shuffled, _))) => {
+                            end.push(parts::switch(shuffled).into_any_element());
+                        }
+                        (REPEAT_GROUP, Some((_, repeat))) => {
+                            end.push(div().child(repeat_word(repeat)).into_any_element());
+                        }
+                        _ => {}
+                    }
+                    (None, name)
+                }
                 _ => (None, name),
             };
             // A tick by what is chosen now, where the list is of something chosen.
@@ -2323,7 +2429,7 @@ impl Browse {
                     )
                 }))
                 .map(|row| {
-                    if option == Some(Opt::FromStart) {
+                    if let Some(Opt::FromStart | Opt::PlayNext | Opt::PlayLast) = option {
                         // Of what, after it and cut short if it is long: what the row
                         // does stays whole.
                         let of = div().flex_1().min_w_0().truncate().child(card.clone());
@@ -5369,12 +5475,24 @@ pub(crate) mod tests {
             name: "ada's group".to_owned(),
             members: members.iter().map(|name| (*name).to_owned()).collect(),
             apart: false,
+            order: None,
         };
         assert_eq!(watching(&["ada"]).with("ada"), "Nobody else is here yet");
         assert_eq!(watching(&["ada", "bo"]).with("ada"), "With bo");
         assert_eq!(watching(&["bo", "ada", "cy"]).with("ada"), "With bo and cy");
         let four = watching(&["ada", "bo", "cy", "di"]);
         assert_eq!(four.with("ada"), "With bo, cy and di");
+    }
+
+    #[test]
+    fn the_row_for_how_a_group_goes_on_goes_round_all_three() {
+        let mut said = vec![repeat_word(GroupRepeat::Off)];
+        let mut repeat = GroupRepeat::Off;
+        for _ in 0..3 {
+            repeat = repeat_after(repeat);
+            said.push(repeat_word(repeat));
+        }
+        assert_eq!(said, ["Off", "All", "One", "Off"]);
     }
 
     #[test]

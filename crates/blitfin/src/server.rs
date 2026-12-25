@@ -15,9 +15,9 @@ use domain::{
 use futures::channel::mpsc;
 use images::ImageRequest;
 use jellyfin::{
-    ClientIdentity, CodeSignIn, Filters, Group, GroupId, GroupReport, ItemQuery, Jellyfin,
-    NowPlaying, PlayMethod, PlaybackSource, ServerClock, ServerInfo, ServerTime, Session, SortBy,
-    StreamChoice, Wanted,
+    ClientIdentity, CodeSignIn, Filters, Group, GroupId, GroupRepeat, GroupReport, ItemQuery,
+    Jellyfin, NowPlaying, PlayMethod, PlaybackSource, ServerClock, ServerInfo, ServerTime, Session,
+    SortBy, StreamChoice, Wanted,
 };
 use platform::storage::KvStore;
 use player::{
@@ -500,6 +500,16 @@ pub(crate) enum GroupCall {
         start: usize,
         from: Duration,
     },
+    /// Puts these into what the group has to play: after what plays now (`next`), or
+    /// after everything. What plays plays on.
+    Add {
+        items: Vec<ItemId>,
+        next: bool,
+    },
+    /// What the group has to play comes in an order that is drawn, or in its own again.
+    Shuffle(bool),
+    /// How the group goes on at an item's end, and at the end of all.
+    Repeat(GroupRepeat),
     /// What the player asks of the group, and tells it.
     Ask(GroupAsk),
 }
@@ -935,6 +945,9 @@ impl Connection {
                 GroupCall::Play { items, start, from } => {
                     client.group_play(&items, start, from).await
                 }
+                GroupCall::Add { items, next } => client.group_add(&items, next).await,
+                GroupCall::Shuffle(shuffled) => client.group_shuffle(shuffled).await,
+                GroupCall::Repeat(repeat) => client.group_repeat(repeat).await,
                 GroupCall::Ask(GroupAsk::Play) => client.group_unpause().await,
                 GroupCall::Ask(GroupAsk::Pause) => client.group_pause().await,
                 GroupCall::Ask(GroupAsk::Seek(to)) => client.group_seek(to).await,

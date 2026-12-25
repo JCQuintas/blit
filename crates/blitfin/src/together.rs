@@ -6,8 +6,8 @@
 use crate::browse;
 use domain::{MediaItem, MediaKind, QueueItem};
 use gpui::Task;
-use jellyfin::{Group, GroupCommand, GroupOrder, GroupQueue, Refusal, ServerTime};
-use player::{GroupAct, PlaybackCommand};
+use jellyfin::{Group, GroupCommand, GroupOrder, GroupQueue, GroupRepeat, Refusal, ServerTime};
+use player::{GroupAct, PlaybackCommand, RepeatMode};
 use std::time::Duration;
 use web_time::Instant;
 
@@ -32,10 +32,12 @@ impl Watching {
     /// What the grid shows of it.
     pub(crate) fn shown(&self) -> browse::Watching {
         let plays = self.queue.as_ref().and_then(|queue| queue.playing);
+        let queue = self.queue.as_ref().filter(|_| plays.is_some());
         browse::Watching {
             name: self.group.name.clone(),
             members: self.group.members.clone(),
             apart: !self.following && plays.is_some(),
+            order: queue.map(|queue| (queue.shuffled, queue.repeat)),
         }
     }
 
@@ -124,6 +126,24 @@ pub(crate) fn told(command: &GroupCommand, at: Instant) -> PlaybackCommand {
     }
 }
 
+/// How a group goes on, in the player's words.
+pub(crate) fn repeat_mode(repeat: GroupRepeat) -> RepeatMode {
+    match repeat {
+        GroupRepeat::Off => RepeatMode::Off,
+        GroupRepeat::All => RepeatMode::All,
+        GroupRepeat::One => RepeatMode::One,
+    }
+}
+
+/// And the player's, in the server's.
+pub(crate) fn group_repeat(mode: RepeatMode) -> GroupRepeat {
+    match mode {
+        RepeatMode::Off => GroupRepeat::Off,
+        RepeatMode::All => GroupRepeat::All,
+        RepeatMode::One => GroupRepeat::One,
+    }
+}
+
 /// Why the server turned something down, for whoever looks at the screen.
 pub(crate) fn refused(why: Refusal) -> &'static str {
     match why {
@@ -149,6 +169,9 @@ mod tests {
             position: Duration::from_secs(60),
             is_playing,
             as_of: "2026-12-25T15:00:00Z".parse().unwrap(),
+            anew: true,
+            shuffled: false,
+            repeat: jellyfin::GroupRepeat::Off,
         }
     }
 
@@ -159,6 +182,38 @@ mod tests {
             known
         };
         names.iter().map(known).collect()
+    }
+
+    #[test]
+    fn how_a_group_plays_is_shown_while_it_plays_something() {
+        let mut watching = Watching {
+            group: Group {
+                id: "0f8fad5b-d9cb-469f-a165-70867728950e".parse().unwrap(),
+                name: "ada's group".to_owned(),
+                state: jellyfin::GroupState::Idle,
+                members: vec!["ada".to_owned()],
+            },
+            queue: None,
+            told: None,
+            following: true,
+            known: Vec::new(),
+            _timing: Task::ready(()),
+        };
+        // Nothing picked yet, or all of it stopped: nothing to put in an order or add to.
+        assert_eq!(watching.shown().order, None);
+        watching.queue = Some(queue(&["a"], None, false));
+        assert_eq!(watching.shown().order, None);
+        let mut plays = queue(&["a", "b"], Some(0), true);
+        (plays.shuffled, plays.repeat) = (true, GroupRepeat::One);
+        watching.queue = Some(plays);
+        let shown = watching.shown();
+        assert_eq!(shown.order, Some((true, GroupRepeat::One)));
+        // To one who watches it, it is not apart.
+        assert!(!shown.apart);
+        // The server's word for going round and the player's are one another's.
+        for repeat in [GroupRepeat::Off, GroupRepeat::All, GroupRepeat::One] {
+            assert_eq!(group_repeat(repeat_mode(repeat)), repeat);
+        }
     }
 
     #[test]

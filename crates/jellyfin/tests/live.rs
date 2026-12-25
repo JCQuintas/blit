@@ -17,9 +17,9 @@ use domain::{
     SubtitleDelivery, SubtitleFormat, VideoCapabilities, VideoCodec, VideoFormat,
 };
 use jellyfin::{
-    ClientIdentity, Error, GroupMessage, GroupOrder, GroupReport, GroupState, Incoming, ItemQuery,
-    Jellyfin, NowPlaying, Only, PlayMethod, PlayOrder, PlaybackSource, RemoteCommand, RemoteKey,
-    ServerClock, SocketHandlers, SocketProtocol, SortBy, Wanted,
+    ClientIdentity, Error, GroupMessage, GroupOrder, GroupRepeat, GroupReport, GroupState,
+    Incoming, ItemQuery, Jellyfin, NowPlaying, Only, PlayMethod, PlayOrder, PlaybackSource,
+    RemoteCommand, RemoteKey, ServerClock, SocketHandlers, SocketProtocol, SortBy, Wanted,
 };
 
 #[tokio::test]
@@ -1857,4 +1857,153 @@ async fn every_member_of_a_group_is_told_the_same() {
         listed.iter().all(|listed| listed.id != group.id),
         "{listed:?}"
     );
+}
+
+/// What a group has to play is added to while it plays, drawn into another order and gone
+/// round: each time every member is told all of it, with what plays still the one that
+/// plays. Only what begins something says so ([`jellyfin::GroupQueue::anew`]).
+#[tokio::test]
+async fn what_a_group_has_to_play_is_added_to_and_goes_round() {
+    use std::time::Duration;
+    let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
+        eprintln!("skipped: BLITFIN_TEST_SERVER is not set");
+        return;
+    };
+    let mut first = Member::new(&server, "blitfin-live-queue-a", "spike", "spike").await;
+    let mut second = Member::new(&server, "blitfin-live-queue-b", "guest", "guest-69e92ddc").await;
+    let _ = first.client.leave_group().await;
+    let _ = second.client.leave_group().await;
+    first.client.new_group("live queue").await.unwrap();
+    let joined = |message| match message {
+        GroupMessage::Joined(group) => Some(group),
+        _ => None,
+    };
+    let group = first.until(joined).await;
+    second.client.join_group(group.id).await.unwrap();
+    second.until(joined).await;
+
+    let films = first
+        .client
+        .items(&ItemQuery {
+            recursive: true,
+            kinds: vec![ItemKind::Movie],
+            sort: Some(SortBy::Name),
+            limit: Some(3),
+            ..ItemQuery::default()
+        })
+        .await
+        .unwrap();
+    let ids: Vec<_> = films.items.iter().map(|item| item.id.clone()).collect();
+    let queue = |message| match message {
+        GroupMessage::Queue(queue) => Some(queue),
+        _ => None,
+    };
+    // What both are told next about the queue: the same, which is what comes back.
+    macro_rules! told {
+        () => {{
+            let (hers, his) = (first.until(queue).await, second.until(queue).await);
+            assert_eq!(hers, his);
+            hers
+        }};
+    }
+    // Which of `ids` the queue has, in its order.
+    let order = |queue: &jellyfin::GroupQueue| -> Vec<usize> {
+        let at = |item| ids.iter().position(|id| id == item).unwrap();
+        queue.entries.iter().map(|(_, item)| at(item)).collect()
+    };
+    let play = |message| match message {
+        GroupMessage::Command(command) if command.order == GroupOrder::Play => Some(command),
+        _ => None,
+    };
+    let mut clock = ServerClock::new();
+    clock.record(first.client.clock_sample().await.unwrap());
+    let ready = |entry| GroupReport {
+        at: clock.to_server(jellyfin_instant()).unwrap(),
+        position: Duration::ZERO,
+        playing: false,
+        entry,
+    };
+
+    // One film, and both play it.
+    first
+        .client
+        .group_play(&ids[..1], 0, Duration::ZERO)
+        .await
+        .unwrap();
+    let begun = told!();
+    assert!(begun.anew && !begun.shuffled);
+    assert_eq!(begun.repeat, GroupRepeat::Off);
+    let entry = begun.entries[0].0;
+    first.client.group_ready(ready(entry)).await.unwrap();
+    second.client.group_ready(ready(entry)).await.unwrap();
+    first.until(play).await;
+    second.until(play).await;
+
+    // Another at the end, by the other member, and one more right after what plays: it
+    // plays on, and the queue says where it had got to.
+    second.client.group_add(&ids[1..2], false).await.unwrap();
+    let longer = told!();
+    assert_eq!((order(&longer), longer.playing), (vec![0, 1], Some(0)));
+    assert!(!longer.anew && longer.is_playing);
+    first.client.group_add(&ids[2..3], true).await.unwrap();
+    let longer = told!();
+    assert_eq!((order(&longer), longer.playing), (vec![0, 2, 1], Some(0)));
+    assert!(!longer.anew && longer.is_playing);
+    // The entries that were there are the entries they were.
+    assert_eq!(longer.entries[0].0, entry);
+
+    // An order that is drawn has what plays first still, and all the rest; taken back, it
+    // is the order there was.
+    first.client.group_shuffle(true).await.unwrap();
+    let drawn = told!();
+    assert!(drawn.shuffled && !drawn.anew);
+    let mut all = order(&drawn);
+    assert_eq!((all[0], drawn.playing), (0, Some(0)));
+    all.sort_unstable();
+    assert_eq!(all, [0, 1, 2]);
+    first.client.group_shuffle(false).await.unwrap();
+    let back = told!();
+    assert_eq!((order(&back), back.shuffled), (vec![0, 2, 1], false));
+
+    // The same one over and over: its end is the same entry anew, from its start, and
+    // waited for as anything that begins is.
+    second.client.group_repeat(GroupRepeat::One).await.unwrap();
+    let round = told!();
+    assert_eq!((round.repeat, round.anew), (GroupRepeat::One, false));
+    first.client.group_next(entry).await.unwrap();
+    let again = told!();
+    assert!(again.anew && !again.is_playing);
+    assert_eq!(
+        (again.entries[0].0, again.playing, again.position),
+        (entry, Some(0), Duration::ZERO)
+    );
+    // The other member's item ended too and it asks as well: that entry plays still, so
+    // the server begins it once more. A member has to put up with being told twice.
+    second.client.group_next(entry).await.unwrap();
+    let twice = told!();
+    assert!(twice.anew);
+    assert_eq!((twice.entries[0].0, twice.playing), (entry, Some(0)));
+    first.client.group_ready(ready(entry)).await.unwrap();
+    second.client.group_ready(ready(entry)).await.unwrap();
+    assert_eq!(first.until(play).await.position, Duration::ZERO);
+    second.until(play).await;
+
+    // All of it round: the end of one is the next, and asked again for the one that is
+    // over nothing comes of it.
+    first.client.group_repeat(GroupRepeat::All).await.unwrap();
+    assert_eq!(told!().repeat, GroupRepeat::All);
+    first.client.group_next(entry).await.unwrap();
+    let on = told!();
+    assert!(on.anew);
+    assert_eq!((order(&on), on.playing), (vec![0, 2, 1], Some(1)));
+    second.client.group_next(entry).await.unwrap();
+    first.client.group_repeat(GroupRepeat::Off).await.unwrap();
+    let off = told!();
+    assert_eq!(
+        (off.repeat, off.playing, off.anew),
+        (GroupRepeat::Off, Some(1), false)
+    );
+
+    first.client.leave_group().await.unwrap();
+    second.client.leave_group().await.unwrap();
 }

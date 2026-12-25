@@ -109,7 +109,7 @@ function home(_, state) {
           ${shelf("New in Shows", shows().concat(shows()).map(tall), "library")}
           ${shelf("Libraries", libraries)}
         </main></div>`;
-  return bar("Home", state === "loading", state === "group") + body + (HOME_OVER[state]?.() ?? "");
+  return bar("Home", state === "loading", ["group", "add"].includes(state)) + body + (HOME_OVER[state]?.() ?? "");
 }
 
 const HOME_OVER = {
@@ -140,7 +140,23 @@ const HOME_OVER = {
     <div class="group">${GROUP.name} · ${GROUP.with}</div>
     ${row("", "Stay in the group")}
     ${row("", "Watch what the group plays")}
+    ${row("", "Shuffle", toggle(false))}
+    ${row("", "Repeat", "Off")}
+    <div class="sep"></div>
     ${row("", "Leave the group")}
+  </div>`,
+  // The list of more while the group plays something: what the selection is on can be put
+  // after what plays, or at the end, and what plays plays on.
+  add: () => el`<div class="pop panel" data-scope>
+    <div class="who">${face("Marta", 3)}<div><b>Marta</b><span class="quiet small">${SERVER.name} · ${SERVER.address}</span></div></div>
+    <div class="sep"></div>
+    ${row("search", "Search")}
+    <div class="sep"></div>
+    ${row("again", "Play from the start", "The Quiet Orbit")}
+    ${row("next", "Play next", "The Quiet Orbit")}
+    ${row("plus", "Play last", "The Quiet Orbit")}
+    <div class="sep"></div>
+    ${row("users", `Watching together: ${GROUP.name}`)}
   </div>`,
   keys: () => el`<div class="hud">
     <span><kbd>enter</kbd>play</span><span><kbd>i</kbd>about</span><span><kbd>w</kbd>watched</span>
@@ -272,7 +288,8 @@ function player(_, state) {
       ${row("keys", "Keyboard shortcuts", "<kbd>?</kbd>")}</aside>`,
     group: el`<aside class="sheet" data-scope><header><h2>Watching together</h2></header>
       <div class="group">${GROUP.name} · ${GROUP.with}</div>
-      ${row("", "Stay in the group")}${row("", "Leave the group")}</aside>`,
+      ${row("", "Stay in the group")}${row("", "Shuffle", toggle(false))}${row("", "Repeat", "Off")}
+      <div class="sep"></div>${row("", "Leave the group")}</aside>`,
   };
   const floats = {
     skip: `<div class="float"><button class="btn white" data-f data-first>${sign("skip")}Skip intro</button></div>`,
@@ -457,7 +474,7 @@ const brand = () =>
 const SCREENS = { home, library, item: about, search, player, server, signin, code, who, blit, files, brand };
 const INDEX = [
   ["Blitfin", null], ["home", "Home"], ["home?menu", "Home · the user's menu"], ["home?keys", "Home · keys, asked for"], ["home?pad", "Home · a controller's line"],
-  ["home?leave", "Home · signing out"], ["home?loading", "Home · waiting"], ["home?together", "Home · watch together"], ["home?group", "Home · in a group"], ["library", "A library"], ["library?filter", "A library · filter"],
+  ["home?leave", "Home · signing out"], ["home?loading", "Home · waiting"], ["home?together", "Home · watch together"], ["home?group", "Home · in a group"], ["home?add", "Home · adding to what a group plays"], ["library", "A library"], ["library?filter", "A library · filter"],
   ["library?genre", "A library · genres"], ["library?sort", "A library · sort"], ["library?narrowed", "A library · narrowed"],
   ["item/quiet-orbit", "A film's page"], ["item/harbor-lights", "A series' page"], ["search", "Search"], ["search?none", "Search · nothing found"],
   ["server", "Choose a server"], ["who", "Who is watching"], ["signin", "Sign in"], ["signin?board", "Sign in · a controller types"], ["code", "Sign in · by a code"],

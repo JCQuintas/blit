@@ -25,8 +25,8 @@ pub use clock::{ClockSample, ServerClock, ServerTime};
 pub use discovery::{DISCOVERY_PORT, DISCOVERY_QUESTION, NearbyServer};
 pub use error::{Error, Result};
 pub use group::{
-    Group, GroupCommand, GroupId, GroupMessage, GroupOrder, GroupQueue, GroupReport, GroupState,
-    Refusal,
+    Group, GroupCommand, GroupId, GroupMessage, GroupOrder, GroupQueue, GroupRepeat, GroupReport,
+    GroupState, Refusal,
 };
 pub use identity::ClientIdentity;
 pub use items::{Filters, ItemQuery, Only, SortBy};

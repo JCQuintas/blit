@@ -73,6 +73,19 @@ impl Queue {
         self.unshuffled = None;
     }
 
+    /// Makes `items` everything there is, in their order, the current item still current.
+    /// Changes nothing, and says so, where the current item is not among them. Clears
+    /// shuffle: the order is whoever's it was that gave it.
+    pub fn relist(&mut self, items: Vec<QueueItem>) -> bool {
+        let current = self.current().map(|item| item.queue_id);
+        let at = items.iter().position(|item| Some(item.queue_id) == current);
+        if at.is_none() {
+            return false;
+        }
+        (self.items, self.current, self.unshuffled) = (items, at, None);
+        true
+    }
+
     /// Adds an item at the end.
     pub fn append(&mut self, item: QueueItem) {
         if let Some(order) = &mut self.unshuffled {
@@ -335,6 +348,26 @@ mod tests {
         );
         assert_eq!(order(&queue), [ids[1]]);
         assert!(queue.remove(ids[3]).is_none(), "already gone");
+    }
+
+    #[test]
+    fn relisting_keeps_what_is_current_and_takes_the_order_given() {
+        let (mut queue, ids) = queue(3);
+        queue.jump_to(ids[1]);
+        queue.shuffle(7);
+        let added = QueueItem::new("item-9", MediaKind::Audio, "Track 9");
+        let new = added.queue_id;
+        // Another order, one more, one gone: the current one is where it was put.
+        let items = queue.items().to_vec();
+        let of = |id: QueueId| items.iter().find(|item| item.queue_id == id).unwrap();
+        let listed = vec![added, of(ids[2]).clone(), of(ids[1]).clone()];
+        assert!(queue.relist(listed));
+        assert_eq!(order(&queue), [new, ids[2], ids[1]]);
+        assert_eq!(current(&queue), Some(ids[1]));
+        assert!(!queue.is_shuffled());
+        // Without the current one among them nothing changes.
+        assert!(!queue.relist(vec![of(ids[0]).clone()]));
+        assert_eq!(order(&queue), [new, ids[2], ids[1]]);
     }
 
     #[test]

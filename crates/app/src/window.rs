@@ -25,8 +25,8 @@ use platform::{
 };
 use player::{
     Advance, CommandSource, Instant, LocalAuthority, PlaybackAuthority, PlaybackCommand,
-    PlaybackSession, PlaybackState, Player as _, PlayerEvent, SessionEvent, Status, TrackId,
-    TrackKind,
+    PlaybackSession, PlaybackState, Player as _, PlayerEvent, RepeatMode, SessionEvent, Status,
+    TrackId, TrackKind,
     reporting::{Report, ReportSchedule},
 };
 use std::{
@@ -488,8 +488,12 @@ enum MenuPick {
     Company,
     /// Nothing: the group is stayed in, and the list about it closes.
     Stay,
-    /// The group is left ([`LeaveGroup`]).
+    /// The group is left ([`GroupWish::Leave`]).
     LeaveGroup,
+    /// What the group plays through in an order somebody drew, or in its own again.
+    GroupShuffle,
+    /// How the group goes on at the end: the next way of the three.
+    GroupRepeat,
 }
 
 /// A row of an open list.
@@ -535,13 +539,23 @@ pub struct Company {
     pub with: String,
     /// How many are in it, the user too.
     pub members: usize,
+    /// While it plays something: whether in an order that was drawn, and how it goes on
+    /// at the end. Both are offered to change then.
+    pub order: Option<(bool, RepeatMode)>,
 }
 
-/// The user wants to leave the group they watch with. What plays is left alone: whoever
-/// holds the view says what becomes of it.
-pub struct LeaveGroup;
+/// What the user wants about the group they watch with. The view does none of it: whoever
+/// holds it does, and says what came of it ([`PlayerView::set_company`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupWish {
+    /// To leave it. What plays is left alone.
+    Leave,
+    /// What it plays through in an order that is drawn, or in its own.
+    Shuffle(bool),
+    Repeat(RepeatMode),
+}
 
-impl EventEmitter<LeaveGroup> for PlayerView {}
+impl EventEmitter<GroupWish> for PlayerView {}
 
 /// The user wants to leave the player.
 pub struct Back;
@@ -699,18 +713,25 @@ impl PlayerView {
             self.menu = None;
         }
         self.company = company;
+        // An open list about it may have fewer rows now.
+        if self.menu == Some(Menu::Company) {
+            let last = self.menu_entries(Menu::Company).len().saturating_sub(1);
+            self.menu_row = self.menu_row.min(last);
+        }
         cx.notify();
     }
 
     /// Plays what somebody else says is played, as a group that watches together does
     /// (docs/decisions/0071): `items`, beginning with the one at `start`, from `from` in
-    /// it. Nothing happens where that one plays already; where the items are the ones
-    /// there were, what was picked for the last of them holds for this one.
+    /// it. Where that one plays already it plays on, with `items` around it, unless it is
+    /// to start `anew`, as what a group repeats does. Where the items are the ones there
+    /// were, what was picked for the last of them holds for this one.
     pub fn play_as_told(
         &mut self,
         items: Vec<QueueItem>,
         start: usize,
         from: Duration,
+        anew: bool,
         cx: &mut Context<Self>,
     ) {
         let (Some(session), Some(first)) = (&self.session, items.get(start)) else {
@@ -718,13 +739,17 @@ impl PlayerView {
         };
         let entry = first.queue_id;
         let state = session.state();
-        if state.current == Some(entry) && state.status != Status::Idle {
-            return;
-        }
         let ids = |items: &[QueueItem]| -> Vec<QueueId> {
             items.iter().map(|item| item.queue_id).collect()
         };
         let same = ids(session.queue().items()) == ids(&items);
+        if state.current == Some(entry) && state.status != Status::Idle && !anew {
+            if !same {
+                let around = PlaybackCommand::Requeue { items };
+                self.dispatch(around, CommandSource::SyncPlay, cx);
+            }
+            return;
+        }
         self.go_on_from = Some((entry, from));
         let command = if same {
             PlaybackCommand::PlayItem(entry)
@@ -1752,7 +1777,10 @@ impl PlayerView {
     fn toggle_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
         self.menu = (self.menu != Some(menu) && self.offers(menu)).then_some(menu);
         let rows = self.menu_entries(menu);
-        self.menu_row = rows.iter().position(|row| row.on).unwrap_or(0);
+        // On what is picked now; the list about a group on its first row, which changes
+        // nothing, whatever is on in it.
+        let on = rows.iter().position(|row| row.on);
+        self.menu_row = on.filter(|_| menu != Menu::Company).unwrap_or(0);
         self.menu_scroll.scroll_to_item(self.menu_row);
         self.wake(cx);
         cx.notify();
@@ -1821,19 +1849,40 @@ impl PlayerView {
                 });
                 none.into_iter().chain(offered).collect()
             }
-            Menu::Company => [("stay", "Stay in the group", MenuPick::Stay)]
-                .into_iter()
-                .chain([("leave-group", "Leave the group", MenuPick::LeaveGroup)])
-                .enumerate()
-                .map(|(key, (selector, name, pick))| MenuEntry {
-                    key,
+            Menu::Company => {
+                // Staying first, where nothing happens; leaving last. Between them, while
+                // the group plays something, the order it plays in and how it goes on.
+                let order = self.company.as_ref().and_then(|company| company.order);
+                let row = |selector: &str, name: &str, pick| MenuEntry {
+                    key: 0,
                     selector: selector.to_owned(),
                     name: name.to_owned(),
                     on: false,
                     stands: None,
                     pick,
-                })
-                .collect(),
+                };
+                let mut rows = vec![row("stay", "Stay in the group", MenuPick::Stay)];
+                if let Some((shuffled, repeat)) = order {
+                    rows.push(MenuEntry {
+                        on: shuffled,
+                        ..row("group-shuffle", "Shuffle", MenuPick::GroupShuffle)
+                    });
+                    let stands = match repeat {
+                        RepeatMode::Off => "Off",
+                        RepeatMode::All => "All",
+                        RepeatMode::One => "One",
+                    };
+                    rows.push(MenuEntry {
+                        stands: Some(stands.to_owned()),
+                        ..row("group-repeat", "Repeat", MenuPick::GroupRepeat)
+                    });
+                }
+                rows.push(row("leave-group", "Leave the group", MenuPick::LeaveGroup));
+                for (key, row) in rows.iter_mut().enumerate() {
+                    row.key = key;
+                }
+                rows
+            }
             Menu::Quality => self
                 .source
                 .qualities()
@@ -1982,10 +2031,28 @@ impl PlayerView {
                 return self.look_step(pick, true, cx);
             }
             MenuPick::Company => return self.toggle_menu(Menu::Company, cx),
+            // Asked of whoever holds the view, with the list staying: the row says what
+            // came of it once the group has it.
+            MenuPick::GroupShuffle | MenuPick::GroupRepeat => {
+                let order = self.company.as_ref().and_then(|company| company.order);
+                let Some((shuffled, repeat)) = order else {
+                    return;
+                };
+                let wish = if pick == MenuPick::GroupShuffle {
+                    GroupWish::Shuffle(!shuffled)
+                } else {
+                    GroupWish::Repeat(match repeat {
+                        RepeatMode::Off => RepeatMode::All,
+                        RepeatMode::All => RepeatMode::One,
+                        RepeatMode::One => RepeatMode::Off,
+                    })
+                };
+                return cx.emit(wish);
+            }
             _ => self.menu = None,
         }
         match pick {
-            MenuPick::LeaveGroup => cx.emit(LeaveGroup),
+            MenuPick::LeaveGroup => cx.emit(GroupWish::Leave),
             MenuPick::Keys => crate::legend::toggle_keys(cx),
             MenuPick::Mini => self.toggle_mini(window, cx),
             MenuPick::Track(kind, to) => self.press(PlaybackCommand::SelectTrack(kind, to), cx),
@@ -2001,6 +2068,8 @@ impl PlayerView {
             }
             // Done above, or nothing to do but close the list.
             MenuPick::Company
+            | MenuPick::GroupShuffle
+            | MenuPick::GroupRepeat
             | MenuPick::Stay
             | MenuPick::SubtitleSize(_)
             | MenuPick::SubtitleSizeFollows
@@ -2043,7 +2112,9 @@ impl PlayerView {
             // What goes on and off says so with a switch; of what there is one to pick,
             // the one that is on has the check.
             let end = match row.pick {
-                MenuPick::Passthrough | MenuPick::Mini => Some(parts::switch(row.on)),
+                MenuPick::Passthrough | MenuPick::Mini | MenuPick::GroupShuffle => {
+                    Some(parts::switch(row.on))
+                }
                 _ if row.on => Some(div().child(Icon::Check.sized(20., theme::VOLT))),
                 _ => None,
             };
@@ -2069,7 +2140,7 @@ impl PlayerView {
                         .debug_selector(|| "company-named".to_owned())
                 }),
                 MenuPick::SubtitleSize(_) => Some(parts::group("Look")),
-                MenuPick::Passthrough => Some(parts::rule()),
+                MenuPick::Passthrough | MenuPick::LeaveGroup => Some(parts::rule()),
                 _ => None,
             };
             let (selector, pick) = (row.selector, row.pick);
@@ -4148,7 +4219,7 @@ mod tests {
         let from = Duration::from_secs(90);
         view.update(cx, |this, cx| {
             this.set_authority(Box::new(authority));
-            this.play_as_told(items.clone(), 1, from, cx);
+            this.play_as_told(items.clone(), 1, from, false, cx);
         });
         hear(&view, &handle, cx);
         let mut take = |asked: &Rc<RefCell<Vec<player::GroupAsk>>>| {
@@ -4170,7 +4241,9 @@ mod tests {
         handle.clear_calls();
 
         // Told again of the same, as the server does at times: nothing anew.
-        view.update(cx, |this, cx| this.play_as_told(items.clone(), 1, from, cx));
+        view.update(cx, |this, cx| {
+            this.play_as_told(items.clone(), 1, from, false, cx)
+        });
         hear(&view, &handle, cx);
         assert_eq!(handle.calls(), []);
 
@@ -4200,6 +4273,40 @@ mod tests {
         assert_eq!(handle.calls(), []);
         let said = view.read_with(cx, |this, _| this.said.clone());
         assert!(said.is_some_and(|said| said.contains("one speed")));
+
+        // The group's queue with one more after what plays: it plays on, and that is to
+        // come.
+        let mut longer = items.clone();
+        longer.push(QueueItem::new("film-9", MediaKind::Video, "Film"));
+        view.update(cx, |this, cx| {
+            this.play_as_told(longer.clone(), 1, from, false, cx);
+        });
+        hear(&view, &handle, cx);
+        assert_eq!(handle.calls(), []);
+        let queued = |cx: &mut VisualTestContext| {
+            view.read_with(cx, |this, _| {
+                let session = this.session.as_ref().unwrap();
+                (session.queue().items().len(), session.state().current)
+            })
+        };
+        assert_eq!(queued(cx), (3, Some(entry)));
+        // A group that repeats says the same one anew: it starts over and waits, as for
+        // anything the group begins.
+        take(&asked);
+        view.update(cx, |this, cx| {
+            this.play_as_told(longer.clone(), 1, Duration::ZERO, true, cx);
+        });
+        hear(&view, &handle, cx);
+        let calls = handle.calls();
+        let again = LoadRequest::new(fake_url(&items[1].item_id), MediaKind::Video);
+        assert_eq!(calls, [Call::SetPaused(true), Call::Load(again)]);
+        let said = take(&asked);
+        assert!(
+            matches!(&said[..], [player::GroupAsk::Ready(place)]
+                if place.entry == entry && place.position.is_zero()),
+            "{said:?}"
+        );
+        assert_eq!(queued(cx), (3, Some(entry)));
     }
 
     /// Passes on what the fake player said, which the player's own thread does otherwise.
@@ -5332,8 +5439,10 @@ mod tests {
         let left = Rc::new(Cell::new(0));
         let counted = left.clone();
         cx.update(|_, cx| {
-            cx.subscribe(&view, move |_, _: &LeaveGroup, _| {
-                counted.set(counted.get() + 1);
+            cx.subscribe(&view, move |_, wish: &GroupWish, _| {
+                if *wish == GroupWish::Leave {
+                    counted.set(counted.get() + 1);
+                }
             })
             .detach();
         });
@@ -5349,6 +5458,7 @@ mod tests {
             name: "ada's group".to_owned(),
             with: "With bo".to_owned(),
             members: 2,
+            order: None,
         };
         view.update(cx, |this, cx| this.set_company(Some(company), cx));
         cx.run_until_parked();
@@ -5386,6 +5496,74 @@ mod tests {
         press(B::Down, cx);
         press(B::Accept, cx);
         assert_eq!((list(cx).0, left.get()), (None, 2));
+
+        // While the group plays something, the order it plays in and how it goes on are
+        // rows between the two: each asks whoever holds the view, and the list stays, to
+        // say what came of it.
+        let wished = Rc::new(RefCell::new(Vec::new()));
+        let heard = wished.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&view, move |_, wish: &GroupWish, _| {
+                heard.borrow_mut().push(*wish);
+            })
+            .detach();
+        });
+        let playing = |shuffled, repeat| Company {
+            name: "ada's group".to_owned(),
+            with: "With bo".to_owned(),
+            members: 2,
+            order: Some((shuffled, repeat)),
+        };
+        view.update(cx, |this, cx| {
+            this.set_company(Some(playing(false, RepeatMode::Off)), cx);
+        });
+        cx.simulate_keystrokes("shift-g down enter down enter");
+        assert_eq!(list(cx), (Some(Menu::Company), 2));
+        assert_eq!(
+            std::mem::take(&mut *wished.borrow_mut()),
+            [GroupWish::Shuffle(true), GroupWish::Repeat(RepeatMode::All)]
+        );
+        // The group has it: the rows say so, and the next pick goes on from there.
+        view.update(cx, |this, cx| {
+            this.set_company(Some(playing(true, RepeatMode::All)), cx);
+        });
+        let rows = view.read_with(cx, |this, _| this.menu_entries(Menu::Company));
+        assert_eq!(
+            (rows[1].on, rows[2].stands.as_deref(), rows.len()),
+            (true, Some("All"), 4)
+        );
+        cx.simulate_keystrokes("enter");
+        assert_eq!(
+            std::mem::take(&mut *wished.borrow_mut()),
+            [GroupWish::Repeat(RepeatMode::One)]
+        );
+        // Opened again it is on the row that changes nothing, though a switch is on.
+        cx.simulate_keystrokes("escape shift-g");
+        assert_eq!(list(cx), (Some(Menu::Company), 0));
+        cx.simulate_keystrokes("down down");
+        // A click on the switch does as the keys do. Leaving is the last row still.
+        let switch = cx.debug_bounds("group-shuffle").unwrap().center();
+        cx.simulate_click(switch, Modifiers::none());
+        assert_eq!(
+            std::mem::take(&mut *wished.borrow_mut()),
+            [GroupWish::Shuffle(false)]
+        );
+        cx.simulate_keystrokes("down enter");
+        assert_eq!((list(cx).0, left.get()), (None, 3));
+        // The group plays nothing any more: the rows go, and the list is not left on one
+        // that is no longer there.
+        cx.simulate_keystrokes("shift-g down down down");
+        view.update(cx, |this, cx| {
+            this.set_company(
+                Some(Company {
+                    order: None,
+                    ..playing(false, RepeatMode::Off)
+                }),
+                cx,
+            );
+        });
+        assert_eq!(list(cx), (Some(Menu::Company), 1));
+        cx.simulate_keystrokes("escape");
 
         // The group gone, so are the sign and the list about it.
         cx.simulate_keystrokes("shift-g");

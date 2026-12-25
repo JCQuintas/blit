@@ -74,6 +74,18 @@ pub struct GroupCommand {
     pub position: Duration,
 }
 
+/// How a group goes on at the end of what it plays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GroupRepeat {
+    /// It stops after the last.
+    #[default]
+    Off,
+    /// The same again.
+    One,
+    /// From the first again after the last.
+    All,
+}
+
 /// What the group plays through, and where it stands in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GroupQueue {
@@ -86,6 +98,13 @@ pub struct GroupQueue {
     /// Whether it went on playing from there, which it does for somebody who joins late.
     pub is_playing: bool,
     pub as_of: ServerTime,
+    /// The entry it is at starts anew: something was picked, or the group went on to the
+    /// next or back. Not so where only the rest changed (something added, the order, the
+    /// repeating): what plays plays on then.
+    pub anew: bool,
+    /// The order is one the server drew, not the one things were added in.
+    pub shuffled: bool,
+    pub repeat: GroupRepeat,
 }
 
 /// Why the server turned something down.
@@ -209,12 +228,23 @@ impl GroupMessage {
                             .collect();
                         let playing = said.get("PlayingItemIndex").and_then(Value::as_u64);
                         let playing = playing.and_then(|index| usize::try_from(index).ok());
+                        let word = |name: &str| said.get(name).and_then(Value::as_str);
+                        let listed = ["Queue", "QueueNext", "MoveItem", "RemoveItems"];
+                        let listed = listed.into_iter().chain(["RepeatMode", "ShuffleMode"]);
+                        let reason = word("Reason").unwrap_or_default();
                         Some(Self::Queue(GroupQueue {
                             playing: playing.filter(|index| *index < entries.len()),
                             entries,
                             position: position(said.get("StartPositionTicks")?),
                             is_playing: said.get("IsPlaying").and_then(Value::as_bool)?,
                             as_of: time(said.get("LastUpdate")?)?,
+                            anew: !listed.into_iter().any(|only| only == reason),
+                            shuffled: word("ShuffleMode") == Some("Shuffle"),
+                            repeat: match word("RepeatMode") {
+                                Some("RepeatOne") => GroupRepeat::One,
+                                Some("RepeatAll") => GroupRepeat::All,
+                                _ => GroupRepeat::Off,
+                            },
                         }))
                     }
                     "NotInGroup" => Some(Self::Refused(Refusal::NotInGroup)),
@@ -294,6 +324,55 @@ impl Jellyfin {
             start_position_ticks: Some(to_ticks(position)),
         };
         self.api.sync_play_set_new_queue().body(body).send().await?;
+        Ok(())
+    }
+
+    /// Adds `items` to what the group plays through: after what it plays now (`next`), or
+    /// at the end. The queue comes back to every member, and what plays plays on.
+    pub async fn group_add(&self, items: &[ItemId], next: bool) -> Result<()> {
+        let mode = if next {
+            types::GroupQueueMode::QueueNext
+        } else {
+            types::GroupQueueMode::Queue
+        };
+        let body = types::QueueRequestDto {
+            item_ids: items.iter().map(parse_id).collect::<Result<_>>()?,
+            mode: Some(mode),
+        };
+        self.api.sync_play_queue().body(body).send().await?;
+        Ok(())
+    }
+
+    /// Has the server draw an order for what the group plays through, what plays first,
+    /// or puts it back in the order things were added in.
+    pub async fn group_shuffle(&self, shuffled: bool) -> Result<()> {
+        let mode = if shuffled {
+            types::GroupShuffleMode::Shuffle
+        } else {
+            types::GroupShuffleMode::Sorted
+        };
+        let body = types::SetShuffleModeRequestDto { mode: Some(mode) };
+        self.api
+            .sync_play_set_shuffle_mode()
+            .body(body)
+            .send()
+            .await?;
+        Ok(())
+    }
+
+    /// Says how the group goes on at the end of what it plays.
+    pub async fn group_repeat(&self, repeat: GroupRepeat) -> Result<()> {
+        let mode = match repeat {
+            GroupRepeat::Off => types::GroupRepeatMode::RepeatNone,
+            GroupRepeat::One => types::GroupRepeatMode::RepeatOne,
+            GroupRepeat::All => types::GroupRepeatMode::RepeatAll,
+        };
+        let body = types::SetRepeatModeRequestDto { mode: Some(mode) };
+        self.api
+            .sync_play_set_repeat_mode()
+            .body(body)
+            .send()
+            .await?;
         Ok(())
     }
 
@@ -534,5 +613,8 @@ mod tests {
         assert_eq!(queue.position, Duration::from_millis(4500));
         assert!(queue.is_playing);
         assert_eq!(queue.as_of, at("2026-12-25T15:57:19.4781815Z"));
+        // The group went on to it: it starts, in the order things were added, once.
+        assert!(queue.anew && !queue.shuffled);
+        assert_eq!(queue.repeat, GroupRepeat::Off);
     }
 }

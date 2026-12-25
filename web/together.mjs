@@ -4,7 +4,7 @@
 // place. Says each step, and exits with 0 only if all held.
 //
 // usage: node together.mjs [--shots=<folder for pictures>] [--item=<what to search for>]
-//            [--trace]
+//            [--added=<what is put after it>] [--trace]
 // --trace says where both are, and how fast each plays, whenever it looks.
 // Build the page first (web/build.sh). The server is BLITFIN_TEST_SERVER, or the one of
 // spikes/fixtures on this machine; its users BLITFIN_TEST_USER with BLITFIN_TEST_PASSWORD and
@@ -23,6 +23,8 @@ const shots = option("shots");
 const trace = process.argv.includes("--trace");
 const began = Date.now();
 const item = option("item") ?? "Spike Long";
+// What is put after it: something else, and shorter, which is how it is told from it.
+const added = option("added") ?? "Spike 1080p";
 const server = process.env.BLITFIN_TEST_SERVER ?? "http://127.0.0.1:8096";
 const people = [
   [process.env.BLITFIN_TEST_USER ?? "spike", process.env.BLITFIN_TEST_PASSWORD ?? "spike"],
@@ -101,7 +103,7 @@ const member = async (called) => {
     video: () =>
       page.evaluate(() => {
         const video = document.querySelector("video");
-        return video && { at: video.currentTime, paused: video.paused, rate: video.playbackRate };
+        return video && { at: video.currentTime, paused: video.paused, rate: video.playbackRate, lasts: video.duration };
       }),
     shot: async (name) => shots && (await page.screenshot({ path: join(shots, `${name}-${called}.png`) })),
   };
@@ -287,13 +289,97 @@ try {
     for (const one of members) await one.shot("8-again");
     return says;
   });
+  await step("one puts something after what plays, which plays on", async () => {
+    // From the grid, so out of the player: nobody waits for this one meanwhile.
+    const told = second.asks("SetIgnoreWait");
+    await second.press("Escape");
+    await told;
+    await second.page.waitForTimeout(600);
+    await second.press("/");
+    await second.page.keyboard.type(added, { delay: 30 });
+    await second.page.waitForTimeout(1200);
+    await second.quiet();
+    // To its page, where the list of more is about it: search, from the start, next, last.
+    await second.press("ArrowDown", "Enter");
+    await second.quiet();
+    await second.press("m");
+    await second.page.waitForTimeout(400);
+    await second.shot("8b-more");
+    first.asked();
+    const queued = second.asks("Queue");
+    await second.press("ArrowDown", "ArrowDown", "Enter");
+    const how = (await queued).request().postDataJSON();
+    if (how.Mode !== "QueueNext" || how.ItemIds.length !== 1) throw new Error(`asked for ${JSON.stringify(how)}`);
+    await second.page.waitForTimeout(2500);
+    await second.shot("8c-added");
+    // Whoever watches is not held up by it: nothing is loaded anew there.
+    const seen = await first.video();
+    if (!plays(seen, at)) throw new Error(`what played does not play on: ${JSON.stringify(seen)}`);
+    const asked = first.asked();
+    if (/Ready|Buffering/.test(asked)) throw new Error(`the one who watches was held up: ${asked}`);
+    at = seen.at;
+    return `: on at ${seen.at.toFixed(1)} s`;
+  });
+  await step("the group's order and its going round are set from the lists about it", async () => {
+    // What a page asked the server for, once the group has said it to all.
+    const mode = async (one, what, keys) => {
+      const asked = one.asks(what);
+      await one.press(...keys);
+      const said = (await asked).request().postDataJSON().Mode;
+      await one.page.waitForTimeout(700);
+      return said;
+    };
+    // In the grid: staying, watching what it plays, then the switch and the row that
+    // goes round. The list stays, and says how it is.
+    await second.press(...about);
+    await second.page.waitForTimeout(400);
+    const said = [await mode(second, "SetShuffleMode", ["ArrowDown", "ArrowDown", "Enter"])];
+    said.push(await mode(second, "SetRepeatMode", ["ArrowDown", "Enter"]));
+    await second.shot("8d-order");
+    // The player's list knows it from the group, and goes on from there: back to the
+    // order there was, and round to no repeating.
+    await first.press("Shift+G");
+    await first.page.waitForTimeout(400);
+    await first.shot("8e-order-in-the-player");
+    said.push(await mode(first, "SetShuffleMode", ["ArrowDown", "Enter"]));
+    said.push(await mode(first, "SetRepeatMode", ["ArrowDown", "Enter"]));
+    said.push(await mode(first, "SetRepeatMode", ["Enter"]));
+    await first.shot("8f-as-it-was");
+    await first.press("Escape");
+    await second.press("Escape");
+    const wanted = "Shuffle RepeatAll Sorted RepeatOne RepeatNone";
+    if (said.join(" ") !== wanted) throw new Error(`asked for ${said.join(" ")}, not ${wanted}`);
+    const seen = await first.video();
+    if (!plays(seen, at)) throw new Error(`what played does not play on: ${JSON.stringify(seen)}`);
+    return `: ${said.join(", ")}`;
+  });
+  await step("who put it there comes back, and what was added is what comes next", async () => {
+    await second.press(...about);
+    await second.page.waitForTimeout(400);
+    const told = second.asks("SetIgnoreWait");
+    await second.press("ArrowDown", "Enter");
+    await told;
+    [at] = await together(at);
+    // The next, asked for in one player: both have it, which only what was added to the
+    // queue of each could be.
+    const next = first.asks("NextItem");
+    await first.press("n");
+    await next;
+    const other = (video) => video && video.lasts < 200 && plays(video, 0.5);
+    await both((one, another) => other(one) && other(another));
+    const [where, says] = await together(1);
+    at = where;
+    for (const one of members) await one.shot("8g-next");
+    return says;
+  });
   await step("one leaves the group from its player, and plays on alone", async () => {
-    // The list about the group, in the player: its key, and the row after the one to stay.
+    // The list about the group, in the player: its key, and its last row, after the one
+    // to stay and the two about how the group plays.
     await second.press("Shift+G");
     await second.page.waitForTimeout(400);
     for (const one of members) await one.shot("9-in-the-player");
     const left = second.asks("Leave");
-    await second.press("ArrowDown", "Enter");
+    await second.press("ArrowDown", "ArrowDown", "ArrowDown", "Enter");
     await left;
     await second.page.waitForTimeout(1500);
     await second.shot("10-alone");

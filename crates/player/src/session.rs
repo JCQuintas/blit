@@ -528,6 +528,11 @@ impl PlaybackSession {
                     self.queue_edited();
                 }
             }
+            PlaybackCommand::Requeue { items } => {
+                if self.queue.relist(items) {
+                    self.queue_edited();
+                }
+            }
             PlaybackCommand::SetRepeat(mode) => {
                 self.queue.set_repeat(mode);
                 self.queue_edited();
