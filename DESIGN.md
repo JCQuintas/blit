@@ -45,12 +45,12 @@ colors:
   shadow: "#0000008c"
 typography:
   wordmark:
-    fontFamily: "Archivo SemiExpanded"
+    fontFamily: "Archivo Wordmark"
     fontSize: "20px"
     fontWeight: 800
     lineHeight: 1
   display:
-    fontFamily: "Archivo ExtraCondensed"
+    fontFamily: "Archivo Titles"
     fontSize: "56px"
     fontWeight: 800
     lineHeight: 0.95
@@ -310,11 +310,11 @@ Near-black neutrals in six steps, one loud yellow green used sparingly, and pure
 
 ## Typography
 
-**Display Font:** Archivo ExtraCondensed, ExtraBold (`theme::FONT_NARROW`). Names in capitals, as a poster sets them.
+**Display Font:** Archivo ExtraCondensed, ExtraBold (`theme::FONT_NARROW`, asked for as "Archivo Titles"). Names in capitals, as a poster sets them.
 **Body Font:** Archivo (`theme::FONT`) in Regular, SemiBold and Bold.
-**Brand Font:** Archivo SemiExpanded, ExtraBold (`theme::FONT_WIDE`). Only the programs' own names.
+**Brand Font:** Archivo SemiExpanded, ExtraBold (`theme::FONT_WIDE`, asked for as "Archivo Wordmark"). Only the programs' own names.
 
-The font files are in `crates/app/fonts/` and are built into the programs, so a name looks the same on every system. What Archivo has no letter for is drawn by the system's font, and on a page in a browser by IBM Plex Sans, which is brought along for that.
+The font files are in `crates/app/fonts/` and are built into the programs, so a name looks the same on every system. The two cuts' files carry a family name of their own, which `name_cuts.py` there gives them: by the names Archivo comes with, Windows does not find them. What Archivo has no letter for is drawn by the system's font, and on a page in a browser by IBM Plex Sans, which is brought along for that.
 
 ### Hierarchy
 

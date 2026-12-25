@@ -95,3 +95,25 @@ anew, since C's runtime now goes inside (`.cargo/config.toml`). GPUI as it comes
 Not looked at: the panel Windows shows for what plays, the programs in a folder's list
 (their icon there), a machine that never had Visual Studio's runtime, what Windows asks
 when an unsigned program from a zip is first started.
+
+## 2026-12-26, at `21aec41` and what the next commit changed (Blit's start and list, the typeface, how subtitles look)
+
+ADR 0053, 0067, 0068, 0069. The same machine, started for this and shut down after; the
+sources of the commit unpacked over the last ones, GPUI as it comes. Only Blit was built
+(`cargo build --release -p blit`: 3 minutes 43 seconds; 39 seconds after the fonts
+changed). The guest's disk had 8.4 GB left.
+
+| Run | Result |
+|---|---|
+| Blit with a folder, `--check 14`, at `21aec41` | exit 0, `screen=files at="C:\\Users\\...\\Videos" items=3 selected=Some("Captures")`. Twice `failed to load font`: `"Archivo SemiExpanded"` and `"Archivo ExtraCondensed"`, weight 800. In the picture "blit" and "VIDEOS" thin, in Segoe UI; the rows in Archivo, "1 folder · 2 files", "in C:\Users\...", the folder's row with the sign that leads on, each file's size at its row's end, "Up" |
+| the same, the two cuts asked for by their full names ("Archivo ExtraCondensed ExtraBold"), in the guest's sources only | the same two warnings, the same picture |
+| the same with the files' families renamed (the next commit) | no warning. "blit" in the wide cut, "VIDEOS" in the narrow one |
+| Blit with nothing | `screen=welcome asked=false`; the mark, "PLAY A VIDEO" in the narrow cut, the line under it, "Open…" white with the line around it |
+| the episode with four subtitles, `s wait:2 space` | `paused=true position=13.25s subtitles=Some("English")`; in mpv's picture "Line 10", white with a dark line around it |
+| the same, `s`, `shift-s`, down to the list's last row, `up up enter down enter down enter escape space` | `paused=true position=12.29s`; "Line 10" yellow on a dim box, nothing around the letters |
+
+mpv says each time that it cannot load CUDA, there being no graphics card, and plays.
+`dropped=` was 43 to 53 in twelve seconds, on the software adapter.
+
+Not looked at: the subtitles' list and the controls, which the picture covers there
+(docs/decisions/0060); Blitfin, which was not built this time; sound; a controller.

@@ -88,10 +88,12 @@ pub const SHADOW: u32 = 0x0000_008c;
 /// What everything is written in (docs/decisions/0068): Archivo, whose files the programs
 /// bring with them (`fonts/`), so that a name looks the same on every system.
 pub const FONT: &str = "Archivo";
-/// Its narrow, heavy cut: names in capitals, as a poster sets them.
-pub const FONT_NARROW: &str = "Archivo ExtraCondensed";
-/// Its wide, heavy cut: the programs' own names.
-pub const FONT_WIDE: &str = "Archivo SemiExpanded";
+/// Its narrow, heavy cut (ExtraCondensed, ExtraBold): names in capitals, as a poster sets
+/// them. Under a family name of its own, which `fonts/name_cuts.py` gives the file: by
+/// the name it comes with, Windows files it under "Archivo" and does not find it.
+pub const FONT_NARROW: &str = "Archivo Titles";
+/// Its wide, heavy cut (SemiExpanded, ExtraBold): the programs' own names. Named likewise.
+pub const FONT_WIDE: &str = "Archivo Wordmark";
 
 /// `ground` with a little of `colour` in it, red, green and blue: what is under a picture
 /// that goes across the window takes after it, so that one film's page is not another's
@@ -113,5 +115,46 @@ mod tests {
         assert_eq!(tinted(GROUND, [0x0b, 0x0b, 0x0d]), GROUND);
         // A seventh of the way to white, each part by itself.
         assert_eq!(tinted(0x00_00_00, [255, 0, 100]), 0x23_00_0e);
+    }
+
+    /// What a font's file says its family is, whether it names another one for systems
+    /// that know more than four faces to a family, and how wide it says it is.
+    fn said(font: &[u8]) -> (String, bool, usize) {
+        let two = |at: usize| usize::from(u16::from_be_bytes([font[at], font[at + 1]]));
+        let table = |tag: &[u8]| {
+            let at = (0..two(4))
+                .map(|index| 12 + 16 * index)
+                .find(|&at| &font[at..at + 4] == tag)
+                .expect("the table");
+            two(at + 8) << 16 | two(at + 10)
+        };
+        let names = table(b"name");
+        let strings = names + two(names + 4);
+        let (mut family, mut another) = (String::new(), false);
+        for record in (0..two(names + 2)).map(|index| names + 6 + 12 * index) {
+            let text = strings + two(record + 10);
+            match two(record + 6) {
+                1 => {
+                    let units: Vec<u16> = font[text..text + two(record + 8)]
+                        .chunks(2)
+                        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+                        .collect();
+                    family = String::from_utf16_lossy(&units);
+                }
+                16 => another = true,
+                _ => {}
+            }
+        }
+        (family, another, two(table(b"OS/2") + 6))
+    }
+
+    #[test]
+    fn each_cut_is_a_family_of_its_own_by_the_name_asked_for() {
+        // Windows reads a width out of a family's name, and GPUI asks for a family at its
+        // usual width only (`fonts/name_cuts.py`): Archivo's files as they come fail here.
+        let narrow = include_bytes!("../fonts/ArchivoExtraCondensed-ExtraBold.ttf");
+        let wide = include_bytes!("../fonts/ArchivoSemiExpanded-ExtraBold.ttf");
+        assert_eq!(said(narrow), (FONT_NARROW.to_owned(), false, 5));
+        assert_eq!(said(wide), (FONT_WIDE.to_owned(), false, 5));
     }
 }

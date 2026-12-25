@@ -80,9 +80,16 @@ an item's page, below.
 - A name in another writing than Archivo has (Cyrillic, Greek) is drawn in the font that
   stands in, not in the narrow cut: lighter and wider than its neighbours on a page.
 - The typeface was looked at in a browser, and the Mac's own text system was asked for
-  each cut without a window and found it. Not looked at on Windows, where the system
-  may take the narrow and the wide cut for faces of "Archivo" and not find them by
-  their own names.
+  each cut without a window and found it. Not looked at on Windows at first, where the
+  system may take the narrow and the wide cut for faces of "Archivo" and not find them
+  by their own names. It does (2026-12-26, `docs/windows-runs.md`): Windows reads a
+  width out of a family's name, files "Archivo ExtraCondensed" and "Archivo
+  SemiExpanded" under "Archivo", and GPUI asks for a family at its usual width only, so
+  names and the programs' own came out thin, in the system's font. Asking by the full
+  name finds nothing either. The two files now say a family of their own that names no
+  width, of one face as wide as its family is ("Archivo Titles", "Archivo Wordmark";
+  `crates/app/fonts/name_cuts.py` writes that into them and nothing else, and a test
+  holds the files to the names asked for). The licence reserves no name.
 - GPUI blurs nothing behind a panel and spaces no letters: panels are solid, and names in
   capitals stand as the font sets them.
 - The page's row of letters beside a library is not built: the list of letters there
@@ -134,7 +141,8 @@ home at rest and by controller, a library of three and of 120, what narrows one,
 of more, the question before signing out, a search, a series, a season, an item's page
 with its people. The page in a browser signs in, opens a library and plays
 (`web/smoke.mjs`), and its form, home, a row, the list of more and an item's page were
-looked at (`web/look.mjs`). Not by hand on a television, and not on Windows. On Linux
+looked at (`web/look.mjs`). Not by hand on a television. On Windows on 2026-12-26
+(`docs/windows-runs.md`): Blit's start and its list of files, and the typeface. On Linux
 on 2026-12-26 (`docs/linux-runs.md`): Blitfin's home, a search, the list of groups and the
 player, Blit's list of files and its player with the subtitles' list, all three cuts of
 the typeface among them.

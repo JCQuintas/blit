@@ -247,7 +247,10 @@ Jellyfin client on GPUI (desktop + web).
   character. The brand's colour (`theme::VOLT`) is for the mark, for progress and for
   what is on; what is selected, and the one button a screen is about, are white.
   Everything is written in Archivo (`theme::FONT`; its files are in `crates/app/fonts/`
-  and are built in), a name in capitals by `parts::title` in its narrow cut. What is
+  and are built in), a name in capitals by `parts::title` in its narrow cut. The narrow
+  and the wide cut are families of their own there ("Archivo Titles", "Archivo
+  Wordmark"), or Windows does not find them: `python3 crates/app/fonts/name_cuts.py`
+  after putting in other files of them. What is
   drawn outside a program's top view (a tip under the pointer) says its font itself.
 - A screen writes out no colour: they have names in `crates/app/src/theme.rs`. Nor a
   length in pixels: `app::size::sized(points)`, which grows with the size picked, and
