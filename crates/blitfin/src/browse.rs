@@ -74,6 +74,12 @@ const SEARCHING: &str = "BrowseSearch";
 const SEARCH_LIKE: &str = "Part of a name";
 /// How long nothing has to be typed before the server is asked.
 const SEARCH_PAUSE: Duration = Duration::from_millis(300);
+/// Home's rows of what the user is in the middle of, in the server's order: a card in
+/// them plays when picked. Anywhere else a card opens its page (docs/decisions/0070).
+pub(crate) const GOING_ON: [&str; 2] = ["Continue watching", "Next up"];
+/// How far a row of cards is from the next one's name: further than a name is from its
+/// own cards.
+const ROWS_APART: f32 = 28.;
 /// How long the picture and the words of another card take to come in at home's top.
 const HERO_FADE: Duration = Duration::from_millis(220);
 /// How long the selection has to rest on a card at home before the server is asked for
@@ -321,6 +327,8 @@ fn label(item: &MediaItem, home: bool) -> String {
         (ItemKind::Episode, _) if item.index_number.is_some() => {
             format!("{}. {}", number(item.index_number), item.name)
         }
+        // Away from its series a season says whose it is: "Season 2" alone is anybody's.
+        (ItemKind::Season, Some(series)) if home => format!("{series}\n{}", item.name),
         // Somebody on a page about what they had a part in: the part goes under the name.
         (ItemKind::Person, _) => match &item.overview {
             Some(part) => format!("{}\n{part}", item.name),
@@ -705,15 +713,6 @@ impl Act {
     }
 }
 
-/// What the button says that leads into something of this kind: where it leads.
-fn opens(kind: ItemKind) -> &'static str {
-    match kind {
-        ItemKind::Series => "Seasons",
-        ItemKind::Season => "Episodes",
-        _ => "Open",
-    }
-}
-
 /// The buttons of a page about `item`, each with what it says: first the one enter is for,
 /// which says where the user stands with the item. Something that neither opens nor plays
 /// here has none for that.
@@ -731,8 +730,9 @@ fn page_acts(item: &MediaItem, next: Option<&MediaItem>) -> Vec<(Act, String)> {
         };
         let (season, episode) = (number(next.parent_index_number), number(next.index_number));
         acts.push((Act::Go, format!("{word} S{season}:E{episode}")));
-    } else if item.is_folder {
-        acts.push((Act::Go, opens(item.kind).to_owned()));
+    } else if item.is_folder && !matches!(item.kind, ItemKind::Series | ItemKind::Season) {
+        // What a series or a season holds is the row beneath; a collection's is a grid.
+        acts.push((Act::Go, "Open".to_owned()));
     } else if plays && left > 0 {
         let from = format!("Resume from {}:{:02}", left / 60, left % 60);
         acts.push((Act::Go, from));
@@ -757,7 +757,24 @@ fn page_acts(item: &MediaItem, next: Option<&MediaItem>) -> Vec<(Act, String)> {
     acts
 }
 
-/// What enter does to `item`, in a word for the line of keys: a film plays at once.
+/// Whether picking a card of `item` plays it, by where the card is: on a page (`on_page`,
+/// which says whether it is the page's own card or an episode of its season), in a
+/// playlist, or at home in the row called `row`. Anywhere else a card opens its page.
+fn plays_when_picked(
+    item: &MediaItem,
+    on_page: Option<bool>,
+    playlist: bool,
+    row: Option<&str>,
+) -> bool {
+    let video = !item.is_folder && item.playable == Some(MediaKind::Video);
+    video
+        && match on_page {
+            Some(held) => held,
+            None => playlist || row.is_some_and(|row| GOING_ON.contains(&row)),
+        }
+}
+
+/// What playing `item` is called, in a word: `open` for what does not play.
 fn go_word(item: &MediaItem) -> &'static str {
     let plays = item.playable == Some(MediaKind::Video);
     if item.is_folder || item.kind == ItemKind::Person || !plays {
@@ -1600,6 +1617,7 @@ impl Browse {
         let (searching, on_page) = (level.search.is_some(), level.about.is_some());
         let grid = !searching && !on_page;
         let about = if searching { "alt-enter" } else { "i" };
+        let at_once = self.plays_at_once(level.selected);
         // In the search's field no card is lit: the first press goes to what was found.
         let in_box = searching && self.in_box;
         // A controller's button, a key, what they do, and whether they do it here.
@@ -1609,8 +1627,10 @@ impl Browse {
                 Some("enter"),
                 if in_box {
                     "to what was found"
-                } else {
+                } else if at_once {
                     card.map_or("open", go_word)
+                } else {
+                    "open"
                 },
                 // Only to something: out of the field, and where nothing has come yet.
                 card.is_some(),
@@ -1621,7 +1641,8 @@ impl Browse {
                 Some(B::North),
                 Some(about),
                 "about",
-                page && !on_page && !in_box,
+                // Where the card itself does not open its page already.
+                page && !on_page && !in_box && at_once,
             ),
             (
                 Some(B::LeftStick),
@@ -2688,10 +2709,40 @@ impl Browse {
         was
     }
 
-    /// Goes into what opens, plays what plays.
+    /// Whether picking the card at `index` plays it: where the row is about going on with
+    /// something. That is home's first two rows, a season's episodes on its page, a page's
+    /// own card, and a playlist. Anywhere else a card opens its page.
+    fn plays_at_once(&self, index: usize) -> bool {
+        let level = self.level();
+        let Some(item) = self.card_item(index) else {
+            return false;
+        };
+        let on_page = level.about.is_some().then(|| {
+            index == 0 || item.kind == ItemKind::Episode && (1..=level.inside).contains(&index)
+        });
+        // Only home's rows have names that say so.
+        let row = self
+            .at_home()
+            .then(|| self.place(index))
+            .flatten()
+            .and_then(|(section, _)| self.sections().into_iter().nth(section))
+            .map(|(name, _)| name);
+        plays_when_picked(item, on_page, level.playlist, row.as_deref())
+    }
+
+    /// Plays the card at `index` from where the user left off in it, whatever picking the
+    /// card would do.
+    fn play(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(item) = self.card_item(index).cloned() {
+            self.play_picked(item, false, cx);
+        }
+    }
+
+    /// Does what picking the card at `index` does: goes into a library, plays where the
+    /// row is about going on, and opens the item's page anywhere else.
     ///
-    /// What plays goes on from where the user left off in it, unless `from_start` says to
-    /// begin it again.
+    /// What plays goes on from where the user left off in it; `from_start` plays it from
+    /// its beginning, wherever the card is.
     fn open(&mut self, index: usize, from_start: bool, cx: &mut Context<Self>) {
         let Some(item) = self.card_item(index).cloned() else {
             return;
@@ -2699,6 +2750,7 @@ impl Browse {
         // A list left open does not come along, nor the board of keys; and back from what
         // is opened, the keys are on its card.
         (self.choice, self.keyboard, self.in_box) = (None, None, false);
+        let at_once = self.plays_at_once(index);
         let level = self.level_mut();
         (level.selected, level.moved) = (index, true);
         // A series' own card on its page goes on where the user stands in the series.
@@ -2706,6 +2758,7 @@ impl Browse {
             .next
             .clone()
             .filter(|_| index == 0 && level.about.is_some());
+        let plays = !item.is_folder && item.playable == Some(MediaKind::Video);
         if let Some(next) = next {
             self.play_picked(next, from_start, cx);
         } else if item.kind == ItemKind::Person {
@@ -2714,12 +2767,12 @@ impl Browse {
             self.levels.push(level);
             self.reload(cx);
             cx.notify();
-        } else if item.is_folder {
+        } else if item.is_folder && !matches!(item.kind, ItemKind::Series | ItemKind::Season) {
             self.enter(item, cx);
-        } else if item.playable == Some(MediaKind::Video) {
+        } else if plays && (at_once || from_start) {
             self.play_picked(item, from_start, cx);
         } else {
-            log::warn!("{:?} neither opens nor plays as video", item.name);
+            self.about(index, cx);
         }
     }
 
@@ -3229,8 +3282,9 @@ impl Browse {
                 (said, year.map(|year| year.to_string()))
             }
         };
-        // What has a page gets a way to it for a pointer, which a click alone plays.
-        let has_page = !matches!(item.kind, ItemKind::Folder | ItemKind::Person);
+        // What a click plays gets a way to its page for a pointer; a click alone opens the
+        // page of the rest.
+        let has_page = self.plays_at_once(index) && !(level.about.is_some() && index == 0);
         // What stands for a picture there is none of.
         let stand_in = match item.kind {
             ItemKind::Person => Icon::User,
@@ -3498,6 +3552,7 @@ impl Browse {
             .collect();
         div()
             .flex_none()
+            .pb(sized(ROWS_APART))
             .flex()
             .flex_col()
             .child(
@@ -3621,17 +3676,31 @@ impl Browse {
         let facts = (known.is_some() || item.production_year.is_some() || item.runtime.is_some())
             .then(|| facts_line(Some(&item), known));
         let has_page = !matches!(item.kind, ItemKind::Folder | ItemKind::Person);
+        // What plays has a button for that and one for its page, wherever its card is;
+        // a series has its page, a library is gone into.
         let (word, plays) = match go_word(&item) {
             "play" => ("Play", true),
             "resume" => ("Resume", true),
-            _ => (opens(item.kind), false),
+            _ if has_page => ("More info", false),
+            _ => ("Open", false),
+        };
+        let sign = match (plays, has_page) {
+            (true, _) => Some(Icon::Play),
+            (false, true) => Some(Icon::About),
+            (false, false) => None,
         };
         let go = parts::button("hero-go", Fill::White)
             .debug_selector(|| "hero-go".to_owned())
-            .children(plays.then(|| Icon::Play.sized(18., theme::INK)))
+            .children(sign.map(|sign| sign.sized(18., theme::INK)))
             .child(word)
-            .on_click(cx.listener(move |this, _, _, cx| this.open(selected, false, cx)));
-        let about = has_page.then(|| {
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if plays {
+                    this.play(selected, cx);
+                } else {
+                    this.open(selected, false, cx);
+                }
+            }));
+        let about = (plays && has_page).then(|| {
             parts::button("hero-about", Fill::Glass)
                 .debug_selector(|| "hero-about".to_owned())
                 .child(Icon::About.sized(18., theme::TEXT))
@@ -4882,6 +4951,9 @@ pub(crate) mod tests {
         let mut season = item(ItemKind::Season, "Season 2");
         season.index_number = Some(2);
         assert_eq!(label(&season, false), "Season 2");
+        season.series_name = Some("Some Show".to_owned());
+        assert_eq!(label(&season, true), "Some Show\nSeason 2");
+        assert_eq!(label(&season, false), "Season 2");
         assert_eq!(label(&item(ItemKind::Movie, "A Film"), true), "A Film");
     }
 
@@ -5076,6 +5148,36 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_card_plays_only_where_its_row_is_about_going_on() {
+        let mut film = item(ItemKind::Movie, "A film");
+        film.playable = Some(MediaKind::Video);
+        assert!(plays_when_picked(
+            &film,
+            None,
+            false,
+            Some("Continue watching")
+        ));
+        assert!(plays_when_picked(&film, None, false, Some("Next up")));
+        // What is new opens its page, and so does a card in a library or in a search.
+        assert!(!plays_when_picked(
+            &film,
+            None,
+            false,
+            Some("Latest in Movies")
+        ));
+        assert!(!plays_when_picked(&film, None, false, None));
+        assert!(plays_when_picked(&film, None, true, None));
+        // On a page: its own card and its season's episodes, not what is like it.
+        assert!(plays_when_picked(&film, Some(true), false, None));
+        assert!(!plays_when_picked(&film, Some(false), false, None));
+        // A series plays nowhere by itself: its page has what goes on.
+        let mut series = item(ItemKind::Series, "A show");
+        series.is_folder = true;
+        assert!(!plays_when_picked(&series, None, false, Some("Next up")));
+        assert!(!plays_when_picked(&series, Some(true), false, None));
+    }
+
+    #[test]
     fn a_page_has_a_button_for_what_enter_will_do() {
         let said = |item: &MediaItem| -> Vec<String> {
             let acts = page_acts(item, None);
@@ -5094,7 +5196,11 @@ pub(crate) mod tests {
         assert_eq!(acts[1], (Act::FromStart, "Play from the start".to_owned()));
         let mut series = item(ItemKind::Series, "A show");
         series.is_folder = true;
-        assert_eq!(said(&series)[0], "Seasons");
+        // What it holds is the row beneath; a collection is gone into.
+        assert_eq!(said(&series)[0], "Mark watched");
+        let mut collection = item(ItemKind::Collection, "A set");
+        collection.is_folder = true;
+        assert_eq!(said(&collection)[0], "Open");
         // Its next episode known, the series goes on with that one.
         let mut next = item(ItemKind::Episode, "Second");
         (next.parent_index_number, next.index_number) = (Some(2), Some(4));

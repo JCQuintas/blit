@@ -128,8 +128,12 @@ Jellyfin client on GPUI (desktop + web).
   row puts them back, and a run says `keys=field` while they are in it). What a search
   found stands a kind to a row ("Movies", "Shows", "Episodes"), the first 24 of each. Home's
   sections, and an item's page's, are rows that go sideways: one `down` from each to the
-  next, `left` and `right` along one and no further (docs/decisions/0068). A series' page
-  (`i` on its card) has its seasons as the first of those rows, a season's its episodes,
+  next, `left` and `right` along one and no further (docs/decisions/0068). `enter` on a
+  card opens the item's page, and `enter` there plays it; a card plays at once only where
+  its row is about going on: home's "Continue watching" and "Next up", a season's
+  episodes on its page, and in a playlist (docs/decisions/0070; `shift-enter` plays a
+  card from its start wherever it is). A series' page
+  has its seasons as the first of those rows, a season's its episodes,
   and `enter` on the page's own card plays the episode that comes next. One more `down`
   from a page's last row brings its foot into view ("About": who made it, what its file
   holds). `end` is

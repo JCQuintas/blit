@@ -243,6 +243,14 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] At home, go along a row: the picture at the top changes into the next without a
   dark moment between, and the words come in with it. Hold the key: nothing flickers.
   (0068; a picture of one moment showed the two blended, which is all a script sees)
+- [ ] Watch half of a film and one episode of a series, then go home. Click the film in
+  "Continue watching" and the episode in "Next up": each plays at once, and the sign at
+  the card's corner leads to its page. Click a card under "Latest in …", a film in the
+  Movies library, a series in Shows and anything a search found: each opens its page,
+  the series' with its seasons in a row and a button that plays the next episode. The
+  same with `enter` and with a controller. (0070)
+- [ ] Scroll home and a page: a row's name stands nearer to its own cards than to the
+  row above it. (0070)
 - [ ] In Blit, open a folder: each file's row ends in its size, a folder's in an arrow,
   and beside the folder's name it says how many folders and files there are. (0068)
 - [ ] In the server's settings for your user, prefer an audio language other than a file's

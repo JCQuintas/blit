@@ -72,8 +72,10 @@ Jellyfin code.
 - **Licence**: GPL-3.0-or-later.
 - **Not planned**: live television and recording, books, comics.
 - **Later, and left room for**: music, and watching together (SyncPlay).
-- **Decided about the screens** (2026-12-17): picking a film plays it at once, its page is
-  asked for; at home the libraries come last, under the shelves of what is new.
+- **Decided about the screens** (2026-12-17): at home the libraries come last, under the
+  shelves of what is new. (2026-12-25, in place of "picking a film plays it at once"):
+  picking a card opens the page of the film or the show, where it plays; it plays at once
+  only from the rows of what the user is in the middle of (`docs/decisions/0070`).
 - **Undecided**: how the page is hosted beyond static files; an installer for Windows;
   where the programs are handed out beyond the releases of their repository on GitHub
   (`docs/decisions/0061`); the identifiers below are "for now".

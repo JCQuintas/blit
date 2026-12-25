@@ -583,11 +583,11 @@ impl Connection {
             let next_up = client.next_up(SHELF).await;
             let mut shelves = vec![
                 (
-                    "Continue watching".to_owned(),
+                    crate::browse::GOING_ON[0].to_owned(),
                     resume.map_err(|error| error.to_string())?,
                 ),
                 (
-                    "Next up".to_owned(),
+                    crate::browse::GOING_ON[1].to_owned(),
                     next_up.map_err(|error| error.to_string())?,
                 ),
             ];
@@ -658,15 +658,33 @@ impl Connection {
                     Err(error) => log::warn!("what is in an item could not be listed: {error}"),
                 }
             }
-            // A season goes on with the first of its episodes not seen yet.
+            // A season goes on with the first of its episodes not seen yet; one seen whole
+            // begins again.
             if kind == ItemKind::Season {
                 let unseen = |episode: &&MediaItem| !episode.user_data.played;
-                about.next = about.inside.iter().find(unseen).cloned();
+                let episodes = &about.inside;
+                about.next = episodes.iter().find(unseen).or(episodes.first()).cloned();
             }
             if kind == ItemKind::Series {
                 match client.next_in(&item).await {
                     Ok(next) => about.next = next,
                     Err(error) => log::warn!("what comes next of a series is not known: {error}"),
+                }
+                // The server names nothing after the last episode: the series begins again.
+                if about.next.is_none() {
+                    let first = ItemQuery {
+                        parent: Some(item.clone()),
+                        recursive: true,
+                        kinds: vec![ItemKind::Episode],
+                        // An episode's sort name starts with both its numbers.
+                        sort: Some(SortBy::Name),
+                        limit: Some(1),
+                        ..ItemQuery::default()
+                    };
+                    match client.items(&first).await {
+                        Ok(first) => about.next = first.items.into_iter().next(),
+                        Err(error) => log::warn!("a series' first episode is not known: {error}"),
+                    }
                 }
             }
             match client.similar(&item, ALIKE).await {
