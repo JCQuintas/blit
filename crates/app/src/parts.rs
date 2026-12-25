@@ -121,6 +121,16 @@ pub fn wordmark(which: Mark, points: f32) -> Div {
 /// The face of somebody the server has no picture of: blocks again, the same ones for the
 /// same name, one side of it the other's mirror as a face's is.
 pub fn face(name: &str, points: f32) -> Div {
+    face_of(name, points, 1.).rounded(sized(points * 0.22))
+}
+
+/// That face as a circle, as somebody's picture among others is: the blocks smaller, to
+/// stand inside it.
+pub fn round_face(name: &str, points: f32) -> Div {
+    face_of(name, points, 0.72).rounded_full()
+}
+
+fn face_of(name: &str, points: f32, blocks: f32) -> Div {
     // FNV-1a, and from it a few numbers that look like chance.
     let mut seed = name.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
         (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
@@ -132,7 +142,7 @@ pub fn face(name: &str, points: f32) -> Div {
         seed ^= seed << 5;
         seed % 100 >= 45
     };
-    let (block, gap) = (points * 9. / 64., points / 64.);
+    let (block, gap) = (points * blocks * 9. / 64., points * blocks / 64.);
     let rows = (0..5).map(|_| {
         let [outer, inner, middle] = [lit(), lit(), lit()];
         let blocks = [outer, inner, middle, inner, outer].map(|on| {
@@ -146,7 +156,6 @@ pub fn face(name: &str, points: f32) -> Div {
     div()
         .flex_none()
         .size(sized(points))
-        .rounded(sized(points * 0.22))
         .bg(hsla(hue, 0.55, 0.3, 1.))
         .flex()
         .flex_col()

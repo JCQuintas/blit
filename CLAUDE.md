@@ -129,7 +129,9 @@ Jellyfin client on GPUI (desktop + web).
   sections, and an item's page's, are rows that go sideways: one `down` from each to the
   next, `left` and `right` along one and no further (docs/decisions/0068). A series' page
   (`i` on its card) has its seasons as the first of those rows, a season's its episodes,
-  and `enter` on the page's own card plays the episode that comes next. `end` is
+  and `enter` on the page's own card plays the episode that comes next. One more `down`
+  from a page's last row brings its foot into view ("About": who made it, what its file
+  holds). `end` is
   the last card there, the server's folder for playlists, so `end left enter` opens the last
   library ("Stacks" on the test server) and `end left left left enter` the first, Movies;
   the server's folder for collections comes before that one (docs/decisions/0037).

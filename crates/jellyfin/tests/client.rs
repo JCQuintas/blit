@@ -659,6 +659,12 @@ async fn one_item_in_full_has_its_genres_people_and_ratings() {
     assert_eq!(details.genres, ["Test pattern", "High dynamic range"]);
     assert_eq!(details.community_rating, Some(8.1));
     assert_eq!(details.official_rating.as_deref(), Some("PG"));
+    // What its file holds, and who made it. Its sound says no language.
+    assert_eq!(details.studios, ["Blitfin Fixtures"]);
+    let picture = details.picture.as_ref().unwrap();
+    assert_eq!((picture.width, picture.height), (3840, 2160));
+    assert_eq!(picture.range, None);
+    assert_eq!(details.audio_languages, Vec::<String>::new());
     let people: Vec<_> = details
         .people
         .iter()

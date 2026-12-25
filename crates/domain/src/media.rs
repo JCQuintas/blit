@@ -128,6 +128,23 @@ pub struct Details {
     /// For what ages, as the item's country words it: "PG", "12".
     pub official_rating: Option<String>,
     pub people: Vec<Person>,
+    /// The companies that made it.
+    pub studios: Vec<String>,
+    /// Its picture, where it is a video the server has looked into.
+    pub picture: Option<PictureFacts>,
+    /// The languages its sound is in, as its file says them (mostly three letters), each
+    /// once and in the file's order; and those of its subtitles.
+    pub audio_languages: Vec<String>,
+    pub subtitle_languages: Vec<String>,
+}
+
+/// How big a video's picture is, and what its range of light is called where that is
+/// wider than the ordinary ("HDR10", "Dolby Vision").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PictureFacts {
+    pub width: u32,
+    pub height: u32,
+    pub range: Option<String>,
 }
 
 /// One page of a larger result.

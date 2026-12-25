@@ -232,6 +232,12 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   plays it, headed by the series with the episode beneath; back on the page, its seasons
   are a row under the button, and a season's page has its episodes so. Seen to its end,
   the series' button says "Seasons". (0068)
+- [ ] On a movie's page, press down past the last row: "About" comes into view, with who
+  directed it, the studio, "4K" or "1080p" (and "HDR10" on such a file) and the
+  languages of its sound and subtitles. Its people are round, with a picture where the
+  server has one. At home, rest on a card: its rating and genres join the year. (0068)
+- [ ] In Blit, open a folder: each file's row ends in its size, a folder's in an arrow,
+  and beside the folder's name it says how many folders and files there are. (0068)
 - [ ] In the server's settings for your user, prefer an audio language other than a file's
   default and set subtitles to "Always" in some language; play a file that has both inside
   (season 2 of "Spike Show" on the test server): it starts with those. Set subtitles to

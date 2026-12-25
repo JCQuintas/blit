@@ -13,7 +13,7 @@ use app::theme;
 use app::{Icon, legend, pad, size, size::sized};
 use domain::{
     Details, ImageKind, ItemId, ItemImage, ItemKind, MediaItem, MediaKind, Person, PersonKind,
-    UserData,
+    PictureFacts, UserData,
 };
 use gpui::{
     AnyElement, App, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, FontWeight, Image,
@@ -73,6 +73,9 @@ const SEARCHING: &str = "BrowseSearch";
 const SEARCH_LIKE: &str = "Part of a name";
 /// How long nothing has to be typed before the server is asked.
 const SEARCH_PAUSE: Duration = Duration::from_millis(300);
+/// How long the selection has to rest on a card at home before the server is asked for
+/// the rest of what the top says of it: not for every card passed on the way.
+const HERO_PAUSE: Duration = Duration::from_millis(350);
 /// The key context of the grid while the board of keys is on screen for a search: no
 /// bindings, every key is for the board or is typed (`keyboard`).
 const TYPING: &str = "BrowseTyping";
@@ -190,6 +193,12 @@ const POSTER: Shape = Shape {
 const WIDE: Shape = Shape {
     width: 240.,
     height: 135.,
+};
+
+/// As high as wide, and drawn round: somebody on a page about what they had a part in.
+const FACE: Shape = Shape {
+    width: 112.,
+    height: 112.,
 };
 
 impl Shape {
@@ -537,7 +546,99 @@ fn facts(details: &Details) -> String {
     facts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
+/// How fine a picture is, by the name people know that by; a film cut wide is as fine as
+/// its width says.
+fn fine(picture: &PictureFacts) -> &'static str {
+    match (picture.width, picture.height) {
+        (3800.., _) | (_, 2000..) => "4K",
+        (2500.., _) | (_, 1400..) => "1440p",
+        (1900.., _) | (_, 1000..) => "1080p",
+        (1260.., _) | (_, 700..) => "720p",
+        _ => "SD",
+    }
+}
+
+/// The line under a name, on its page and at home's top: how it is rated, the year, how
+/// long, for whom, and once the server has said the rest (`details`), how fine its
+/// picture is where that is worth a word, and what kind of thing it is.
+fn facts_line(item: Option<&MediaItem>, details: Option<&Details>) -> Div {
+    let mut facts = div()
+        .debug_selector(|| "facts".to_owned())
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(sized(10.))
+        .text_size(sized(14.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(theme::TEXT_SOFT));
+    if let Some(rating) = details.and_then(|details| details.community_rating) {
+        facts = facts.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(sized(3.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(theme::VOLT))
+                .child(Icon::Star.sized(14., theme::VOLT))
+                .child(format!("{rating:.1}")),
+        );
+    }
+    if let Some(item) = item {
+        facts = facts
+            .children(item.production_year.map(|year| year.to_string()))
+            .children(item.runtime.map(length));
+    }
+    if let Some(details) = details {
+        // Only what is finer than most has a badge: the rest is at the page's foot.
+        let picture = details.picture.as_ref();
+        let sharp = picture.map(fine).filter(|fine| *fine == "4K");
+        let range = picture.and_then(|picture| picture.range.clone());
+        facts = facts
+            .children(details.official_rating.clone().map(parts::badge))
+            .children(sharp.map(parts::badge))
+            .children(range.map(parts::badge))
+            .children((!details.genres.is_empty()).then(|| details.genres.join(", ")));
+    }
+    facts
+}
+
+/// What a page says of its item at its foot, each with what it is: who made it, and what
+/// its file holds. Who is in it has a row of faces, and its genres stand at the top.
+fn about_facts(details: &Details) -> Vec<(&'static str, String)> {
+    let made = |kind: PersonKind| {
+        let names = details.people.iter().filter(|person| person.kind == kind);
+        let names: Vec<&str> = names.take(8).map(|person| person.name.as_str()).collect();
+        names.join(", ")
+    };
+    let languages = |codes: &[String]| {
+        let named: Vec<&str> = codes
+            .iter()
+            .map(|code| app::tracks::language(code))
+            .collect();
+        named.join(", ")
+    };
+    let picture = details
+        .picture
+        .as_ref()
+        .map(|picture| match &picture.range {
+            Some(range) => format!("{} · {range}", fine(picture)),
+            None => fine(picture).to_owned(),
+        });
+    [
+        ("Directed by", made(PersonKind::Director)),
+        ("Written by", made(PersonKind::Writer)),
+        ("Studio", details.studios.join(", ")),
+        ("Video", picture.unwrap_or_default()),
+        ("Audio", languages(&details.audio_languages)),
+        ("Subtitles", languages(&details.subtitle_languages)),
+    ]
+    .into_iter()
+    .filter(|(_, said)| !said.is_empty())
+    .collect()
+}
+
 /// Who is in it and who made it, a line per kind of part.
+// What a scripted run says of a page.
 // ponytail: the first eight of each kind, as names. Pictures and a page per person when
 // somebody wants to go from one film to another by who is in them.
 fn credits(people: &[Person]) -> Vec<String> {
@@ -1042,6 +1143,13 @@ pub(crate) struct Browse {
     shelves: Vec<(String, Vec<MediaItem>)>,
     /// Replaced when home is asked for again.
     home_loading: Task<()>,
+    /// What the server said in full of cards the selection rested on at home, for the top
+    /// to say how each is rated and what kind of thing it is.
+    // ponytail: never forgotten while the program runs, a few hundred bytes a card. Keep
+    // the last hundred if somebody ever rests on thousands.
+    known: HashMap<ItemId, Details>,
+    /// Replaced when the selection moves on.
+    asking_about: Task<()>,
     /// The order libraries are shown in. Kept between runs.
     order: Order,
     /// Which of a library's items are shown. Kept between runs.
@@ -1112,6 +1220,8 @@ impl Browse {
             levels: vec![Level::new("Home".to_owned(), None)],
             shelves: Vec::new(),
             home_loading: Task::ready(()),
+            known: HashMap::new(),
+            asking_about: Task::ready(()),
             order: Order::Name,
             only: Only::Everything,
             narrowed: HashMap::new(),
@@ -2238,6 +2348,7 @@ impl Browse {
                 this.update(cx, |this, cx| match answer {
                     Ok(shelves) => {
                         this.keeping_selection(|this| this.shelves = shelves);
+                        this.ask_about_selected(cx);
                         cx.notify();
                     }
                     // Home still has its libraries.
@@ -2421,6 +2532,7 @@ impl Browse {
                 self.level().page_scroll.scroll_to_item(section);
             }
             self.reveal = true;
+            self.ask_about_selected(cx);
         } else {
             self.level()
                 .scroll
@@ -2471,6 +2583,18 @@ impl Browse {
             // Up from the first row of what was found is the field again.
             None if !down && self.level().search.is_some() => {
                 self.in_box = true;
+                cx.notify();
+            }
+            // Past a page's last row is what it says at its foot, which no card stands
+            // in; and up from its first, its top again.
+            None if self.level().about.is_some() => {
+                let scroll = &self.level().page_scroll;
+                if down {
+                    scroll.scroll_to_bottom();
+                } else {
+                    scroll.scroll_to_item(0);
+                }
+                self.reveal = true;
                 cx.notify();
             }
             None => {}
@@ -2788,6 +2912,37 @@ impl Browse {
         }
     }
 
+    /// Asks the server for the rest of what home's top says of the card the selection is
+    /// on, once it has rested there.
+    fn ask_about_selected(&mut self, cx: &mut Context<Self>) {
+        // Replacing the task drops the wait that was running.
+        self.asking_about = Task::ready(());
+        let card = self.card_item(self.level().selected);
+        let Some(card) = card.filter(|_| self.at_home()) else {
+            return;
+        };
+        if matches!(card.kind, ItemKind::Folder | ItemKind::Person)
+            || self.known.contains_key(&card.id)
+        {
+            return;
+        }
+        let (item, connection) = (card.id.clone(), self.connection.clone());
+        self.asking_about = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HERO_PAUSE).await;
+            match connection.details(item.clone()).await {
+                Ok(details) => {
+                    this.update(cx, |this, cx| {
+                        this.known.insert(item, details);
+                        cx.notify();
+                    })
+                    .ok();
+                }
+                // The top says what the card knew.
+                Err(problem) => log::warn!("an item could not be asked about: {problem}"),
+            }
+        });
+    }
+
     /// Asks the server for what is searched for once the typing has paused.
     fn search_soon(&mut self, cx: &mut Context<Self>) {
         // Replacing the task drops the wait that was running.
@@ -2996,7 +3151,14 @@ impl Browse {
             ItemKind::Folder => Icon::Folder,
             _ => Icon::Film,
         };
-        let corner = sized(CORNER);
+        // A face is round: its corners are half of it.
+        let round = shape == FACE;
+        let radius = if round {
+            shape.width * wider / 2.
+        } else {
+            CORNER
+        };
+        let corner = sized(radius);
         let picture = div()
             .relative()
             .w_full()
@@ -3028,7 +3190,10 @@ impl Browse {
                         .justify_center()
                         // Somebody without a picture has the face their name makes:
                         // a row of people is not a row of empty cards.
-                        .child(if item.kind == ItemKind::Person {
+                        .child(if round {
+                            // All of the circle is the face.
+                            parts::round_face(&item.name, shape.width * wider).into_any_element()
+                        } else if item.kind == ItemKind::Person {
                             parts::face(&item.name, 72.).into_any_element()
                         } else {
                             stand_in.sized(28., theme::TEXT_QUIET).into_any_element()
@@ -3103,7 +3268,7 @@ impl Browse {
             // the keys are on has the line around it.
             .map(|picture| {
                 if selected && self.choice.is_none() {
-                    picture.child(parts::ring(CORNER))
+                    picture.child(parts::ring(radius))
                 } else {
                     picture.child(
                         div()
@@ -3144,6 +3309,8 @@ impl Browse {
                     .px(sized(2.))
                     .overflow_hidden()
                     .line_height(sized(NAME_LINE))
+                    // Under a face, in its middle.
+                    .when(round, |words| words.text_center())
                     .child(
                         div()
                             .text_size(sized(14.))
@@ -3341,11 +3508,11 @@ impl Browse {
             Some((name, under)) => (name, Some(under.to_owned())),
             None => (said.as_str(), None),
         };
-        let facts = [
-            item.production_year.map(|year| year.to_string()),
-            item.runtime.map(length),
-        ];
-        let facts: Vec<String> = facts.into_iter().flatten().collect();
+        // The rest of what is known of it, once the selection rested there and the server
+        // said so.
+        let known = self.known.get(&item.id);
+        let facts = (known.is_some() || item.production_year.is_some() || item.runtime.is_some())
+            .then(|| facts_line(Some(&item), known));
         let has_page = !matches!(item.kind, ItemKind::Folder | ItemKind::Person);
         let (word, plays) = match go_word(&item) {
             "play" => ("Play", true),
@@ -3420,13 +3587,7 @@ impl Browse {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(under)
                     }))
-                    .children((!facts.is_empty()).then(|| {
-                        div()
-                            .text_size(sized(14.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT_SOFT))
-                            .child(facts.join("  ·  "))
-                    }))
+                    .children(facts)
                     .children(item.overview.clone().map(|plot| {
                         div()
                             .max_w(sized(430.))
@@ -3512,10 +3673,11 @@ impl Browse {
             if name.is_empty() {
                 continue;
             }
-            // Somebody is as high as wide and a half; the rest is as its kind is.
+            // Somebody is a round face; the rest is as its kind is.
             let first = self.card_item(cards.start).map(|item| item.kind);
             let (shape, wider) = match first {
                 Some(ItemKind::Episode) => (WIDE, 1.),
+                Some(ItemKind::Person) => (FACE, 1.),
                 _ => (POSTER, IN_ROW),
             };
             shelves.push(self.shelf(section, name, cards, shape, wider, window, cx));
@@ -3550,36 +3712,8 @@ impl Browse {
         // What is known at once, and all of it when the server has answered.
         let details = level.details.as_ref();
         let item = details.map(|details| &details.item).or(own.as_ref());
-        let mut facts = div()
-            .debug_selector(|| "facts".to_owned())
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(sized(10.))
-            .text_size(sized(14.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(soft);
-        if let Some(rating) = details.and_then(|details| details.community_rating) {
-            facts = facts.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(sized(3.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(theme::VOLT))
-                    .child(Icon::Star.sized(14., theme::VOLT))
-                    .child(format!("{rating:.1}")),
-            );
-        }
-        if let Some(item) = item {
-            facts = facts
-                .children(item.production_year.map(|year| year.to_string()))
-                .children(item.runtime.map(length));
-        }
+        let facts = facts_line(item, details);
         if let Some(details) = details {
-            facts = facts
-                .children(details.official_rating.clone().map(parts::badge))
-                .children((!details.genres.is_empty()).then(|| details.genres.join(", ")));
             words = words
                 .child(facts)
                 .children(
@@ -3594,18 +3728,6 @@ impl Browse {
                         .overview
                         .clone()
                         .map(|plot| div().line_clamp(3).text_color(soft).child(plot)),
-                )
-                // Who is in it stands right under, in a row with faces: not twice.
-                .children(
-                    (credits(&details.people).into_iter())
-                        .filter(|line| !line.starts_with("With "))
-                        .map(|line| {
-                            div()
-                                .line_clamp(2)
-                                .text_size(sized(14.))
-                                .text_color(soft)
-                                .child(line)
-                        }),
                 );
         } else {
             words = words.child(facts);
@@ -3613,6 +3735,56 @@ impl Browse {
         if let Some(item) = level.items.first() {
             words = words.child(self.page_buttons(item, cx));
         }
+        // At the page's foot, what else is known: who made it and what its file holds, each
+        // under what it is, side by side.
+        let known = level.details.as_ref().map(about_facts).unwrap_or_default();
+        let about = (!known.is_empty()).then(|| {
+            let facts = known.into_iter().map(|(what, said)| {
+                div()
+                    .max_w(sized(300.))
+                    .flex()
+                    .flex_col()
+                    .gap(sized(2.))
+                    .child(
+                        div()
+                            .text_size(sized(12.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(theme::TEXT_QUIET))
+                            .child(what),
+                    )
+                    .child(
+                        div()
+                            .line_clamp(2)
+                            .text_size(sized(14.))
+                            .text_color(soft)
+                            .child(said),
+                    )
+            });
+            div()
+                .flex_none()
+                .debug_selector(|| "about".to_owned())
+                .px(sized(EDGE))
+                .pt(sized(8.))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .h(sized(40.))
+                        .flex()
+                        .items_center()
+                        .text_size(sized(18.))
+                        .font_weight(FontWeight::BOLD)
+                        .child("About"),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_x(sized(40.))
+                        .gap_y(sized(14.))
+                        .children(facts),
+                )
+        });
         let tint = self.ground();
         let ground = |part: f32| parts::faded(tint, part);
         // As high as the window nearly, so that the rows begin where it ends; higher where
@@ -3666,6 +3838,7 @@ impl Browse {
             .flex_col()
             .child(top)
             .children(shelves)
+            .children(about)
             .child(div().flex_none().h(sized(EDGE)));
         self.forget_old_pictures(window, cx);
         page
@@ -4612,7 +4785,26 @@ pub(crate) mod tests {
                 person("Ben", PersonKind::Actor, None),
                 person("Kit", PersonKind::Other, None),
             ],
+            studios: vec!["A Studio".to_owned()],
+            picture: Some(domain::PictureFacts {
+                width: 3840,
+                height: 1600,
+                range: Some("HDR10".to_owned()),
+            }),
+            audio_languages: vec!["eng".to_owned(), "por".to_owned()],
+            subtitle_languages: Vec::new(),
         };
+        // At the page's foot: who made it and what its file holds, and nothing of what
+        // is not known. A film cut wide is as fine as it is wide.
+        assert_eq!(
+            about_facts(&details),
+            [
+                ("Directed by", "Grace".to_owned()),
+                ("Studio", "A Studio".to_owned()),
+                ("Video", "4K · HDR10".to_owned()),
+                ("Audio", "English, Portuguese".to_owned()),
+            ]
+        );
         assert_eq!(
             facts(&details),
             "1999 · 1 h 52 min · 12 · ★ 7.2 · Drama, Mystery"

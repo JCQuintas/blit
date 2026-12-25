@@ -79,6 +79,41 @@ struct Entry {
     name: String,
     path: PathBuf,
     folder: bool,
+    /// How big a file is, in bytes.
+    size: Option<u64>,
+}
+
+/// How big a file is, as one reads it: "4 kB", "742 MB", "1.4 GB". In thousands, as the
+/// systems' own lists of files say it.
+fn size_words(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["kB", "MB", "GB", "TB"];
+    let mut amount = bytes as f64 / 1000.;
+    let mut unit = 0;
+    while amount >= 999.5 && unit + 1 < UNITS.len() {
+        amount /= 1000.;
+        unit += 1;
+    }
+    // One place after the point where that still tells something.
+    if amount < 9.95 && unit > 0 {
+        format!("{amount:.1} {}", UNITS[unit])
+    } else {
+        format!("{} {}", amount.round().max(1.), UNITS[unit])
+    }
+}
+
+/// How much a folder holds, for the line beside its name: "2 folders · 7 files".
+fn count_words(entries: &[Entry]) -> String {
+    let folders = entries.iter().filter(|entry| entry.folder).count();
+    let of = |count: usize, one: &str| match count {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        _ => Some(format!("{count} {one}s")),
+    };
+    let said: Vec<String> = [of(folders, "folder"), of(entries.len() - folders, "file")]
+        .into_iter()
+        .flatten()
+        .collect();
+    said.join(" · ")
 }
 
 /// What is above the top of a disk, on a system that has a top for each: the disks. No
@@ -107,6 +142,7 @@ fn listing(dir: &Path) -> std::io::Result<Vec<Entry>> {
             name: path.display().to_string().trim_end_matches('\\').to_owned(),
             path,
             folder: true,
+            size: None,
         });
         return Ok(tops.collect());
     }
@@ -116,12 +152,15 @@ fn listing(dir: &Path) -> std::io::Result<Vec<Entry>> {
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
             let path = entry.path();
-            // A link to a folder is a folder.
-            let folder = path.is_dir();
+            // A link to a folder is a folder, and one to a file as big as the file.
+            let known = std::fs::metadata(&path).ok();
+            let folder = known.as_ref().is_some_and(std::fs::Metadata::is_dir);
+            let size = known.filter(|_| !folder).map(|known| known.len());
             (!name.starts_with('.') && (folder || playable(&path))).then_some(Entry {
                 name,
                 path,
                 folder,
+                size,
             })
         })
         .collect();
@@ -259,11 +298,14 @@ impl Files {
                 .px(sized(IN_ROW))
                 .child(sign)
                 .child(div().min_w_0().truncate().child(name))
-                .children(
-                    entry
-                        .folder
-                        .then(|| parts::row_end().child(Icon::Forth.sized(16., theme::TEXT_QUIET))),
-                )
+                // At the row's end, that a folder leads on, or how big a file is.
+                .child(if entry.folder {
+                    parts::row_end().child(Icon::Forth.sized(16., theme::TEXT_QUIET))
+                } else {
+                    parts::row_end()
+                        .text_size(sized(14.))
+                        .children(entry.size.map(size_words))
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.selected = index;
                     this.open(cx);
@@ -382,6 +424,14 @@ impl Render for Files {
                         .flex_none()
                         .debug_selector(|| "folder".to_owned()),
                     )
+                    // How much it holds, as a library says it beside its name.
+                    .children((count > 0).then(|| {
+                        div()
+                            .flex_none()
+                            .debug_selector(|| "count".to_owned())
+                            .text_color(rgb(theme::TEXT_SOFT))
+                            .child(count_words(&self.entries))
+                    }))
                     .children(self.dir.parent().map(|parent| {
                         div()
                             .min_w_0()
@@ -434,8 +484,13 @@ mod tests {
         ] {
             std::fs::write(dir.join(name), b"").unwrap();
         }
-        let names: Vec<(String, bool)> = listing(&dir)
-            .unwrap()
+        std::fs::write(dir.join("b film.MKV"), vec![0; 2500]).unwrap();
+        let listed = listing(&dir).unwrap();
+        // How much there is, and how big a file is; a folder has no size.
+        assert_eq!(count_words(&listed), "1 folder · 3 files");
+        let sizes: Vec<Option<u64>> = listed.iter().map(|entry| entry.size).collect();
+        assert_eq!(sizes, [None, Some(0), Some(2500), Some(0)]);
+        let names: Vec<(String, bool)> = listed
             .into_iter()
             .map(|entry| (entry.name, entry.folder))
             .collect();
@@ -452,6 +507,17 @@ mod tests {
         // A folder that is not there is a problem to say, not an empty one, and in words.
         let problem = listing(&dir).unwrap_err();
         assert_eq!(plainly(&problem), "This folder is not there.");
+    }
+
+    #[test]
+    fn a_size_is_said_as_one_reads_it() {
+        assert_eq!(size_words(0), "1 kB");
+        assert_eq!(size_words(2500), "3 kB");
+        assert_eq!(size_words(742_000_000), "742 MB");
+        assert_eq!(size_words(1_440_000_000), "1.4 GB");
+        assert_eq!(size_words(999_700_000), "1.0 GB");
+        assert_eq!(size_words(38_000_000_000), "38 GB");
+        assert_eq!(count_words(&[]), "");
     }
 
     #[test]

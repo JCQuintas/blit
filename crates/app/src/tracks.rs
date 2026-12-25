@@ -12,7 +12,7 @@ pub(crate) fn of_kind(tracks: &[Track], kind: TrackKind) -> impl Iterator<Item =
 /// has it.
 // ponytail: the names in English, of the languages most files are in; the system's own
 // names for all of them once the programs are in more than one language themselves.
-pub(crate) fn language(code: &str) -> &str {
+pub fn language(code: &str) -> &str {
     const NAMES: [(&str, &str); 44] = [
         ("ara ar", "Arabic"),
         ("bul bg", "Bulgarian"),

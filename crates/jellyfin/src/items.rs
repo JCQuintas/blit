@@ -3,7 +3,7 @@
 use crate::{Error, Jellyfin, Result};
 use domain::{
     Details, ItemId, ItemImage, ItemKind, Library, LibraryKind, MediaItem, MediaKind, Page, Person,
-    PersonKind, Segment, SegmentKind, UserData,
+    PersonKind, PictureFacts, Segment, SegmentKind, UserData,
 };
 use jellyfin_api::types;
 use std::{collections::HashMap, time::Duration};
@@ -189,7 +189,36 @@ impl Jellyfin {
             .await?
             .into_inner();
         let people = dto.people.take().unwrap_or_default();
+        let studios = dto.studios.take().unwrap_or_default();
+        let streams = dto.media_streams.take().unwrap_or_default();
+        let languages = |kind: types::MediaStreamType| {
+            let mut said: Vec<String> = Vec::new();
+            let of_kind = streams.iter().filter(|stream| stream.type_ == Some(kind));
+            for language in of_kind.filter_map(|stream| stream.language.clone()) {
+                if !language.is_empty() && !said.contains(&language) {
+                    said.push(language);
+                }
+            }
+            said
+        };
+        let picture = streams
+            .iter()
+            .find(|stream| stream.type_ == Some(types::MediaStreamType::Video))
+            .and_then(|stream| {
+                Some(PictureFacts {
+                    width: u32::try_from(stream.width?).ok()?,
+                    height: u32::try_from(stream.height?).ok()?,
+                    range: stream.video_range_type.and_then(range).map(str::to_owned),
+                })
+            });
         Ok(Details {
+            studios: studios
+                .into_iter()
+                .filter_map(|studio| studio.name)
+                .collect(),
+            picture,
+            audio_languages: languages(types::MediaStreamType::Audio),
+            subtitle_languages: languages(types::MediaStreamType::Subtitle),
             tagline: dto
                 .taglines
                 .take()
@@ -283,6 +312,24 @@ impl Jellyfin {
             .await?
             .into_inner();
         Ok(answer.items.into_iter().find_map(media_item))
+    }
+}
+
+/// What a range of light wider than the ordinary is called.
+fn range(kind: types::VideoRangeType) -> Option<&'static str> {
+    use types::VideoRangeType as Range;
+    match kind {
+        Range::Hdr10 => Some("HDR10"),
+        Range::Hdr10Plus => Some("HDR10+"),
+        Range::Hlg => Some("HLG"),
+        Range::Dovi
+        | Range::DoviWithHdr10
+        | Range::DoviWithHlg
+        | Range::DoviWithSdr
+        | Range::DoviWithEl
+        | Range::DoviWithHdr10Plus
+        | Range::DoviWithElhdr10Plus => Some("Dolby Vision"),
+        _ => None,
     }
 }
 

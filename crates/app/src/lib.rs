@@ -21,7 +21,7 @@ pub mod sound;
 mod source;
 pub mod subtitles;
 pub mod theme;
-mod tracks;
+pub mod tracks;
 mod wheel;
 mod window;
 

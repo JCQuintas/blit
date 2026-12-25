@@ -93,8 +93,11 @@ an item's page, below.
   (`/Shows/NextUp` with the series), for a season the first not seen. It says "Seasons"
   or "Episodes" and goes in, as before, only where nothing is left to go on with. Such a
   page asks the server twice more than another. Added after the first look.
-- Home's top says the year, the length and what the item is about; how it is rated, its
-  genres and what its streams are stay on its page, which asks the server once more.
+- Home's top says the year, the length and what the item is about at once, and how it is
+  rated, for whom, that its picture is 4K or of a wider range of light, and its genres
+  once the selection has rested on the card for a third of a second: the server is asked
+  for that card in full then, once while the program runs. A page's line under its name
+  is the same one (`facts_line`).
 - An independent look at the pictures (Impeccable's reviewer) asked for more than was
   done at first. Done since: an episode plays under its series' name, with which episode
   it is on the line beneath, and how it comes ("converted by the server") is said beside
@@ -102,9 +105,17 @@ an item's page, below.
   docs/decisions/0057 had it); "Play from the start" in the list of more stays whole,
   and what it is of comes after it and is cut short there. Not done: names for the parts
   of the list of more, since a television's window at twice the size is 540 points high
-  and the list's ten rows fill it; lines part them. Open: a column of facts on a page
-  and people as round faces, a search in groups by kind, sizes and counts in Blit's list
-  of files, and a fade when the selection moves.
+  and the list's ten rows fill it; lines part them. People on a page are round faces,
+  the server's picture of them or the one their name makes, with the name and the part
+  in the middle under each. What else is known of an item stands at the page's foot
+  under "About", as the programs people know have it there: who directed and wrote it,
+  the studio, how fine the picture is, the languages of its sound and of its subtitles
+  (the last four from the item in full: `Studios` and `MediaStreams`). Not as a column
+  beside the words, which would stand on the bright part of the picture. No card is
+  there, so one more `down` from the page's last row brings it into view. Blit's list of
+  files says how big each file is at its row's end, and beside the folder's name how
+  many folders and files it holds. Open: a search in groups by kind, and a fade when the
+  selection moves.
 
 ## How it was checked
 

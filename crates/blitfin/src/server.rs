@@ -611,6 +611,21 @@ impl Connection {
         })
     }
 
+    /// One item in full, and no more: what home's top says of the card the selection
+    /// rests on.
+    pub(crate) fn details(
+        &self,
+        item: ItemId,
+    ) -> impl Future<Output = Result<Details, String>> + use<> {
+        let client = self.client.clone();
+        self.network.run(async move {
+            client
+                .details(&item)
+                .await
+                .map_err(|error| error.to_string())
+        })
+    }
+
     /// One item in full, with what is in it if it is a series or a season, the episode
     /// that comes next if it is a series, and what the server finds to be like it. Without
     /// the rest the first still stands.

@@ -1320,6 +1320,15 @@ async fn a_conversion_comes_with_the_audio_asked_for() {
         .await
         .unwrap();
     let item = found.items.into_iter().next().expect("the episode").id;
+    // In full it says what its file holds: a small picture, and the languages inside.
+    let full = client.details(&item).await.unwrap();
+    let picture = full.picture.expect("a picture");
+    assert_eq!(
+        (picture.width, picture.height, picture.range),
+        (426, 240, None)
+    );
+    assert_eq!(full.audio_languages, ["eng", "por"]);
+    assert_eq!(full.subtitle_languages, ["eng", "por", "fra", "deu"]);
     let anything = PlayerCapabilities {
         video: VideoCapabilities {
             direct: vec![VideoFormat::default()],
