@@ -1,6 +1,7 @@
 # 0071: Watching together
 
-Status: accepted (2026-12-25), being built in stages; "Made so far" says how far it is.
+Status: accepted (2026-12-25), built in stages; "Made so far" says how far it is, and "Not
+tried" what nobody has seen work.
 Asked for as "do we have a \"watch together\" feature? does jellyfin has it?" and then
 "start on it". The server has it and calls it SyncPlay; the plan left room for it and built
 none (PLAN.md §1.2, §5.2 to §5.4).
@@ -34,6 +35,14 @@ what follows true):
   every member can ask.
 - **The clocks** are compared through `GET /GetUtcTime` (`ServerClock`, ADR 0015), and
   `/SyncPlay/Ping` tells the server how long a message takes to get to a member.
+- **Who says it is ready and plays is told nothing more.** The server takes such a member
+  to have caught up by itself, and tells only the others to play on. One who says it is
+  ready and stands is always answered: to play with all, to pause, or to go where the
+  group is.
+- **Who joins a group that plays** has it wait: the others are paused, the one who came is
+  sent the queue with where the group is, and all are told to play once that one is ready.
+- **Who does not watch** says so (`/SyncPlay/SetIgnoreWait`) and is not waited for: the
+  others are told to play after a seek without it.
 
 ## Decision
 
@@ -50,7 +59,8 @@ what follows true):
 - **Blitfin** puts the two together: a list to make, join and leave a group, the group's
   queue as what plays, the reports, the clock, and who came and went said on the screen.
 - **Left for later**: the group's queue edited (add, remove, move, shuffle, repeat),
-  playing on without waiting for a slow member (`SetIgnoreWait`), and music.
+  playing on without a slow member as somebody's own choice, a sign and a list for the
+  group in the player itself, and music.
 
 ## Made so far
 
@@ -82,7 +92,68 @@ what follows true):
     nothing did before; `set_authority` and `play_as_told` are how Blitfin hands it to
     a group, and `PlayerOptions::told_what` keeps it from starting anything by itself.
 
-## To come
+- 2026-12-25: Blitfin's part (`crates/blitfin/src/together.rs`, `root.rs`, `browse.rs`).
+  - **Where it is.** "Watch together" in the list of more, which is where the server's
+    own client has it too, among what is to be had at the top right. It lists the
+    server's groups, each with who is in it, to join, and before them "Start a group"
+    (named "<user>'s group", as that client names it). In a group the row says which, and
+    opens what there is to do about it: stay, go back to what the group plays, leave. A
+    sign with how many are in it stands beside the face while the user is in one, and
+    opens the same. Who came and went is said over whatever shows, as a message from the
+    server is.
+  - **What is picked plays for all.** In a group, picking something opens no player: the
+    group is asked to play it, from where the one who picked had left it, and it comes
+    back from the server as what the group plays, for everybody alike. The player that
+    opens for it has the group as its authority; what the server said of the queue's
+    items is asked for once (`/Items` by id), and what a user may not see is left out.
+  - **Leaving the player is not leaving the group.** Who goes back from the player stops
+    watching and tells the server not to wait for them; the group plays on, and the list
+    has "Watch what the group plays" to come back by. Where the group is by then is
+    reckoned from what the server last had all members do, which is kept by one who does
+    not watch too (`together::where_now`). When the last item ends, the player goes and
+    the member watches on: what somebody picks next plays for them.
+  - **The clock** is taken when a group is joined, three times a second apart and then
+    once a minute, and each time the server is told how long a word takes to get here.
+  - **What is asked of the server is asked in order**, one call after the other: that an
+    item ended has to arrive before the word that the next is ready. What somebody did
+    by hand and the server turned down is said on the screen; the rest is logged.
+  - **Ready means standing.** A member that has waited for data pauses before it says it
+    is ready, and says that it stands (`GroupAuthority::ready`). It first said that it
+    played, as the server's own client does; two members short of data at once then
+    ended with one of them stopped for good, by a pause that was on its way while the
+    server told only the other to go on.
+  - `node web/together.mjs` is the check: two users of the test server in two browsers
+    without windows. One starts a group, the other joins; a film one picks plays for both;
+    one pauses, the other plays on and skips ahead; one leaves the player and comes back;
+    one leaves the group and joins it again while it plays. After each it says how far
+    apart the two are, and fails beyond half a second. On 2026-12-25: between 0 and 40
+    milliseconds at every step (Chromium 159 on macOS, both on one machine).
 
-Blitfin's list and wiring; two browsers without windows in one group (`web/`), kept in
-step; the hand tests, `CLAUDE.md` and the changeset.
+### What it brought up in the page
+
+Two things that had nothing to do with groups made two pages unable to keep time, and were
+found by the check above:
+
+- **A subtitle line was told its place without end.** The browser's player moves a line
+  clear of the controls as it comes on. Being told is a change the
+  browser reports as it reports a line coming on, so the line was told again: over a
+  million times in ten seconds, whenever a subtitle showed while the controls did, with
+  the page answering nothing meanwhile. A line is told once as it comes on now
+  (`Element::place_lines` in `crates/player-html`).
+- **Everything that runs before `main` ran at every call into the program.** GPUI lists
+  its actions that way, some hundreds, and the linker, finding no call to
+  `__wasm_call_ctors` in the program, put one before every function the page can call. The
+  page's `main` calls it now, once; it had been about a third of what the page's own
+  thread did while something played (34 % in one profile, 28 % of the busy time in
+  another, 2026-12-25), and is none of it since.
+
+## Not tried
+
+- **The programs themselves in a group** (mpv, not a browser): what the authority does to
+  a player is tested against a pretend one (`crates/player/tests/group.rs`) and through
+  the window (`app`'s test of `play_as_told`), and the server's side by the live test; two
+  windows of the real program in one group nobody has seen. It is in
+  `docs/qa-checklist.md`.
+- More than two members, members far from the server, a member whose connection is slow
+  in earnest, and a controller's buttons on the new lists (they are the lists every other
+  row uses).

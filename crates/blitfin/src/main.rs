@@ -23,6 +23,7 @@ mod remote;
 mod root;
 mod server;
 mod sign_in;
+mod together;
 mod tracks;
 
 /// What the operating system knows Blitfin by: a domain its author owns, reversed, then the

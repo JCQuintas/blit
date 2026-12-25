@@ -1814,6 +1814,16 @@ async fn every_member_of_a_group_is_told_the_same() {
     );
     assert_eq!((hers.at, hers.position), (his.at, there));
 
+    // Somebody who stops watching is not waited for: the other alone is told to play
+    // on after a seek. Watching again, they are waited for again.
+    second.client.group_follow(false).await.unwrap();
+    let on = Duration::from_secs(12);
+    first.client.group_seek(on).await.unwrap();
+    assert_eq!(first.until(order(GroupOrder::Seek)).await.position, on);
+    first.client.group_ready(ready(on, true)).await.unwrap();
+    assert_eq!(first.until(order(GroupOrder::Play)).await.position, on);
+    second.client.group_follow(true).await.unwrap();
+
     // The next of the queue, asked for by whoever gets to its end first; asked again for
     // the entry that is over, nothing comes of it.
     first.client.group_next(entry).await.unwrap();

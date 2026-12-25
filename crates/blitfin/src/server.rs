@@ -15,12 +15,13 @@ use domain::{
 use futures::channel::mpsc;
 use images::ImageRequest;
 use jellyfin::{
-    ClientIdentity, CodeSignIn, Filters, ItemQuery, Jellyfin, NowPlaying, PlayMethod,
-    PlaybackSource, RemoteCommand, ServerInfo, Session, SortBy, StreamChoice, Wanted,
+    ClientIdentity, CodeSignIn, Filters, Group, GroupId, GroupReport, ItemQuery, Jellyfin,
+    NowPlaying, PlayMethod, PlaybackSource, ServerClock, ServerInfo, ServerTime, Session, SortBy,
+    StreamChoice, Wanted,
 };
 use platform::storage::KvStore;
 use player::{
-    LoadRequest, SubMeta, SubtitleStart, Track, TrackId, TrackKind,
+    GroupAsk, GroupPlace, LoadRequest, SubMeta, SubtitleStart, Track, TrackId, TrackKind,
     reporting::{Report, ReportKind},
 };
 use std::{
@@ -315,6 +316,7 @@ impl Setup {
             passthrough: Arc::new(AtomicBool::new(self.passthrough)),
             skips: Arc::new(AtomicBool::new(self.skips)),
             settings: Arc::new(kept::values()?),
+            clock: Arc::default(),
         })
     }
 }
@@ -478,6 +480,48 @@ pub(crate) struct Connection {
     skips: Arc<AtomicBool>,
     /// Where what was picked is kept for the next run.
     settings: Arc<kept::Values>,
+    /// The server's clock against this machine's, for what a group that watches together
+    /// does at a moment (docs/decisions/0071). One for every handle.
+    clock: Arc<Mutex<ServerClock>>,
+}
+
+/// What is asked of the server about watching together (docs/decisions/0071).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum GroupCall {
+    /// Makes a group of this name, with this user in it.
+    Start(String),
+    Join(GroupId),
+    Leave,
+    /// Whether this member watches what the group plays. Where not, nobody waits for it.
+    Follow(bool),
+    /// Has the group play these, beginning with the one at `start`, from `from` in it.
+    Play {
+        items: Vec<ItemId>,
+        start: usize,
+        from: Duration,
+    },
+    /// What the player asks of the group, and tells it.
+    Ask(GroupAsk),
+}
+
+impl GroupCall {
+    /// Whether somebody asked for it by hand, who is told when it did not work. The rest
+    /// is said by the program for itself, and a log is where that failing goes.
+    pub(crate) fn by_hand(&self) -> bool {
+        !matches!(
+            self,
+            Self::Follow(_)
+                | Self::Ask(GroupAsk::Waiting(_) | GroupAsk::Ready(_) | GroupAsk::Next(_))
+        )
+    }
+}
+
+fn lock(clock: &Mutex<ServerClock>) -> std::sync::MutexGuard<'_, ServerClock> {
+    clock.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn server_time(clock: &Mutex<ServerClock>, local: web_time::Instant) -> Option<ServerTime> {
+    lock(clock).to_server(local)
 }
 
 /// The limits on quality a user can pick among, in bits per second, best first. `None` is
@@ -834,9 +878,115 @@ impl Connection {
         });
     }
 
+    /// The groups there are to watch with.
+    pub(crate) fn groups(&self) -> impl Future<Output = Result<Vec<Group>, String>> + use<> {
+        let client = self.client.clone();
+        self.network
+            .run(async move { client.groups().await.map_err(|error| error.to_string()) })
+    }
+
+    /// Asks the server for something about watching together.
+    pub(crate) fn group(
+        &self,
+        call: GroupCall,
+    ) -> impl Future<Output = Result<(), String>> + use<> {
+        let (client, clock) = (self.client.clone(), self.clock.clone());
+        self.network.run(async move {
+            // Where this member is, with the moment by the server's clock: taken first, if
+            // it never was.
+            let report = async |place: GroupPlace| -> jellyfin::Result<GroupReport> {
+                let read = || server_time(&clock, place.at);
+                let at = match read() {
+                    Some(at) => at,
+                    None => {
+                        let sample = client.clock_sample().await?;
+                        lock(&clock).record(sample);
+                        read().ok_or(jellyfin::Error::NotFound)?
+                    }
+                };
+                Ok(GroupReport {
+                    at,
+                    position: place.position,
+                    playing: place.playing,
+                    entry: place.entry,
+                })
+            };
+            let done = match call {
+                GroupCall::Start(name) => client.new_group(&name).await,
+                GroupCall::Join(group) => client.join_group(group).await,
+                GroupCall::Leave => client.leave_group().await,
+                GroupCall::Follow(watches) => client.group_follow(watches).await,
+                GroupCall::Play { items, start, from } => {
+                    client.group_play(&items, start, from).await
+                }
+                GroupCall::Ask(GroupAsk::Play) => client.group_unpause().await,
+                GroupCall::Ask(GroupAsk::Pause) => client.group_pause().await,
+                GroupCall::Ask(GroupAsk::Seek(to)) => client.group_seek(to).await,
+                GroupCall::Ask(GroupAsk::Next(entry)) => client.group_next(entry).await,
+                GroupCall::Ask(GroupAsk::Previous(entry)) => client.group_previous(entry).await,
+                GroupCall::Ask(GroupAsk::Waiting(place)) => match report(place).await {
+                    Ok(report) => client.group_waiting(report).await,
+                    Err(problem) => Err(problem),
+                },
+                GroupCall::Ask(GroupAsk::Ready(place)) => match report(place).await {
+                    Ok(report) => client.group_ready(report).await,
+                    Err(problem) => Err(problem),
+                },
+                // Asked for inside the player, as another client's remote does: from the
+                // start, which is where such a thing begins when nobody says otherwise.
+                GroupCall::Ask(GroupAsk::Queue { items, start }) => {
+                    let items: Vec<ItemId> = items.into_iter().map(|item| item.item_id).collect();
+                    client.group_play(&items, start, Duration::ZERO).await
+                }
+            };
+            done.map_err(|error| error.to_string())
+        })
+    }
+
+    /// Leaves the group with nobody waiting for that to be done: for when whoever watched
+    /// goes, or the program does, which waits a moment for it as for the last reports.
+    pub(crate) fn leave_group(&self) {
+        let client = self.client.clone();
+        self.network.send(async move {
+            if let Err(problem) = client.leave_group().await {
+                log::warn!("the group was not left: {problem}");
+            }
+        });
+    }
+
+    /// Asks the server what time it is, which is how what a group does at a moment gets
+    /// its moment here, and tells the server how long a word takes to get to this member.
+    pub(crate) fn take_time(&self) -> impl Future<Output = Result<(), String>> + use<> {
+        let (client, clock) = (self.client.clone(), self.clock.clone());
+        self.network.run(async move {
+            let sample = client.clock_sample().await;
+            let sample = sample.map_err(|error| error.to_string())?;
+            let way = {
+                let mut clock = lock(&clock);
+                clock.record(sample);
+                clock.round_trip().unwrap_or_default() / 2
+            };
+            client
+                .group_ping(way)
+                .await
+                .map_err(|error| error.to_string())
+        })
+    }
+
+    /// When on this machine's clock the server's shows `at`. `None` until the server's
+    /// time was taken.
+    pub(crate) fn local(&self, at: ServerTime) -> Option<web_time::Instant> {
+        lock(&self.clock).to_local(at)
+    }
+
+    /// What the server's clock shows now, as far as that is known.
+    pub(crate) fn server_now(&self) -> Option<ServerTime> {
+        server_time(&self.clock, web_time::Instant::now())
+    }
+
     /// Starts listening for what other clients ask of this one, and tells the server that it
     /// can be asked. What they ask comes out of the receiver; dropping it ends the listening.
-    pub(crate) fn listen(&self) -> mpsc::UnboundedReceiver<RemoteCommand> {
+    pub(crate) fn listen(&self) -> mpsc::UnboundedReceiver<remote::Heard> {
         let (asked, commands) = mpsc::unbounded();
         // Not among what `finish` waits for: this runs until nobody listens.
         self.network

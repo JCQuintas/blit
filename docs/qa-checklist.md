@@ -337,6 +337,33 @@ and with controllers made up in a Linux kernel (docs/linux-runs.md).
 - [ ] From the server's dashboard, send a message to Blitfin's session: it shows over the
   grid and over a movie, and goes by itself. (0047)
 
+## Watching together (0071)
+
+With two machines, or the program and a browser, signed in as two users of one server.
+
+- [ ] "Watch together" in the list of more: "Start a group" on one. On the other the group
+  is listed with who is in it; joining says so on both, and both show the sign with "2"
+  beside the face.
+- [ ] One picks a film: it plays on both, from where that one had left it. By ear, with
+  both in one room, the two are in step: no echo.
+- [ ] Either pauses, plays on, steps and drags the seek bar: the other does the same, and
+  after a moment they are in step again. A speed (`]`) is turned down with a line that
+  says why.
+- [ ] One goes back from the player: the other plays on and is not held up by a seek. The
+  list about the group has "Watch what the group plays", which goes to where the group
+  is by now.
+- [ ] One leaves the group and joins again while it plays: the other pauses for a moment,
+  then both play, in step.
+- [ ] A series: at an episode's end both go on to the next together.
+- [ ] One on a slow connection (or with the quality turned down until the server
+  converts): when it has to wait, the other waits with it, and both go on together.
+- [ ] Audio, subtitles and the volume are each member's own: changing them on one changes
+  nothing on the other.
+- [ ] All of it with a controller: the lists, joining, leaving, and the player's buttons.
+- [ ] The server's own web client as the other member: it and Blitfin follow each other.
+- [ ] "Switch user", signing out, and quitting while in a group: the others are told that
+  the member left.
+
 ## The system's media controls (0048)
 
 Nothing here was tried by a script: a media key pressed by one is heard by the whole machine.

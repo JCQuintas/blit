@@ -101,12 +101,23 @@ impl GroupAuthority {
         }
     }
 
-    /// Tells the group that this member can play from where it is.
-    fn ready(&mut self, ctx: &AuthorityCtx<'_>) {
+    /// Tells the group that this member can play from where it is, and stands there until
+    /// the group says what to do. One that says it is ready and plays is told nothing
+    /// more, the others being told to play on with it: a word to pause that was on its way
+    /// then stops it for good (seen 2026-12, two members stalling at once). One that
+    /// stands is always told.
+    fn ready(&mut self, ctx: &mut AuthorityCtx<'_>) {
         self.owes_ready = false;
-        if let Some(place) = place(ctx.state(), ctx.now()) {
-            (self.ask)(GroupAsk::Ready(place));
+        let Some(place) = place(ctx.state(), ctx.now()) else {
+            return;
+        };
+        if place.playing {
+            ctx.apply(PlaybackCommand::Pause);
         }
+        (self.ask)(GroupAsk::Ready(GroupPlace {
+            playing: false,
+            ..place
+        }));
     }
 
     /// What the group said, done.

@@ -145,6 +145,17 @@ serves `target/web` on a port of its own, signs in to the test server of `CLAUDE
 library, plays an episode the server converts and looks whether its time moves. It marks
 that episode as played that far.
 
+```sh
+node web/together.mjs                   # --shots=<folder> for pictures, --trace
+```
+
+signs two users of that server in to two browsers and has them watch together
+(docs/decisions/0071): one starts a group, the other joins, and after each thing either
+does it says how far apart the two play, failing beyond half a second. The second user is
+`BLITFIN_TEST_GUEST` with `BLITFIN_TEST_GUEST_PASSWORD`, or the test server's `guest`. It
+also counts how often a page's subtitles said their lines changed: a page that keeps
+placing them is too busy to keep time.
+
 `web/look.mjs` is for looking: it does the steps it is given (keys, text, clicks, a pretend
 controller's buttons, something to run in the page) and saves pictures of the page. It
 says at the end what the video, the server's socket, the page's storage and its hold on the

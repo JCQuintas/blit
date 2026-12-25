@@ -23,7 +23,7 @@ use gpui::{
     uniform_list,
 };
 use images::{ImageRequest, Images, blurhash};
-use jellyfin::{ItemQuery, Only, SortBy};
+use jellyfin::{Group, GroupId, ItemQuery, Only, SortBy};
 use platform::storage::KvStore;
 use std::{
     collections::{HashMap, VecDeque},
@@ -792,7 +792,7 @@ fn go_word(item: &MediaItem) -> &'static str {
 
 /// What went wrong while browsing, for whoever looks at the screen: what happened and what
 /// to try, in place of the line a log has of it.
-fn plainly(problem: &str) -> String {
+pub(crate) fn plainly(problem: &str) -> String {
     let about = |words: &str| problem.contains(words);
     let said = if about("could not reach the server") {
         "The server does not answer. Check that it is running, and that this machine is on \
@@ -844,6 +844,11 @@ enum Pick {
     /// Whether to mark all that something holds as watched (`true`) or as not: every one
     /// of them changes, and how they were before is not known afterwards.
     MarkAll(bool),
+    /// The groups there are to watch with, each to join, and first the way to start one
+    /// (docs/decisions/0071).
+    Together,
+    /// What there is to do about the group this user is in.
+    Group,
 }
 
 /// The things there is to do where the user is that a controller has no button for.
@@ -855,6 +860,8 @@ enum Opt {
     Filter,
     Order,
     FromStart,
+    /// Watching with others: the way to the groups, or to the one this user is in.
+    Together,
     /// Intros, credits and the like are skipped unasked from here on.
     // ponytail: one choice for every kind of them. A choice for each (credits of a movie
     // can hide a scene) when somebody asks.
@@ -871,12 +878,13 @@ enum Opt {
 }
 
 impl Opt {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::Search,
         Self::Letter,
         Self::Filter,
         Self::Order,
         Self::FromStart,
+        Self::Together,
         Self::SkipUnasked,
         Self::SkipAsked,
         Self::Size,
@@ -892,6 +900,7 @@ impl Opt {
             Self::Filter => "Filter",
             Self::Order => "Sort",
             Self::FromStart => "Play from the start",
+            Self::Together => "Watch together",
             // Each says how it is now, and picking it makes it the other: the one that is
             // so now is the one shown.
             Self::SkipUnasked => "Skip intros automatically: off",
@@ -909,8 +918,9 @@ impl Opt {
             Self::Search => 0,
             Self::Letter | Self::Filter | Self::Order => 1,
             Self::FromStart => 2,
-            Self::SkipUnasked | Self::SkipAsked | Self::Size | Self::Keys => 3,
-            Self::Switch | Self::SignOut => 4,
+            Self::Together => 3,
+            Self::SkipUnasked | Self::SkipAsked | Self::Size | Self::Keys => 4,
+            Self::Switch | Self::SignOut => 5,
         }
     }
 }
@@ -939,6 +949,9 @@ impl Pick {
             // The first row, where enter is: nothing happens.
             Self::SignOut => "Stay signed in",
             Self::MarkAll(_) => "Leave as it is",
+            Self::Together => START_GROUP,
+            // Nothing happens here either: the way out is a row further down.
+            Self::Group => "Stay in the group",
         }
     }
 
@@ -955,9 +968,60 @@ impl Pick {
             Self::SignOut => "Sign out? Coming back takes the password again.",
             Self::MarkAll(true) => "Mark everything in it watched?",
             Self::MarkAll(false) => "Mark everything in it unwatched?",
+            Self::Together => "Watch together",
+            Self::Group => "Watching together",
         }
     }
 }
+
+/// The rows of the lists about watching together.
+const START_GROUP: &str = "Start a group";
+const LEAVE_GROUP: &str = "Leave the group";
+const WATCH_WITH_GROUP: &str = "Watch what the group plays";
+
+/// The group this user watches with, as the grid says it (docs/decisions/0071).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Watching {
+    pub name: String,
+    /// Who is in it, this user too.
+    pub members: Vec<String>,
+    /// The group plays something and this user does not watch it: there is a way back.
+    pub apart: bool,
+}
+
+impl Watching {
+    /// Who else is in it, in words: "with ada and bo", or that nobody is yet.
+    pub(crate) fn with(&self, me: &str) -> String {
+        let others: Vec<&str> = self.members.iter().map(String::as_str).collect();
+        let others: Vec<&str> = others.into_iter().filter(|name| *name != me).collect();
+        match others.split_last() {
+            None => "Nobody else is here yet".to_owned(),
+            Some((one, [])) => format!("With {one}"),
+            Some((last, rest)) => format!("With {} and {last}", rest.join(", ")),
+        }
+    }
+}
+
+/// A group there is to join, as a row of the list says it: its name and who is in it.
+fn group_row(group: &Group) -> String {
+    if group.members.is_empty() {
+        group.name.clone()
+    } else {
+        format!("{} · {}", group.name, group.members.join(", "))
+    }
+}
+
+/// What the user asked for about watching together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Together {
+    Start,
+    Join(GroupId),
+    Leave,
+    /// Back to what the group plays, after having left it playing.
+    Rejoin,
+}
+
+impl EventEmitter<Together> for Browse {}
 
 /// What is asked of the server for a library's cards, before the order and the page: all
 /// that is in `parent`, or the part of it that `only`, `genre` and `year` leave.
@@ -1203,6 +1267,11 @@ pub(crate) struct Browse {
     narrowed: HashMap<ItemId, Narrowed>,
     /// A list to pick a genre or a year from, while it is open.
     choice: Option<Choice>,
+    /// The group this user watches with. Said from outside: the grid only shows it.
+    watching: Option<Watching>,
+    /// The groups the server listed when the list of them was last opened, in its rows'
+    /// order.
+    groups: Vec<Group>,
     /// The board of keys, while somebody types what to search for with a controller.
     keyboard: Option<Keyboard>,
     /// Where what is searched for is typed. One for every search: it has the text of the
@@ -1271,6 +1340,8 @@ impl Browse {
             only: Only::Everything,
             narrowed: HashMap::new(),
             choice: None,
+            watching: None,
+            groups: Vec::new(),
             keyboard: None,
             search_field,
             in_box: false,
@@ -1378,6 +1449,15 @@ impl Browse {
                 let row = if on { "Mark watched" } else { "Mark unwatched" };
                 return self.list(of, vec![row.to_owned()], None, cx);
             }
+            Pick::Together => return self.choose_group(cx),
+            Pick::Group => {
+                let Some(watching) = &self.watching else {
+                    return self.choose_group(cx);
+                };
+                let back = watching.apart.then_some(WATCH_WITH_GROUP);
+                let rows = back.into_iter().chain([LEAVE_GROUP]);
+                return self.list(of, rows.map(str::to_owned).collect(), None, cx);
+            }
             _ => {}
         }
         let level = self.level();
@@ -1411,7 +1491,9 @@ impl Browse {
                 let rows = Order::ALL[1..].iter().map(|order| order.label().to_owned());
                 return self.list(of, rows.collect(), Some(self.order.label()), cx);
             }
-            Pick::Options | Pick::SignOut | Pick::MarkAll(_) => return,
+            Pick::Options | Pick::SignOut | Pick::MarkAll(_) | Pick::Together | Pick::Group => {
+                return;
+            }
         };
         let asking = self.connection.filters(parent);
         let loading = cx.spawn(async move |this, cx| {
@@ -1455,6 +1537,53 @@ impl Browse {
         cx.notify();
     }
 
+    /// Opens the list of the groups there are to watch with, and asks the server which
+    /// those are. Its first row starts one, and is there before the server answers.
+    fn choose_group(&mut self, cx: &mut Context<Self>) {
+        let asking = self.connection.groups();
+        let loading = cx.spawn(async move |this, cx| {
+            let answer = asking.await;
+            this.update(cx, |this, cx| {
+                let Some(choice) = &mut this.choice else {
+                    return;
+                };
+                match answer {
+                    Ok(groups) => {
+                        choice.rows = Some(groups.iter().map(group_row).collect());
+                        this.groups = groups;
+                    }
+                    Err(problem) => choice.problem = Some(problem),
+                }
+                cx.notify();
+            })
+            .ok();
+        });
+        self.choice = Some(Choice {
+            of: Pick::Together,
+            rows: None,
+            problem: None,
+            selected: 0,
+            current: None,
+            parts: Vec::new(),
+            options: Vec::new(),
+            scroll: UniformListScrollHandle::default(),
+            _loading: loading,
+        });
+        cx.notify();
+    }
+
+    /// Says which group this user watches with now, or that it is none: shown in the bar
+    /// and in the list of more. A list about the group that is open is of how it was.
+    pub(crate) fn set_watching(&mut self, watching: Option<Watching>, cx: &mut Context<Self>) {
+        if self.watching == watching {
+            return;
+        }
+        self.watching = watching;
+        let about_it = |choice: &mut Choice| matches!(choice.of, Pick::Together | Pick::Group);
+        self.choice.take_if(about_it);
+        cx.notify();
+    }
+
     /// Opens a list whose rows are known, on the row that says `chosen`, or on the first.
     fn list(&mut self, of: Pick, rows: Vec<String>, chosen: Option<&str>, cx: &mut Context<Self>) {
         let selected = row_of(&rows, chosen);
@@ -1480,7 +1609,12 @@ impl Browse {
         Opt::ALL
             .into_iter()
             .filter(|option| match option {
-                Opt::Search | Opt::Size | Opt::Keys | Opt::Switch | Opt::SignOut => true,
+                Opt::Search
+                | Opt::Together
+                | Opt::Size
+                | Opt::Keys
+                | Opt::Switch
+                | Opt::SignOut => true,
                 Opt::Letter => level.sortable && self.order == Order::Name,
                 Opt::Filter | Opt::Order => level.sortable,
                 Opt::FromStart => self.card_item(level.selected).is_some_and(playable),
@@ -1502,6 +1636,11 @@ impl Browse {
             // no room for.
             Opt::Filter => self.filter_label(),
             Opt::Order => self.sort_label(),
+            // And with whom, where it is with somebody.
+            Opt::Together => match &self.watching {
+                Some(watching) => format!("Watching together: {}", watching.name),
+                None => option.label().to_owned(),
+            },
             _ => option.label().to_owned(),
         });
         self.choice = Some(Choice {
@@ -1577,6 +1716,7 @@ impl Browse {
             Opt::Filter => self.choose(Pick::Filter, cx),
             Opt::Order => self.choose(Pick::Order, cx),
             Opt::FromStart => self.open(self.level().selected, true, cx),
+            Opt::Together => self.choose(Pick::Group, cx),
             // Done above.
             Opt::SkipUnasked | Opt::SkipAsked | Opt::Size => {}
             Opt::Keys => legend::toggle_keys(cx),
@@ -1855,6 +1995,25 @@ impl Browse {
                 }
                 return cx.notify();
             }
+            Pick::Together => {
+                // The first row starts one; the others are the groups, as they were listed.
+                let asked = match choice.selected.checked_sub(1) {
+                    None => Some(Together::Start),
+                    Some(row) => self.groups.get(row).map(|group| Together::Join(group.id)),
+                };
+                if let Some(asked) = asked {
+                    cx.emit(asked);
+                }
+                return cx.notify();
+            }
+            Pick::Group => {
+                match picked.as_deref() {
+                    Some(LEAVE_GROUP) => cx.emit(Together::Leave),
+                    Some(_) => cx.emit(Together::Rejoin),
+                    None => {}
+                }
+                return cx.notify();
+            }
         }
         (level.selected, level.moved) = (0, false);
         level.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -1943,7 +2102,15 @@ impl Browse {
                         ),
                 )
         } else {
-            parts::group(choice.of.title())
+            // A group says which it is, and with whom.
+            let title = match (choice.of, &self.watching) {
+                (Pick::Group, Some(watching)) => {
+                    let with = watching.with(&self.connection.who().1);
+                    format!("{} · {with}", watching.name)
+                }
+                _ => choice.of.title().to_owned(),
+            };
+            parts::group(title)
                 .flex()
                 .justify_between()
                 .gap(sized(8.))
@@ -2085,10 +2252,11 @@ impl Browse {
                         Opt::Filter => Icon::Filter,
                         Opt::Order => Icon::Sort,
                         Opt::FromStart => Icon::Again,
+                        Opt::Together => Icon::Users,
                         Opt::SkipUnasked | Opt::SkipAsked => Icon::Skip,
                         Opt::Size => Icon::Size,
                         Opt::Keys => Icon::Keys,
-                        Opt::Switch => Icon::Users,
+                        Opt::Switch => Icon::User,
                         Opt::SignOut => Icon::Leave,
                     };
                     let name = match option {
@@ -2594,6 +2762,14 @@ impl Browse {
         } else {
             list
         };
+        let together = self.watching.as_ref().map_or_else(String::new, |watching| {
+            let apart = if watching.apart { " apart" } else { "" };
+            format!(
+                " together={:?} members={}{apart}",
+                watching.name,
+                watching.members.len()
+            )
+        });
         let page = level.details.as_ref().map_or_else(String::new, |details| {
             format!(
                 " page={:?} credits={:?} buttons={:?}",
@@ -2606,7 +2782,7 @@ impl Browse {
             )
         });
         println!(
-            "check: screen=browse at={:?}{search}{order}{page} items={} sections={sections:?} pictures={pictures} selected={selected:?} problem={problem:?} user={:?}",
+            "check: screen=browse at={:?}{search}{order}{page}{together} items={} sections={sections:?} pictures={pictures} selected={selected:?} problem={problem:?} user={:?}",
             self.path(),
             level.items.len(),
             self.connection.who().1
@@ -4283,6 +4459,32 @@ impl Browse {
                 .child(face.debug_selector(|| "signed-in".to_owned()))
                 .on_click(cx.listener(|this, _, _, cx| this.choose(Pick::Options, cx)))
         });
+        // The group this user watches with, where there is one: that it is on, how many
+        // are in it, and the way to what there is to do about it.
+        let together = self.watching.as_ref().filter(|_| !searching);
+        let together = together.map(|watching| {
+            div()
+                .id("together")
+                .debug_selector(|| "together".to_owned())
+                .flex_none()
+                .h(sized(40.))
+                .px(sized(10.))
+                .flex()
+                .items_center()
+                .gap(sized(6.))
+                .rounded_full()
+                .cursor_pointer()
+                .hover(|style| style.bg(rgba(theme::ON_PICTURE_HOVER)))
+                .active(|style| style.bg(rgba(theme::ON_PICTURE_PRESSED)))
+                .child(Icon::Users.sized(20., theme::VOLT))
+                .child(
+                    div()
+                        .text_size(sized(14.))
+                        .font_weight(FontWeight::BOLD)
+                        .child(watching.members.len().to_string()),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.choose(Pick::Group, cx)))
+        });
         div()
             .absolute()
             .top_0()
@@ -4322,6 +4524,7 @@ impl Browse {
                     .flex()
                     .items_center()
                     .gap(sized(8.))
+                    .children(together)
                     .children(search)
                     .children(who),
             )
@@ -5145,6 +5348,20 @@ pub(crate) mod tests {
         assert!(plainly("the server answered with HTTP 500").contains("Try again"));
         // What nothing is known about is said as it came.
         assert_eq!(plainly("something else"), "something else");
+    }
+
+    #[test]
+    fn a_group_says_who_else_is_in_it() {
+        let watching = |members: &[&str]| Watching {
+            name: "ada's group".to_owned(),
+            members: members.iter().map(|name| (*name).to_owned()).collect(),
+            apart: false,
+        };
+        assert_eq!(watching(&["ada"]).with("ada"), "Nobody else is here yet");
+        assert_eq!(watching(&["ada", "bo"]).with("ada"), "With bo");
+        assert_eq!(watching(&["bo", "ada", "cy"]).with("ada"), "With bo and cy");
+        let four = watching(&["ada", "bo", "cy", "di"]);
+        assert_eq!(four.with("ada"), "With bo, cy and di");
     }
 
     #[test]

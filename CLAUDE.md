@@ -23,6 +23,8 @@ Jellyfin client on GPUI (desktop + web).
   pictures of the page: `key:`, `type:`, `click:`, `down:` and `up:` (the pointer held, to
   drag), `pad:` and the rest are in its head
   (`--size=760x600` for a narrow one).
+  `node web/together.mjs` signs two users in to two such browsers and has them watch
+  together (docs/decisions/0071; `--trace` says where each is while it waits).
   `node web/bench.mjs` measures the page beside the server's own web client and prints a
   table for `docs/bench/`. The page takes in its address what the program takes on its
   command line (`?item=S02E02`).
@@ -118,6 +120,15 @@ Jellyfin client on GPUI (desktop + web).
   more has "Size" fourth from its end (`m end up up up`, then `left`, `right` or `enter`):
   how big everything is drawn, in six steps (docs/decisions/0058); the form to sign in has
   it as `cmd--` and `cmd-=` (`ctrl` off macOS), and `cmd-e` there shows the password.
+  "Watch together" is the row before "Skip intros and credits" (`m end up up up up up
+  enter`; docs/decisions/0071): the server's groups to join, after "Start a group". In a
+  group it lists what to do about it ("Stay in the group", "Watch what the group plays"
+  for who left its player, "Leave the group"), as the sign beside the face does, and a
+  run says `together="<name>" members=<n>`. What somebody in a group picks plays for all
+  of it, each in a player that does what the group says: leaving that player (`escape`)
+  leaves the group playing. A group's members are users, so trying it takes two of them
+  (`guest` is the second); `node web/together.mjs` does, in two browsers without windows,
+  and says how far apart the two play.
   In a library the list has "Filter" and "Sort" third and fourth (`m down down enter`):
   "Filter" lists what narrows the library, each row the way to its list, the first row
   taking all of it away (docs/decisions/0067).

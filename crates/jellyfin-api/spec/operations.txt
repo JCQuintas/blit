@@ -45,3 +45,4 @@ SyncPlayReady
 SyncPlayPing
 SyncPlayNextItem
 SyncPlayPreviousItem
+SyncPlaySetIgnoreWait

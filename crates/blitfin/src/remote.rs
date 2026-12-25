@@ -3,7 +3,7 @@
 
 use crate::network;
 use futures::channel::mpsc;
-use jellyfin::{Jellyfin, RemoteCommand, SocketProtocol};
+use jellyfin::{GroupMessage, Incoming, Jellyfin, RemoteCommand, SocketProtocol};
 use std::sync::Arc;
 use web_time::Instant;
 
@@ -18,9 +18,26 @@ use tokio_tungstenite::tungstenite::{
     http::{HeaderName, HeaderValue},
 };
 
+/// What arrives on the socket that this program does something about.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Heard {
+    /// Another client asks something of this one.
+    Asked(RemoteCommand),
+    /// The server says something to a member of a group that watches together.
+    Group(GroupMessage),
+}
+
+impl Heard {
+    fn read(message: &Incoming) -> Option<Self> {
+        let asked = RemoteCommand::read(message).map(Self::Asked);
+        asked.or_else(|| GroupMessage::read(message).map(Self::Group))
+    }
+}
+
 /// Keeps a socket to the server open for as long as anyone listens on the other end of
-/// `asked`, opening it again when it drops, and passes on what other clients ask for.
-pub(crate) async fn listen(client: Arc<Jellyfin>, asked: mpsc::UnboundedSender<RemoteCommand>) {
+/// `asked`, opening it again when it drops, and passes on what other clients ask for and
+/// what the server says to a group.
+pub(crate) async fn listen(client: Arc<Jellyfin>, asked: mpsc::UnboundedSender<Heard>) {
     let mut protocol = SocketProtocol::new();
     while !asked.is_closed() {
         if let Err(problem) = connection(&client, &mut protocol, &asked).await {
@@ -36,7 +53,7 @@ pub(crate) async fn listen(client: Arc<Jellyfin>, asked: mpsc::UnboundedSender<R
 async fn connection(
     client: &Jellyfin,
     protocol: &mut SocketProtocol,
-    asked: &mpsc::UnboundedSender<RemoteCommand>,
+    asked: &mpsc::UnboundedSender<Heard>,
 ) -> Result<(), String> {
     let request = client.socket_request().map_err(|error| error.to_string())?;
     // Nothing below puts the request into a message: its header carries the access token.
@@ -93,7 +110,7 @@ async fn connection(
             let sent = socket.send(Message::text(reply)).await;
             sent.map_err(|error| error.to_string())?;
         }
-        let command = received.message.as_ref().and_then(RemoteCommand::read);
+        let command = received.message.as_ref().and_then(Heard::read);
         if let Some(command) = command
             && asked.unbounded_send(command).is_err()
         {
@@ -104,13 +121,13 @@ async fn connection(
 
 #[cfg(target_arch = "wasm32")]
 mod in_a_page {
-    use super::{Instant, Jellyfin, RemoteCommand, SocketProtocol, mpsc, network};
+    use super::{Heard, Instant, Jellyfin, SocketProtocol, mpsc, network};
     use futures::{StreamExt as _, future::Either};
     use wasm_bindgen::{JsCast, closure::Closure};
     use web_sys::{MessageEvent, WebSocket};
 
     /// What a browser's socket says of itself.
-    enum Heard {
+    enum Event {
         Open,
         Text(String),
         Over,
@@ -140,7 +157,7 @@ mod in_a_page {
     pub(super) async fn connection(
         client: &Jellyfin,
         protocol: &mut SocketProtocol,
-        asked: &mpsc::UnboundedSender<RemoteCommand>,
+        asked: &mpsc::UnboundedSender<Heard>,
     ) -> Result<(), String> {
         // Nothing below puts the address into a message: it carries the access token.
         let address = client
@@ -153,17 +170,17 @@ mod in_a_page {
             let hears = hears.clone();
             Closure::<dyn FnMut(MessageEvent)>::new(move |message: MessageEvent| {
                 if let Some(text) = message.data().as_string() {
-                    let _ = hears.unbounded_send(Heard::Text(text));
+                    let _ = hears.unbounded_send(Event::Text(text));
                 }
             })
         };
-        let tells = |what: fn() -> Heard| {
+        let tells = |what: fn() -> Event| {
             let hears = hears.clone();
             Closure::<dyn FnMut()>::new(move || {
                 let _ = hears.unbounded_send(what());
             })
         };
-        let (opened, over) = (tells(|| Heard::Open), tells(|| Heard::Over));
+        let (opened, over) = (tells(|| Event::Open), tells(|| Event::Over));
         socket.set_onmessage(Some(said.as_ref().unchecked_ref()));
         socket.set_onopen(Some(opened.as_ref().unchecked_ref()));
         // A browser says why a socket failed to nobody but its own console.
@@ -175,7 +192,7 @@ mod in_a_page {
             _opened: opened,
             _over: over,
         };
-        let Some(Heard::Open) = heard.next().await else {
+        let Some(Event::Open) = heard.next().await else {
             return Err("opening it: the server would not, or was not there".to_owned());
         };
         protocol.opened();
@@ -211,15 +228,15 @@ mod in_a_page {
                 None => heard.next().await,
             };
             let text = match frame {
-                Some(Heard::Text(text)) => text,
-                Some(Heard::Open) => continue,
-                Some(Heard::Over) | None => return Err("the server closed it".to_owned()),
+                Some(Event::Text(text)) => text,
+                Some(Event::Open) => continue,
+                Some(Event::Over) | None => return Err("the server closed it".to_owned()),
             };
             let received = protocol.received(&text, Instant::now());
             for reply in received.replies {
                 send(reply)?;
             }
-            let command = received.message.as_ref().and_then(RemoteCommand::read);
+            let command = received.message.as_ref().and_then(Heard::read);
             if let Some(command) = command
                 && asked.unbounded_send(command).is_err()
             {

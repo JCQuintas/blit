@@ -22,6 +22,15 @@ use uuid::Uuid;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GroupId(Uuid);
 
+impl std::str::FromStr for GroupId {
+    type Err = Error;
+
+    fn from_str(id: &str) -> Result<Self> {
+        let id = Uuid::parse_str(id).map_err(|_| Error::invalid("a group's id"))?;
+        Ok(Self(id))
+    }
+}
+
 /// A group as the server lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
@@ -253,6 +262,20 @@ impl Jellyfin {
 
     pub async fn leave_group(&self) -> Result<()> {
         self.api.sync_play_leave_group().send().await?;
+        Ok(())
+    }
+
+    /// Says whether this member watches what the group plays. Where it does not, the
+    /// group does not wait for it to be ready, as it otherwise would for ever.
+    pub async fn group_follow(&self, watches: bool) -> Result<()> {
+        let body = types::IgnoreWaitRequestDto {
+            ignore_wait: Some(!watches),
+        };
+        self.api
+            .sync_play_set_ignore_wait()
+            .body(body)
+            .send()
+            .await?;
         Ok(())
     }
 

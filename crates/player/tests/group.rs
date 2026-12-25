@@ -282,15 +282,17 @@ fn a_long_wait_for_data_holds_the_group_back_and_a_short_one_does_not() {
     // Told once.
     member.tick(4500);
     assert_eq!(member.asked(), []);
-    member.hear(5000, PlayerEvent::Buffering(false));
-    let ready = GroupAsk::Ready(member.place(0, true, 5000));
-    assert_eq!(member.asked(), [ready]);
-
-    // The group goes on in half a second: this member, which was not paused, stands still
-    // until then like the others.
     member.calls();
-    member.told(5100, member.group(GroupAct::Play, 0, 5600));
+    member.hear(5000, PlayerEvent::Buffering(false));
+    // It stands where it is and says so: the server then tells it what to do, as it
+    // tells the others, and does not take it to play on by itself.
+    let ready = GroupAsk::Ready(member.place(0, false, 5000));
+    assert_eq!(member.asked(), [ready]);
     assert_eq!(member.calls(), [Call::SetPaused(true)]);
+
+    // The group goes on in half a second, and this member with it.
+    member.told(5100, member.group(GroupAct::Play, 0, 5600));
+    assert_eq!(member.calls(), []);
     member.tick(5600);
     assert_eq!(member.calls(), [Call::SetPaused(false)]);
 }

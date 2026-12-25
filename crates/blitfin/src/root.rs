@@ -3,10 +3,12 @@
 
 use crate::{
     args::ServerArgs,
-    browse::{self, Browse, Leave, Play},
+    browse::{self, Browse, Leave, Play, Together},
     kept, nearby,
-    server::{self, ByCode, Connection, Listed, Playing, Refused},
+    remote::Heard,
+    server::{self, ByCode, Connection, GroupCall, Listed, Playing, Refused},
     sign_in::{self, Filled, SignInForm},
+    together::{self, Watching},
 };
 use app::parts::{self, Fill, Mark};
 use app::{
@@ -14,15 +16,16 @@ use app::{
     size::sized, theme,
 };
 use domain::{ItemId, MediaItem, MediaKind, QueueItem};
-use futures::StreamExt as _;
+use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
     App, Context, Entity, FocusHandle, FontWeight, KeyBinding, Keystroke, Modifiers, Subscription,
     Task, Window, actions, div, prelude::*, rgb,
 };
-use jellyfin::{ItemQuery, PlayOrder, RemoteCommand, RemoteKey};
+use jellyfin::{GroupMessage, ItemQuery, PlayOrder, Refusal, RemoteCommand, RemoteKey};
 use platform::storage::KvStore as _;
-use player::{CommandSource, PlaybackCommand, TrackKind};
+use player::{CommandSource, GroupAuthority, LocalAuthority, PlaybackCommand, TrackKind};
 use std::time::Duration;
+use web_time::Instant;
 
 actions!(
     root,
@@ -53,6 +56,9 @@ enum Screen {
         player: Entity<PlayerView>,
         /// What its source knows of the items it plays, to add to.
         listed: Listed,
+        /// It plays what a group plays, and does what the group says
+        /// (docs/decisions/0071).
+        with_group: bool,
         /// The ears for the player's wish to be left, and for its being done.
         _left: [Subscription; 2],
     },
@@ -64,7 +70,12 @@ pub(crate) struct Root {
     address: Option<String>,
     connection: Option<Connection>,
     /// Kept while something plays, so that coming back finds the grid where it was.
-    browse: Option<(Entity<Browse>, [Subscription; 2])>,
+    browse: Option<(Entity<Browse>, [Subscription; 3])>,
+    /// The group this user watches with (docs/decisions/0071).
+    watching: Option<Watching>,
+    /// Where what is asked of the server about a group goes, and what asks it: one thing
+    /// after the other, in the order it came up.
+    group_calls: Option<(mpsc::UnboundedSender<GroupCall>, Task<()>)>,
     /// A scripted run: what plays makes no sound.
     scripted: bool,
     /// What the command line asked to be played at once, by part of its name.
@@ -88,6 +99,14 @@ pub(crate) struct Root {
 const SAID_FOR: Duration = Duration::from_secs(6);
 const SAID_AT_LEAST: Duration = Duration::from_secs(2);
 const SAID_AT_MOST: Duration = Duration::from_secs(60);
+
+/// How often the server's time is taken while this user is in a group, and how soon the
+/// first few times: the best of several is gone by.
+const TIME_TAKEN_EVERY: Duration = Duration::from_secs(60);
+const TIME_TAKEN_AT_FIRST: (usize, Duration) = (3, Duration::from_secs(1));
+
+/// What is said over the screen about a group goes under this.
+const TOGETHER: &str = "Watching together";
 
 /// Under what the sizes picked are kept (docs/decisions/0058).
 const SIZES: &str = "sizes";
@@ -167,6 +186,8 @@ impl Root {
             address,
             connection: None,
             browse: None,
+            watching: None,
+            group_calls: None,
             scripted,
             wanted: args.item.clone(),
             max_bitrate: args.max_bitrate,
@@ -322,13 +343,39 @@ impl Root {
     fn connected(&mut self, connection: Connection, window: &mut Window, cx: &mut Context<Self>) {
         let mut asked = connection.listen();
         self._remote = Some(cx.spawn_in(window, async move |this, cx| {
-            while let Some(command) = asked.next().await {
-                let heard = this.update_in(cx, |this, window, cx| this.remote(command, window, cx));
+            while let Some(heard) = asked.next().await {
+                let heard = this.update_in(cx, |this, window, cx| match heard {
+                    Heard::Asked(command) => this.remote(command, window, cx),
+                    Heard::Group(said) => this.group_said(said, window, cx),
+                });
                 if heard.is_err() {
                     break;
                 }
             }
         }));
+        // What is asked of the server about a group is asked one thing after the other:
+        // that an item ended has to get there before the word that the next is ready.
+        let (calls, mut to_make) = mpsc::unbounded::<GroupCall>();
+        let asking = connection.clone();
+        let making = cx.spawn(async move |this, cx| {
+            while let Some(call) = to_make.next().await {
+                let by_hand = call.by_hand();
+                let Err(problem) = asking.group(call).await else {
+                    continue;
+                };
+                if !by_hand {
+                    log::warn!("the group was not told something: {problem}");
+                    continue;
+                }
+                let said = this.update(cx, |this, cx| {
+                    this.say(TOGETHER.to_owned(), browse::plainly(&problem), None, cx);
+                });
+                if said.is_err() {
+                    break;
+                }
+            }
+        });
+        self.group_calls = Some((calls, making));
         // A player that goes tells the server so on its way out; this waits for that to have
         // been sent. It is the program's observer, not this view's: when the window was
         // closed, the view is gone by now and the player has said its piece already. When the
@@ -339,6 +386,10 @@ impl Root {
                 this.update(cx, |this, cx| {
                     if let Screen::Playing { player, .. } = &this.screen {
                         player.update(cx, |player, _| player.stop());
+                    }
+                    // A group is not left waiting for somebody who went.
+                    if this.watching.take().is_some() {
+                        last_words.leave_group();
                     }
                 });
             }
@@ -380,17 +431,307 @@ impl Root {
                         Leave::Switch => this.switch(window, cx),
                     },
                 );
-            (browse, [picked, leaving])
+            let together =
+                cx.subscribe_in(&browse, window, |this, _, asked: &Together, window, cx| {
+                    this.together(*asked, window, cx)
+                });
+            (browse, [picked, leaving, together])
         });
         let keyboard = browse.read(cx).focus_handle();
         window.focus(&keyboard, cx);
         self.screen = Screen::Browsing;
+        self.show_watching(cx);
         cx.notify();
+    }
+
+    /// Asks the server for something about a group, after what was asked before.
+    fn call(&self, call: GroupCall) {
+        if let Some((calls, _)) = &self.group_calls {
+            let _ = calls.unbounded_send(call);
+        }
+    }
+
+    /// Has the grid show the group this user is in, as it is now.
+    fn show_watching(&mut self, cx: &mut Context<Self>) {
+        let shown = self.watching.as_ref().map(Watching::shown);
+        if let Some((browse, _)) = &self.browse {
+            browse.update(cx, |browse, cx| browse.set_watching(shown, cx));
+        }
+    }
+
+    /// Whoever sat here is gone, and with them the group they watched with: the server is
+    /// told, since the sign-in may stay.
+    fn forget_group(&mut self) {
+        if self.watching.take().is_some()
+            && let Some(connection) = &self.connection
+        {
+            connection.leave_group();
+        }
+        self.group_calls = None;
+    }
+
+    /// Does what the user asked for about watching together.
+    fn together(&mut self, asked: Together, window: &mut Window, cx: &mut Context<Self>) {
+        match asked {
+            Together::Start => {
+                let user = self
+                    .connection
+                    .as_ref()
+                    .map(|connection| connection.who().1);
+                let name = together::group_name(&user.unwrap_or_default());
+                self.call(GroupCall::Start(name));
+            }
+            Together::Join(group) => self.call(GroupCall::Join(group)),
+            Together::Leave => self.call(GroupCall::Leave),
+            Together::Rejoin => {
+                if let Some(watching) = &mut self.watching {
+                    watching.following = true;
+                }
+                self.call(GroupCall::Follow(true));
+                self.play_with_group(false, window, cx);
+                self.show_watching(cx);
+            }
+        }
+    }
+
+    /// What the server said to this member of a group.
+    fn group_said(&mut self, said: GroupMessage, window: &mut Window, cx: &mut Context<Self>) {
+        match said {
+            GroupMessage::Joined(group) => {
+                let Some(connection) = self.connection.clone() else {
+                    return;
+                };
+                let me = connection.who().1;
+                // The server's time, at once and then now and then: a clock drifts, and
+                // the best of several takings is the one gone by.
+                let timing = cx.spawn(async move |_, cx| {
+                    let (soon, short) = TIME_TAKEN_AT_FIRST;
+                    let mut taken = 0;
+                    loop {
+                        if let Err(problem) = connection.take_time().await {
+                            log::warn!("the server's time could not be taken: {problem}");
+                        }
+                        let wait = if taken < soon {
+                            short
+                        } else {
+                            TIME_TAKEN_EVERY
+                        };
+                        taken = soon.min(taken + 1);
+                        cx.background_executor().timer(wait).await;
+                    }
+                });
+                let watching = Watching {
+                    group,
+                    queue: None,
+                    told: None,
+                    following: true,
+                    known: Vec::new(),
+                    _timing: timing,
+                };
+                self.say(TOGETHER.to_owned(), watching.shown().with(&me), None, cx);
+                self.watching = Some(watching);
+            }
+            GroupMessage::Left => {
+                if self.watching.take().is_some() {
+                    self.say(
+                        TOGETHER.to_owned(),
+                        "You left the group.".to_owned(),
+                        None,
+                        cx,
+                    );
+                }
+                self.play_alone(cx);
+            }
+            GroupMessage::MemberJoined(name) => {
+                let Some(watching) = &mut self.watching else {
+                    return;
+                };
+                if !watching.group.members.contains(&name) {
+                    watching.group.members.push(name.clone());
+                }
+                self.say(format!("{name} joined"), String::new(), None, cx);
+            }
+            GroupMessage::MemberLeft(name) => {
+                let Some(watching) = &mut self.watching else {
+                    return;
+                };
+                watching.group.members.retain(|member| *member != name);
+                self.say(format!("{name} left"), String::new(), None, cx);
+            }
+            GroupMessage::State(state) => {
+                if let Some(watching) = &mut self.watching {
+                    watching.group.state = state;
+                }
+            }
+            GroupMessage::Queue(queue) => {
+                let Some(watching) = &mut self.watching else {
+                    return;
+                };
+                watching.queue = Some(queue);
+                if watching.following {
+                    self.play_with_group(false, window, cx);
+                }
+            }
+            GroupMessage::Command(command) => {
+                // Kept by one who does not watch too: it says where the group is.
+                if let Some(watching) = &mut self.watching {
+                    watching.told = Some(command);
+                }
+                let Screen::Playing {
+                    player,
+                    with_group: true,
+                    ..
+                } = &self.screen
+                else {
+                    return;
+                };
+                // The moment by this machine's clock; at once, should the server's time
+                // not be known, which it is by the time anything plays.
+                let at = self.connection.as_ref();
+                let at = at.and_then(|connection| connection.local(command.at));
+                let told = together::told(&command, at.unwrap_or_else(Instant::now));
+                player.update(cx, |player, cx| {
+                    player.request(Request::Command(told), CommandSource::SyncPlay, cx);
+                });
+            }
+            GroupMessage::Refused(why) => {
+                let said = together::refused(why).to_owned();
+                self.say(TOGETHER.to_owned(), said, None, cx);
+                match why {
+                    // It will not play here, so nobody is to wait for it.
+                    Refusal::NoAccess => {
+                        if let Some(watching) = &mut self.watching {
+                            watching.following = false;
+                        }
+                        self.call(GroupCall::Follow(false));
+                    }
+                    Refusal::NotInGroup | Refusal::GroupGone => {
+                        self.watching = None;
+                        self.play_alone(cx);
+                    }
+                }
+            }
+        }
+        self.show_watching(cx);
+    }
+
+    /// What plays goes on without a group: its player does what is asked of it here again.
+    fn play_alone(&mut self, cx: &mut Context<Self>) {
+        if let Screen::Playing {
+            player, with_group, ..
+        } = &mut self.screen
+            && std::mem::take(with_group)
+        {
+            player.update(cx, |player, _| {
+                player.set_authority(Box::new(LocalAuthority));
+            });
+        }
+    }
+
+    /// This member no longer watches what the group plays: nobody waits for it from here
+    /// on, and there is a way back in the list about the group.
+    fn stop_watching(&mut self, cx: &mut Context<Self>) {
+        let with_group = matches!(
+            self.screen,
+            Screen::Playing {
+                with_group: true,
+                ..
+            }
+        );
+        let watching = self.watching.as_mut();
+        if let Some(watching) = watching.filter(|watching| with_group && watching.following) {
+            watching.following = false;
+            self.call(GroupCall::Follow(false));
+            self.show_watching(cx);
+        }
+    }
+
+    /// Plays what the group plays, where the group is in it: in the player that is open
+    /// for the group, or in one opened for it. `asked` says that the server was asked
+    /// about the items it had said nothing of, which is done once.
+    fn play_with_group(&mut self, asked: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(connection), Some(watching)) = (self.connection.clone(), &self.watching) else {
+            return;
+        };
+        let Some(queue) = watching.queue.clone() else {
+            return;
+        };
+        let known = |item: &&ItemId| watching.known.iter().any(|known| known.id == **item);
+        let items = queue.entries.iter().map(|(_, item)| item);
+        let unknown: Vec<ItemId> = items.filter(|item| !known(item)).cloned().collect();
+        if !unknown.is_empty() && !asked {
+            let asking = connection.items(ItemQuery {
+                ids: unknown,
+                ..ItemQuery::default()
+            });
+            cx.spawn_in(window, async move |this, cx| {
+                let found = asking.await;
+                this.update_in(cx, |this, window, cx| {
+                    match (found, &mut this.watching) {
+                        (Ok(page), Some(watching)) => watching.know(page.items),
+                        (Ok(_), None) => {}
+                        (Err(problem), _) => {
+                            log::warn!("what the group plays could not be asked about: {problem}");
+                        }
+                    }
+                    this.play_with_group(true, window, cx);
+                })
+                .ok();
+            })
+            .detach();
+            return;
+        }
+        // Nothing where nothing plays, or where it is nothing this user may see.
+        let Some((entries, mut items, start)) = together::to_play(&queue, &watching.known) else {
+            return;
+        };
+        let told = watching.told.as_ref();
+        let from = together::where_now(&queue, told, connection.server_now());
+        if let Screen::Playing {
+            player,
+            listed,
+            with_group: true,
+            ..
+        } = &self.screen
+        {
+            let mut listed = listed.borrow_mut();
+            let new = |item: &MediaItem| !listed.iter().any(|known| known.id == item.id);
+            let new: Vec<MediaItem> = items.into_iter().filter(new).collect();
+            listed.extend(new);
+            drop(listed);
+            player.update(cx, |player, cx| {
+                player.play_as_told(entries, start, from, cx)
+            });
+            return;
+        }
+        // A player of the group's: it starts nothing by itself, and what is asked of it
+        // goes to the group.
+        items[start].user_data.resume_position = from;
+        let options = PlayerOptions {
+            scripted: self.scripted,
+            can_go_back: true,
+            told_what: true,
+        };
+        let source = Playing::new(connection, items, start);
+        let listed = source.listed();
+        let player = cx.new(|cx| PlayerView::new(Box::new(source), options, window, cx));
+        let calls = self.group_calls.as_ref().map(|(calls, _)| calls.clone());
+        player.update(cx, |player, cx| {
+            if let Some(calls) = calls {
+                let authority = GroupAuthority::new(move |ask| {
+                    let _ = calls.unbounded_send(GroupCall::Ask(ask));
+                });
+                player.set_authority(Box::new(authority));
+            }
+            player.play_as_told(entries, start, from, cx);
+        });
+        self.show_player(player, listed, true, window, cx);
     }
 
     /// Leaves the grid for the form with the sign-in still kept: somebody else signs in, or
     /// is gone back to, and this one can be gone back to as well.
     fn switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.forget_group();
         let Some(connection) = self.connection.take() else {
             return;
         };
@@ -410,8 +751,10 @@ impl Root {
         let Some(connection) = self.connection.take() else {
             return;
         };
-        // Nothing of the old sign-in stays: not the grid, not the ear for other clients.
+        // Nothing of the old sign-in stays: not the grid, not the ear for other clients,
+        // not the group, which the server ends this user's part in with the sign-in.
         (self.browse, self._remote, self._on_quit) = (None, None, None);
+        (self.watching, self.group_calls) = (None, None);
         self.screen = Screen::SigningOut;
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
@@ -440,6 +783,23 @@ impl Root {
         let Some(connection) = self.connection.clone() else {
             return;
         };
+        // Picked by somebody in a group: the group plays it, and this member with it. It
+        // comes back from the server as what the group plays, for everybody alike.
+        if let Some(watching) = &mut self.watching {
+            let first = items.get(start);
+            let from = first.map(|item| item.user_data.resume_position);
+            let ids: Vec<ItemId> = items.iter().map(|item| item.id.clone()).collect();
+            watching.know(items);
+            if !std::mem::replace(&mut watching.following, true) {
+                self.call(GroupCall::Follow(true));
+            }
+            self.call(GroupCall::Play {
+                items: ids,
+                start,
+                from: from.unwrap_or_default(),
+            });
+            return self.show_watching(cx);
+        }
         let options = PlayerOptions {
             scripted: self.scripted,
             can_go_back: true,
@@ -448,7 +808,21 @@ impl Root {
         let source = Playing::new(connection, items, start);
         let listed = source.listed();
         let player = cx.new(|cx| PlayerView::new(Box::new(source), options, window, cx));
+        self.show_player(player, listed, false, window, cx);
+    }
+
+    /// Shows a player, and hears when it is to be left.
+    fn show_player(
+        &mut self,
+        player: Entity<PlayerView>,
+        listed: Listed,
+        with_group: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Left by whoever sits here: a group they watch with goes on without them.
         let left = cx.subscribe_in(&player, window, |this, _, _: &Back, window, cx| {
+            this.stop_watching(cx);
             this.leave_player(window, cx);
         });
         // When the last of them has played, there is nothing to look at here.
@@ -458,6 +832,7 @@ impl Root {
         self.screen = Screen::Playing {
             player,
             listed,
+            with_group,
             _left: [left, done],
         };
         cx.notify();
@@ -481,7 +856,10 @@ impl Root {
         let playing = matches!(self.screen, Screen::Playing { .. });
         let request = match command {
             Asked::ToggleFullscreen => return window.toggle_fullscreen(),
-            Asked::Stop if playing => return self.leave_player(window, cx),
+            Asked::Stop if playing => {
+                self.stop_watching(cx);
+                return self.leave_player(window, cx);
+            }
             Asked::Stop => return,
             Asked::Key(key) => return self.remote_key(key, window, cx),
             Asked::Type(text) => return self.remote_text(&text, window, cx),
