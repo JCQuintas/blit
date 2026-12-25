@@ -36,6 +36,17 @@ const IDENTIFIER: &str = "dev.jcquintas.blitfin";
 /// password: an address is kept and shown in too many places.
 #[cfg(target_arch = "wasm32")]
 fn main() {
+    // What is to run before anything else (each action's entry in GPUI's list of them),
+    // run once, here. A linker that finds no call to this in what the page calls takes the
+    // program for one that is entered a single time, and runs all of it again at every
+    // call into it: some hundreds of entries at every event and every frame (a third of
+    // what the page did while it played, measured 2026-12; docs/decisions/0071).
+    unsafe extern "C" {
+        fn __wasm_call_ctors();
+    }
+    // SAFETY: the linker makes this function for every program that has such things; it
+    // takes and returns nothing, and nothing ran before it that could depend on them.
+    unsafe { __wasm_call_ctors() };
     app::logging::start(None);
     let asked = web_sys::window().and_then(|window| window.location().search().ok());
     let asked = asked.unwrap_or_default();

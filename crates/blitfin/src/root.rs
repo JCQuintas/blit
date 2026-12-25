@@ -789,6 +789,7 @@ impl Render for Root {
                 .flex()
                 .flex_col()
                 .gap(sized(2.))
+                .text_color(rgb(theme::TEXT))
                 .children(
                     (!header.is_empty())
                         .then(|| div().font_weight(FontWeight::BOLD).child(header.clone())),

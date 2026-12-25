@@ -15,7 +15,7 @@ use std::{
 use url::Url;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
 use web_sys::{
-    AutoKeyword, Document, EventTarget, HtmlTrackElement, HtmlVideoElement, TextTrackMode,
+    AutoKeyword, Document, EventTarget, HtmlTrackElement, HtmlVideoElement, TextTrackMode, VttCue,
 };
 use web_time::Instant;
 
@@ -108,6 +108,8 @@ struct Element {
     shown: Cell<Option<usize>>,
     /// How much of the bottom of the picture the window draws over, of its height.
     covered: Cell<f32>,
+    /// The lines that showed when those that show were last told their place.
+    told: RefCell<Vec<VttCue>>,
     /// How many times as big as a browser draws them the subtitles are to be.
     scale: Cell<f32>,
     look: Cell<player::SubtitleLook>,
@@ -190,13 +192,18 @@ impl Element {
     /// The same for the lines that show now only (`shown_only`), told twice over. Chromium
     /// draws a line where it was told to only if it was told while the line showed: one
     /// placed before its time is drawn at the very bottom, under the controls (seen
-    /// 2026-12 in a page with no window). So each is told again as it comes.
+    /// 2026-12 in a page with no window). So each is told again as it comes: once, since
+    /// being told is itself a change the browser tells of, and a line told again for that
+    /// is told without end (a million times in ten seconds, seen the same month, with the
+    /// page too busy to keep time).
     fn place_lines(&self, shown_only: bool) {
         // Lines are counted from the bottom, the last being -1, and a line is no less than
         // a twentieth of the picture's height: so big are the letters by WebVTT's rules,
         // times what was asked for.
         let line = 0.05 * f64::from(self.scale.get());
         let lines = (f64::from(self.covered.get()) / line).ceil();
+        // The lines that show now: the next time says which of them came since.
+        let mut showing = Vec::new();
         for subtitles in self.subtitles.borrow().iter() {
             // Subtitles that are off have no lines to speak of.
             let cues = subtitles.track().and_then(|text| {
@@ -213,7 +220,10 @@ impl Element {
                 let Some(cue) = cues.get(at) else {
                     continue;
                 };
-                if lines > 0. {
+                let told = shown_only && self.told.borrow().contains(&cue);
+                if told {
+                    // It showed already when lines were last told their place.
+                } else if lines > 0. {
                     // Told something else first: the same place again is nothing told.
                     if shown_only {
                         cue.set_line_auto_keyword(AutoKeyword::Auto);
@@ -222,7 +232,13 @@ impl Element {
                 } else {
                     cue.set_line_auto_keyword(AutoKeyword::Auto);
                 }
+                if shown_only {
+                    showing.push(cue);
+                }
             }
+        }
+        if shown_only {
+            self.told.replace(showing);
         }
     }
 
@@ -479,6 +495,7 @@ impl HtmlPlayer {
                 subtitles: RefCell::new(Vec::new()),
                 shown: Cell::new(None),
                 covered: Cell::new(0.),
+                told: RefCell::new(Vec::new()),
                 scale: Cell::new(1.),
                 look: Cell::new(player::SubtitleLook::default()),
                 sized: RefCell::new(None),
