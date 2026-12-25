@@ -128,7 +128,9 @@ Jellyfin client on GPUI (desktop + web).
   of it, each in a player that does what the group says: leaving that player (`escape`)
   leaves the group playing. A group's members are users, so trying it takes two of them
   (`guest` is the second); `node web/together.mjs` does, in two browsers without windows,
-  and says how far apart the two play.
+  and says how far apart the two play, and `BLITFIN_TEST_SERVER=http://127.0.0.1:8096
+  cargo test -p blitfin --test together` does with two of mpv itself, playing into
+  nothing.
   In a library the list has "Filter" and "Sort" third and fourth (`m down down enter`):
   "Filter" lists what narrows the library, each row the way to its list, the first row
   taking all of it away (docs/decisions/0067).

@@ -19,6 +19,9 @@ use web_time::Instant;
 
 /// How far from the group playback may be and still count as with it.
 const IN_STEP: Duration = Duration::from_millis(100);
+/// How far from where the group stands a member that stands may be: less than a picture
+/// of any film lasts, so that all look at the same one.
+const AT_REST: Duration = Duration::from_millis(20);
 /// How far from where the group goes on playback may be without going there first.
 const NEAR: Duration = Duration::from_millis(400);
 /// From how far off playback goes to where the group is in one step. Nearer than that it
@@ -176,8 +179,9 @@ impl GroupAuthority {
             }
             GroupAct::Pause => {
                 ctx.apply(PlaybackCommand::Pause);
-                // Everybody stands at the same picture.
-                if far(here, position, IN_STEP) {
+                // Everybody stands at the same picture: each played on for as long as
+                // the word took to get to it.
+                if far(here, position, AT_REST) {
                     ctx.apply(PlaybackCommand::Seek(position));
                 }
             }

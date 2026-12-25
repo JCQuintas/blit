@@ -55,6 +55,10 @@ web-sys = { version = "0.3", features = [
 ] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+# mpv itself, for the test of two of them in one group (`tests/together.rs`), and what
+# that test's own main needs.
+player-mpv = { path = "../player-mpv" }
+tokio = { version = "1", features = ["macros", "rt"] }
 # The sign-in form is driven in tests through GPUI's own test window.
 gpui = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b7dd64dba7b898dcce325ec5ef79b0d11", features = [
     "test-support",

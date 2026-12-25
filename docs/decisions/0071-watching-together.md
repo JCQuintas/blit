@@ -129,6 +129,19 @@ what follows true):
     apart the two are, and fails beyond half a second. On 2026-12-25: between 0 and 40
     milliseconds at every step (Chromium 159 on macOS, both on one machine).
 
+- 2026-12-25: the same with mpv itself (`crates/blitfin/tests/together.rs`, skipped
+  without `BLITFIN_TEST_SERVER`): two users, each a session with the group's authority
+  over an mpv that plays into nothing, and the real server between them. One picks the
+  long film, pauses; the other plays on and goes two minutes in. Run three times: 0 to
+  12 milliseconds apart while playing, also after the seek, and at the very same picture
+  when paused. What stands between the server and a session there is the test's own; the
+  program's is what the browsers try.
+  - It showed two members paused up to an eighth of a second apart: each plays on for as
+    long as the word to pause takes to get to it, and only one further than a tenth of a
+    second from the group's place went there. A member that is told to pause goes to the
+    group's place now unless it is within 20 milliseconds of it, as the server's own
+    client always does.
+
 ### What it brought up in the page
 
 Two things that had nothing to do with groups made two pages unable to keep time, and were
@@ -149,11 +162,12 @@ found by the check above:
 
 ## Not tried
 
-- **The programs themselves in a group** (mpv, not a browser): what the authority does to
-  a player is tested against a pretend one (`crates/player/tests/group.rs`) and through
-  the window (`app`'s test of `play_as_told`), and the server's side by the live test; two
-  windows of the real program in one group nobody has seen. It is in
-  `docs/qa-checklist.md`.
+- **Two windows of the program itself in one group.** Its parts are tried: mpv under the
+  group's authority with a real server (above), the window's side with a pretend player
+  (`app`'s test of `play_as_told`), and all of Blitfin's own in two browsers. The program
+  whole, with its picture and its sound, by ear, is in `docs/qa-checklist.md`.
+- **A member that has to wait for data** in earnest: the authority's part is tested with a
+  pretend player, and happened by accident in the browsers before the page kept time.
 - More than two members, members far from the server, a member whose connection is slow
   in earnest, and a controller's buttons on the new lists (they are the lists every other
   row uses).

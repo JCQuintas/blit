@@ -701,6 +701,7 @@ dependencies = [
  "log",
  "platform",
  "player",
+ "player-mpv",
  "store",
  "tokio",
  "tokio-tungstenite",

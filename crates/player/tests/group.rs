@@ -221,6 +221,13 @@ fn a_pause_and_a_place_to_go_to_are_done_at_once() {
     // Where it stands is where the group stands: nothing but the pause.
     member.told(2050, member.group(GroupAct::Pause, 2050, 2050));
     assert_eq!(member.calls(), [Call::SetPaused(true)]);
+    // A picture or two from where it last said it was is somewhere else, when everybody
+    // is to look at the same one.
+    member.told(2060, member.group(GroupAct::Pause, 1940, 2060));
+    assert_eq!(
+        member.calls(),
+        [Call::SetPaused(true), Call::Seek(ms(1940))]
+    );
     // Paused somewhere else, it goes to where everybody stands.
     member.told(2100, member.group(GroupAct::Pause, 1500, 2100));
     assert_eq!(
