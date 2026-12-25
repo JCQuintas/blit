@@ -4,6 +4,8 @@ Status: accepted (2026-12-11). Not in the plan, which knew one program. Blit is 
 its own (ADR 0016), and one that is started from the Finder is started with nothing: until
 now it then said how it is used and ended (ADR 0052, why Blit was not packaged).
 
+ADR 0067 changed what Blit starts with: a line and a button for the system's dialog. The list is for a folder and for a controller.
+
 ## Decision
 
 - **Started with nothing, or with a folder, Blit shows a list**: that folder's folders

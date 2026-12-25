@@ -1,16 +1,58 @@
-//! Blit's window: the list of files to pick from, or the player with what was picked or
+//! Blit's window: with nothing to play, a place to drop a file on and a button for the
+//! system's own dialog (docs/decisions/0067); for a controller, which cannot work that
+//! dialog, and for a folder, the list of files; or the player with what was picked or
 //! handed over.
 
 use crate::{
     direct::{Direct, Start},
     files::{self, Files, Picked},
 };
-use app::{Back, Check, Finished, PlayerOptions, PlayerView};
+use app::{Back, Check, PlayerOptions, PlayerView, pad, size::sized, theme};
 use futures::StreamExt as _;
-use gpui::{Context, Entity, ExternalPaths, Subscription, Task, Window, div, prelude::*};
+use gpui::{
+    App, Context, Entity, ExternalPaths, FocusHandle, KeyBinding, Menu, MenuItem,
+    PathPromptOptions, Subscription, Task, Window, actions, div, prelude::*, rgb,
+};
 use platform::storage::FileValues;
 use std::path::PathBuf;
 use url::Url;
+
+actions!(
+    blit,
+    [
+        /// Asks for a file to play with the system's own dialog.
+        OpenFile,
+        /// Shows the program's own list of files, which a controller can work.
+        Browse
+    ]
+);
+
+/// The key context of the screen that has nothing to play.
+const CONTEXT: &str = "Welcome";
+
+/// The key that asks for a file, anywhere in the program: the one every program has for it.
+const OPEN_KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-o"
+} else {
+    "ctrl-o"
+};
+
+fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new(OPEN_KEY, OpenFile, None),
+        KeyBinding::new("enter", OpenFile, Some(CONTEXT)),
+        KeyBinding::new("space", OpenFile, Some(CONTEXT)),
+        // A controller's buttons (`app::pad`).
+        KeyBinding::new("padaccept", Browse, Some(CONTEXT)),
+        KeyBinding::new("padstart", Browse, Some(CONTEXT)),
+    ]);
+    // Where a program's commands are looked for on a Mac: the menu bar.
+    app::menu_bar(
+        "Blit",
+        vec![Menu::new("File").items([MenuItem::action("Open…", OpenFile)])],
+        cx,
+    );
+}
 
 /// Where Blit keeps the little that it keeps, which is how loud it plays:
 /// `BLIT_CONFIG_DIR`, or the place the system has for such things.
@@ -25,6 +67,8 @@ fn settings_dir() -> Option<PathBuf> {
 }
 
 enum Screen {
+    /// Nothing to play, and nothing asked for.
+    Welcome,
     Files {
         files: Entity<Files>,
         _picked: Subscription,
@@ -32,7 +76,7 @@ enum Screen {
     Playing {
         player: Entity<PlayerView>,
         /// Hears the player being left. `None` where there is nowhere to go back to.
-        _left: Option<[Subscription; 2]>,
+        _left: Option<Subscription>,
     },
 }
 
@@ -43,6 +87,12 @@ pub(crate) struct Root {
     folder: PathBuf,
     /// The file that plays, for the list to be on afterwards.
     played: Option<PathBuf>,
+    /// Leaving the player goes to the list: what plays was picked there.
+    listed: bool,
+    /// The system's dialog is open. In a scripted run, which opens none: it was asked for.
+    asking: bool,
+    /// Where the keys are while there is nothing to play.
+    focus: FocusHandle,
     _given: Task<()>,
 }
 
@@ -54,7 +104,9 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> Self {
         files::bind_keys(cx);
+        bind_keys(cx);
         let scripted = check.is_some();
+        let focus = cx.focus_handle();
         // A scripted run plays as it always does, and leaves what is kept alone.
         if !scripted {
             match settings_dir() {
@@ -87,6 +139,10 @@ impl Root {
             }
         });
         let (screen, folder, played) = match start {
+            Start::Nothing => {
+                window.focus(&focus, cx);
+                (Screen::Welcome, Start::usual_folder(), None)
+            }
             Start::Folder(folder) => (Self::list(folder.clone(), None, window, cx), folder, None),
             // Asked for on the command line: played, and that is all, as ever.
             Start::Play(url) => {
@@ -96,11 +152,67 @@ impl Root {
             }
         };
         Self {
+            listed: matches!(screen, Screen::Files { .. }),
             screen,
             scripted,
             folder,
             played,
+            asking: false,
+            focus,
             _given,
+        }
+    }
+
+    /// Asks for a file with the system's own dialog, and plays what is picked there. Where
+    /// the system has none to show, the list is what there is.
+    fn ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A scripted run asks nobody: `BLIT_PICK` says what would have been picked.
+        if self.scripted {
+            self.asking = true;
+            if let Some(path) = std::env::var_os("BLIT_PICK").map(PathBuf::from) {
+                self.given(move || Start::of_path(&path), window, cx);
+            }
+            return;
+        }
+        // One dialog at a time.
+        if std::mem::replace(&mut self.asking, true) {
+            return;
+        }
+        let asked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let answered = asked.await;
+            this.update_in(cx, |this, window, cx| {
+                this.asking = false;
+                match answered {
+                    Ok(Ok(Some(picked))) => {
+                        if let Some(path) = picked.into_iter().next() {
+                            this.given(move || Start::of_path(&path), window, cx);
+                        }
+                    }
+                    // Thought better of.
+                    Ok(Ok(None)) => {}
+                    Ok(Err(_)) | Err(_) => {
+                        log::warn!("the system showed no dialog to pick a file with");
+                        this.browse(window, cx);
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Shows the list of files, where films usually are. Not over what plays.
+    fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.screen, Screen::Welcome) {
+            self.folder = Start::usual_folder();
+            self.screen = Self::list(self.folder.clone(), None, window, cx);
+            cx.notify();
         }
     }
 
@@ -135,24 +247,26 @@ impl Root {
         };
         let source = Box::new(Direct::new(url));
         let player = cx.new(|cx| PlayerView::new(source, options, window, cx));
+        // Played to its end, it stays, on its last picture, to be played again or left
+        // (docs/decisions/0067): nothing here goes anywhere unasked.
         let _left = back.then(|| {
-            [
-                cx.subscribe_in(&player, window, |this, _, _: &Back, window, cx| {
-                    this.leave(window, cx);
-                }),
-                // When it has played to its end there is nothing to look at here.
-                cx.subscribe_in(&player, window, |this, _, _: &Finished, window, cx| {
-                    this.leave(window, cx);
-                }),
-            ]
+            cx.subscribe_in(&player, window, |this, _, _: &Back, window, cx| {
+                this.leave(window, cx);
+            })
         });
         Screen::Playing { player, _left }
     }
 
-    /// Back from the player to the list, on what played.
+    /// Back from the player to where what played was picked: the list, on it, or the
+    /// screen with nothing to play.
     fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Dropping the player ends playback.
-        self.screen = Self::list(self.folder.clone(), self.played.take(), window, cx);
+        self.screen = if self.listed {
+            Self::list(self.folder.clone(), self.played.take(), window, cx)
+        } else {
+            window.focus(&self.focus, cx);
+            Screen::Welcome
+        };
         cx.notify();
     }
 
@@ -169,12 +283,21 @@ impl Root {
         cx.spawn_in(window, async move |this, cx| {
             let found = found.await;
             this.update_in(cx, |this, window, cx| match found {
+                // Nothing is never found.
+                Ok(Start::Nothing) => {}
                 Ok(Start::Folder(folder)) => {
                     this.folder = folder.clone();
                     this.screen = Self::list(folder, None, window, cx);
                     cx.notify();
                 }
                 Ok(Start::Play(url)) => {
+                    // Back from it goes to the list if that is where it was picked, or
+                    // where what it takes the place of was.
+                    this.listed = match this.screen {
+                        Screen::Welcome => false,
+                        Screen::Files { .. } => true,
+                        Screen::Playing { .. } => this.listed,
+                    };
                     let (folder, played) = beside(&url);
                     this.folder = folder.unwrap_or_else(|| this.folder.clone());
                     this.played = played;
@@ -194,6 +317,11 @@ impl Root {
     /// if the list has something in it.
     fn check(&mut self, cx: &mut Context<Self>) -> bool {
         match &self.screen {
+            // Nothing moves here and nothing is listed: it is there, which is all.
+            Screen::Welcome => {
+                println!("check: screen=welcome asked={}", self.asking);
+                true
+            }
             Screen::Files { files, .. } => {
                 let files = files.read(cx);
                 println!("check: screen=files {}", files.summary());
@@ -213,21 +341,77 @@ fn beside(url: &Url) -> (Option<PathBuf>, Option<PathBuf>) {
     (folder.map(PathBuf::from), file)
 }
 
+impl Root {
+    /// What there is with nothing to play: where to drop a file, and the button that asks
+    /// for one. One thing said and one thing to press, as such a screen has them wherever
+    /// people know it from.
+    fn welcome(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        // The button does what whoever presses it can go on with: the system's dialog for
+        // a pointer or the keys, the program's own list for a controller.
+        let open = div()
+            .id("open")
+            .debug_selector(|| "open".to_owned())
+            .h(sized(36.))
+            .px_4()
+            .flex()
+            .items_center()
+            .rounded_md()
+            .bg(rgb(theme::ACCENT_FILL))
+            .text_color(rgb(theme::WHITE))
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(theme::ACCENT_FILL_OVER)))
+            .active(|style| style.bg(rgb(theme::ACCENT_DIM)))
+            .child("Open…")
+            .on_click(cx.listener(|this, _, window, cx| this.ask(window, cx)));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_4()
+            .bg(rgb(theme::GROUND))
+            // Held over the window, a file shows that it would be taken.
+            .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(rgb(theme::RAISED)))
+            .key_context(CONTEXT)
+            .track_focus(&self.focus)
+            .child(
+                div()
+                    .text_lg()
+                    .text_color(rgb(theme::TEXT))
+                    .child("Drop a file here to play it"),
+            )
+            .child(open)
+            // Said to somebody at a controller only: its button does another thing than
+            // the click, and nothing else here says so.
+            .children(app::legend::line(
+                &[(pad::Button::Accept, "browse folders")],
+                &[],
+                cx,
+            ))
+            .into_any_element()
+    }
+}
+
 impl Render for Root {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Each screen paints its own background: under the player there must be none where
         // the picture shows through the window.
         let screen = match &self.screen {
+            Screen::Welcome => self.welcome(cx),
             Screen::Files { files, .. } => files.clone().into_any_element(),
             Screen::Playing { player, .. } => player.clone().into_any_element(),
         };
         // A file dropped anywhere on the window is played, a folder listed.
-        div().size_full().child(screen).on_drop(cx.listener(
-            |this, dropped: &ExternalPaths, window, cx| {
+        div()
+            .size_full()
+            .child(screen)
+            .on_action(cx.listener(|this, _: &OpenFile, window, cx| this.ask(window, cx)))
+            .on_action(cx.listener(|this, _: &Browse, window, cx| this.browse(window, cx)))
+            .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
                 if let Some(path) = dropped.paths().first().cloned() {
                     this.given(move || Start::of_path(&path), window, cx);
                 }
-            },
-        ))
+            }))
     }
 }

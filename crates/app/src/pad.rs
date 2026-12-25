@@ -259,13 +259,6 @@ pub fn legend(says: &[(Button, &str)], cx: &App) -> Option<String> {
     Some(parts.join("   "))
 }
 
-/// What to press for something, for a card to say: `button` as the controller last used
-/// has it printed, or `key` while no controller has been used.
-pub fn press_name(button: Button, key: &'static str, cx: &App) -> &'static str {
-    cx.try_global::<InUse>()
-        .map_or(key, |in_use| in_use.0.label(button))
-}
-
 /// There while a button's press is on its way as a key, to tell it from a keyboard's.
 struct Arriving;
 
@@ -280,23 +273,6 @@ pub fn key_pressed(window: &mut Window, cx: &mut App) {
     if cx.has_global::<InUse>() {
         cx.remove_global::<InUse>();
         window.refresh();
-    }
-    if !cx.has_global::<KeysInUse>() {
-        cx.set_global(KeysInUse);
-        window.refresh();
-    }
-}
-
-/// There from a key of a keyboard being pressed until the pointer moves: over a picture,
-/// what the keys do is said only to somebody at the keys ([`pointer_moved`]).
-pub struct KeysInUse;
-
-impl gpui::Global for KeysInUse {}
-
-/// The pointer moved: whoever is there is not at the keys.
-pub fn pointer_moved(cx: &mut App) {
-    if cx.has_global::<KeysInUse>() {
-        cx.remove_global::<KeysInUse>();
     }
 }
 

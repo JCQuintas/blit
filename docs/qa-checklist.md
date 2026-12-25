@@ -513,6 +513,23 @@ signing out and of one button's name. Not on Linux.
 - [ ] Open a big library on a slow server: the sign turns where the cards will be, with
   "asking the server" (seen, with the server held still). An empty library: "nothing here"
   in the middle (the words seen for a search alone).
+- [ ] Start Blit with nothing (0067): a line and "Open…". Click it, and press `cmd-o`
+  (`ctrl-o`): the system's dialog. Pick a file: it plays. Give up in the dialog: nothing
+  happens, and it can be asked for again. On Linux without a portal for it: the list of
+  files comes.
+- [ ] Hold a file over Blit's window (0067): the window lights. Drop it: it plays. Drop one
+  while another plays. Drop a folder: its list.
+- [ ] Let a file play to its end in Blit (0067): the last picture stays, with the bar and
+  "play again". `space` plays it from the start. `escape` goes back to where it was picked:
+  the line and the button, or the list.
+- [ ] On a Mac, the menu bar (0067): "Quit", "Open…" in Blit, "Close", "Keyboard
+  Shortcuts", each with its key beside it, each doing it. `cmd-q` and `cmd-w`; on Linux
+  `ctrl-q` and `ctrl-w`.
+- [ ] No line of keys anywhere until `?` (0067): then it is there, ends with how to hide
+  it, and stays through other screens until `?` again. With a controller: its line, short,
+  and no key's name anywhere. Back at the keys: gone.
+- [ ] In a library, "Filter" and "Sort" (0067): pick a genre, a year, "unwatched"; the word
+  at the top says which, lit. Its first row takes all of it away.
 
 ## The icons (0059)
 

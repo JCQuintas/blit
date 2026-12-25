@@ -34,35 +34,26 @@ actions!(
 );
 
 /// What a controller's buttons do in the player, for the line that says so
-/// (`pad::legend`): what is needed most first, the way out among it. "pause" is said as
-/// "play" while nothing moves (`PlayerView::heading`).
-pub(crate) const PAD_LEGEND: [(crate::pad::Button, &str); 9] = {
+/// (`pad::legend`). Few: only what the buttons do here that they do not do everywhere.
+/// That one accepts, here pauses, and one goes back is known of any controller
+/// (docs/decisions/0067); the rest of the buttons do what the bar's buttons do.
+pub(crate) const PAD_LEGEND: [(crate::pad::Button, &str); 3] = {
     use crate::pad::Button as B;
     [
-        (B::Accept, "pause"),
-        (B::Back, "back"),
         (B::West, "subtitles"),
         (B::North, "audio"),
         (B::Select, "options"),
-        (B::LeftBumper, "previous"),
-        (B::RightBumper, "next"),
-        (B::LeftStick, "sound"),
-        (B::RightStick, "full screen"),
     ]
 };
 
-/// And while one of the player's lists is open.
-pub(crate) const PAD_LIST_LEGEND: [(crate::pad::Button, &str); 2] = [
-    (crate::pad::Button::Accept, "pick"),
-    (crate::pad::Button::Back, "close"),
-];
+/// And while one of the player's lists is open: nothing, where accept picks and back
+/// closes.
+pub(crate) const PAD_LIST_LEGEND: [(crate::pad::Button, &str); 0] = [];
 
 /// And while the list is on a row of steps, such as the size of subtitles.
-pub(crate) const PAD_STEPS_LEGEND: [(crate::pad::Button, &str); 4] = [
+pub(crate) const PAD_STEPS_LEGEND: [(crate::pad::Button, &str); 2] = [
     (crate::pad::Button::Left, "smaller"),
     (crate::pad::Button::Right, "bigger"),
-    (crate::pad::Button::Accept, "next size"),
-    (crate::pad::Button::Back, "close"),
 ];
 
 /// And while a stretch of what plays can be skipped: accept does that, start still pauses.
@@ -99,11 +90,9 @@ pub(crate) const KEYS_SPEED_LEGEND: [(&str, &str); 3] = [
     ("enter", "next speed"),
     ("esc", "close"),
 ];
-pub(crate) const PAD_SPEED_LEGEND: [(crate::pad::Button, &str); 4] = [
+pub(crate) const PAD_SPEED_LEGEND: [(crate::pad::Button, &str); 2] = [
     (crate::pad::Button::Left, "slower"),
     (crate::pad::Button::Right, "faster"),
-    (crate::pad::Button::Accept, "next speed"),
-    (crate::pad::Button::Back, "close"),
 ];
 
 /// The key context of the player window's root.
@@ -158,6 +147,7 @@ pub(crate) fn bind(cx: &mut App) {
         KeyBinding::new("padrt", StepForward, context),
         KeyBinding::new("padls", ToggleMute, context),
         KeyBinding::new("padrs", ToggleFullscreen, context),
+        KeyBinding::new(crate::legend::KEY, crate::legend::ShowKeys, context),
     ]);
     // After the player's own: these take the button that accepts from pausing while there
     // is something to skip.
@@ -183,5 +173,6 @@ pub(crate) fn bind(cx: &mut App) {
         KeyBinding::new("padwest", SubtitlesList, list),
         KeyBinding::new("padnorth", AudioList, list),
         KeyBinding::new("padselect", QualityList, list),
+        KeyBinding::new(crate::legend::KEY, crate::legend::ShowKeys, list),
     ]);
 }

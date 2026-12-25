@@ -50,6 +50,7 @@ const PAUSED_FOR_CACHE: u64 = 3;
 const SPEED: u64 = 4;
 const TRACK_LIST: u64 = 5;
 const AUDIO_OUT: u64 = 6;
+const EOF_REACHED: u64 = 7;
 
 /// What is handed on undecoded when that is asked for: all that mpv can wrap for a digital
 /// link. Where the audio device refuses one of them, mpv decodes that as before.
@@ -151,6 +152,11 @@ impl MpvPlayer {
             ("prefetch-playlist", "yes"),
             // Decode on the GPU where mpv knows that to be reliable.
             ("hwdec", "auto-safe"),
+            // The last picture stays when the last file ends, as in the players people know
+            // (docs/decisions/0067): mpv would go to nothing. Not paused for it: what is
+            // played next plays.
+            ("keep-open", "yes"),
+            ("keep-open-pause", "no"),
         ];
         options.extend_from_slice(extra);
         // mpv's own helpers, written in Lua: its statistics, its console, its menus and the
@@ -182,6 +188,8 @@ impl MpvPlayer {
         core.observe(TRACK_LIST, "track-list", Watch::Change)
             .map_err(PlayerError)?;
         core.observe(AUDIO_OUT, "audio-out-params/format", Watch::Change)
+            .map_err(PlayerError)?;
+        core.observe(EOF_REACHED, "eof-reached", Watch::Flag)
             .map_err(PlayerError)?;
         // mpv's passing remarks only when somebody listens at that level; they are many.
         core.request_log(log::log_enabled!(target: "mpv", log::Level::Info))
@@ -618,14 +626,25 @@ impl<'a> EventLoop<'a> {
                     tracks: self.tracks.clone(),
                 });
             }
-            Event::EndFile(reason) => {
-                self.loaded = false;
-                {
-                    // What was still to be added was for this file.
-                    let mut adding = lock(&self.shared.adding);
-                    adding.waiting.clear();
-                    adding.forgotten = adding.in_flight;
+            // The last file came to its end and mpv keeps its last picture, which it says
+            // in this way and not as the end of a file: said on as that all the same. What
+            // mpv says of the file when it does let go of it finds nothing loaded, and the
+            // session takes an end while nothing plays for the end of what was replaced.
+            Event::Property {
+                id: EOF_REACHED,
+                value: Value::Flag(true),
+            } if self.loaded => {
+                // Where it ended, which the last report at its interval fell short of.
+                if let Some(pos) = self.core.get_f64("time-pos").and_then(seconds) {
+                    self.position(pos, true, emit);
                 }
+                self.unloaded();
+                emit(PlayerEvent::EndOfFile {
+                    reason: EndReason::Eof,
+                });
+            }
+            Event::EndFile(reason) => {
+                self.unloaded();
                 let reason = match reason {
                     ffi::EndReason::Eof => EndReason::Eof,
                     ffi::EndReason::Stopped => EndReason::Stopped,
@@ -731,6 +750,14 @@ impl<'a> EventLoop<'a> {
             }
             _ => {}
         }
+    }
+
+    /// Nothing is loaded any more: what was still to be added was for that file.
+    fn unloaded(&mut self) {
+        self.loaded = false;
+        let mut adding = lock(&self.shared.adding);
+        adding.waiting.clear();
+        adding.forgotten = adding.in_flight;
     }
 
     /// Keeps the snapshot exact and reports the position, at intervals unless `now`.

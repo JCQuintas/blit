@@ -7,6 +7,8 @@ not seen the first (25 of 40; the last section). It changes how screens say what
 and where a pointer can do it. It changes no look: the colours, the font and the shapes
 are the ones there were.
 
+ADR 0067 changed when the line of keys shows: to somebody at a controller, and at the keys only when asked (`?`).
+
 ## Decision
 
 - **Colours go by name.** `crates/app/src/theme.rs` has them, and no screen writes one out.

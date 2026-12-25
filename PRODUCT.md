@@ -106,7 +106,9 @@ Jellyfin code.
 ## Product Principles
 
 1. **Couch and desk are equal.** Whatever can be done can be done with a controller, with
-   keys and with a pointer, and the screen says how.
+   keys and with a pointer. The screen says how to somebody at a controller, in few words,
+   and to somebody at the keys when they ask (`?`): nothing that says what to press stands
+   there unasked (docs/decisions/0067).
 2. **Two programs, one core.** What is not about a server belongs to the player and works
    without one. Blit never learns of Jellyfin.
 3. **Light is the point.** Drawn natively, no web view. What costs memory, time to start

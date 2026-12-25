@@ -6,22 +6,22 @@ use player::LoadRequest;
 use std::path::{Path, PathBuf};
 use url::Url;
 
-/// What there is to begin with: a folder to list, or something to play.
+/// What there is to begin with: nothing, a folder to list, or something to play.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Start {
+    Nothing,
     Folder(PathBuf),
     Play(Url),
 }
 
 impl Start {
-    /// From the program's arguments: one file, folder or address, or nothing, which is the
-    /// folder films are usually in.
+    /// From the program's arguments: one file, folder or address, or nothing.
     pub fn from_args(args: &[String]) -> Result<Self, String> {
         if let Some(option) = args.iter().find(|arg| arg.starts_with("--")) {
             return Err(format!("unknown option {option}"));
         }
         match args {
-            [] => Ok(Self::Folder(Self::usual_folder())),
+            [] => Ok(Self::Nothing),
             [one] => Self::of(one),
             [_, extra, ..] => Err(format!("unexpected argument {extra:?}")),
         }
@@ -177,7 +177,7 @@ mod tests {
         let handed = Url::from_file_path(HERE).unwrap();
         assert_eq!(from(&[handed.as_str()]), Ok(Start::Folder(here)));
         // With nothing asked for there is a folder to list all the same.
-        assert!(matches!(from(&[]), Ok(Start::Folder(_))));
+        assert_eq!(from(&[]), Ok(Start::Nothing));
     }
 
     #[test]

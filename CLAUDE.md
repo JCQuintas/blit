@@ -62,9 +62,14 @@ Jellyfin client on GPUI (desktop + web).
 - libmpv has to be installed (`brew install mpv`; `libmpv-dev` on Debian and Ubuntu), and on
   Linux libudev to build (`libudev-dev`), for game controllers.
 - Two programs (docs/decisions/0016). Blit, the player: `cargo run -p blit -- <file or address>`.
-  Given a folder, or nothing, it lists what there is to play there, to pick from
-  (docs/decisions/0053; its keys are in `crates/blit/src/files.rs`, and a scripted run then
-  says `screen=files`).
+  Given nothing, it shows a line and a button: a file dropped on the window plays, and
+  "Open…" (`enter`, or `cmd-o` from anywhere, `ctrl-o` off macOS) asks for one in the
+  system's own dialog (docs/decisions/0067). A scripted run then says `screen=welcome` and
+  shows no dialog: `asked=true` once it was asked for, and `BLIT_PICK=<file>` is what
+  would have been picked. Given a folder, or to somebody at a controller (`pad:accept`
+  there), it lists what there is to play, to pick from (docs/decisions/0053; its keys are
+  in `crates/blit/src/files.rs`, and a scripted run then says `screen=files`). What plays
+  to its end stays, on its last picture.
   Blitfin, the Jellyfin client: `cargo run -p blitfin` shows a form to sign in the first
   time, by name and password or by a code that somebody signed in lets in, and goes back
   to that server afterwards (docs/decisions/0019, 0028, 0038). "Switch user" at home
@@ -97,9 +102,13 @@ Jellyfin client on GPUI (desktop + web).
   grid's in `crates/blitfin/src/browse.rs`. There `m` opens
   the list of more, and `ctrl-shift-o` asks before it signs out, as `w` does on a series
   before it marks all of it: `down enter` after either (docs/decisions/0057). The list of
-  more has "Size" third from its end (`m end up up`, then `left`, `right` or `enter`):
+  more has "Size" fourth from its end (`m end up up up`, then `left`, `right` or `enter`):
   how big everything is drawn, in six steps (docs/decisions/0058); the form to sign in has
   it as `cmd--` and `cmd-=` (`ctrl` off macOS), and `cmd-e` there shows the password.
+  In a library the list has "Filter" and "Sort" third and fourth (`m down down enter`):
+  "Filter" lists what narrows the library, each row the way to its list, the first row
+  taking all of it away (docs/decisions/0067).
+  `?` shows what the keys do where the user is, and puts that away again.
   The form's fields and the search's are `app::field` (docs/decisions/0064): `left`,
   `right`, `home` and `end` move the caret in them, so in a search (`/`) they go over the
   cards only after `down` or `enter` took the keys out of the field (`up` from the first
@@ -183,6 +192,13 @@ Jellyfin client on GPUI (desktop + web).
   (docs/decisions/0058). A line one pixel thin is the exception. What the keys
   or a controller's buttons do on a screen is said by `legend::line` (`crates/app/src/legend.rs`),
   and whatever a key does there has something to click as well (docs/decisions/0057).
+  That line is there for somebody at a controller, and for somebody at the keys only once
+  they ask (`legend::KEY`, which a screen binds in its own context): nothing that says
+  what to press stands on a screen unasked, a key's name is not written on a button
+  (`legend::press` is a controller's, while one is in use), and nothing over a picture
+  says that it plays (docs/decisions/0067). Before a screen is made or made over, what
+  the programs people know do there is looked up, and the system's own is taken where it
+  has one: its dialog for a file, its menu bar (`app::menu_bar`).
   What is typed is typed into `app::field::TextField` (`crates/app/src/field.rs`,
   docs/decisions/0064), which has the caret, the selection, the clipboard and the pointer
   of a place to type: a screen does not gather text from key presses. What can be clicked

@@ -684,11 +684,7 @@ impl SignInForm {
                 .cursor_pointer()
                 .hover(|style| style.text_color(rgb(theme::TEXT)))
                 .child(if revealed { "Hide" } else { "Show" })
-                .child(legend::cap(pad::press_name(
-                    pad::Button::Select,
-                    REVEAL_KEY.1,
-                    cx,
-                )))
+                .children(legend::press(pad::Button::Select, cx))
                 .on_click(cx.listener(|this, _, _, cx| this.reveal(cx)))
         });
         div()
@@ -829,10 +825,12 @@ impl Render for SignInForm {
             } else {
                 "Sign in"
             })
-            // What sends the form off, as "Play" says what plays.
+            // What sends the form off, for somebody at a controller: the keys have enter,
+            // as in every form.
             .children(
                 (!self.busy)
-                    .then(|| legend::cap_on_fill(pad::press_name(pad::Button::Start, "enter", cx))),
+                    .then(|| legend::press_on_fill(pad::Button::Start, cx))
+                    .flatten(),
             )
             .on_click(cx.listener(|this, _, _, cx| this.submit(cx)));
         let quiet = rgb(theme::TEXT_QUIET);
@@ -847,12 +845,7 @@ impl Render for SignInForm {
             .cursor_pointer()
             .hover(|style| style.underline())
             .child("Or with a code (Quick Connect)")
-            // Its key, which nothing else on the form says.
-            .child(legend::cap(pad::press_name(
-                pad::Button::North,
-                "shift enter",
-                cx,
-            )))
+            .children(legend::press(pad::Button::North, cx))
             .on_click(cx.listener(|this, _, _, cx| this.by_code(cx)));
         // A code on screen takes the place of the fields: there is nothing to fill in.
         let waiting = self.code.clone().map(|code| {
@@ -889,7 +882,7 @@ impl Render for SignInForm {
                             .hover(|style| style.bg(rgb(theme::RAISED)))
                             .active(|style| style.bg(rgb(theme::PRESSED)))
                             .child("Give up")
-                            .child(legend::cap(pad::press_name(pad::Button::Back, "esc", cx)))
+                            .children(legend::press(pad::Button::Back, cx))
                             .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
                     ),
             ]
@@ -925,14 +918,15 @@ impl Render for SignInForm {
                     .children(boxes)
             })
         };
-        // How big everything is drawn, in the corner: a television is met here first, and
-        // the list that has this is behind signing in.
-        let sizing = (!typing && !coded).then(|| {
+        // How big everything is drawn, in the corner, for somebody at a controller: a
+        // television is met here first, and the list that has this is behind signing in.
+        // At a desk the keys every program makes things bigger with do it, unsaid.
+        let at_pad = cx.has_global::<pad::InUse>();
+        let sizing = (at_pad && !typing && !coded).then(|| {
             let pick = cx.listener(|_, step: &usize, _, cx| {
                 size::pick_screen(*step, cx);
                 cx.notify();
             });
-            let [smaller, bigger] = SIZE_KEYS.map(|(_, said)| said);
             div()
                 .absolute()
                 .top_3()
@@ -944,16 +938,8 @@ impl Render for SignInForm {
                 .text_color(quiet)
                 .child("Size")
                 .child(size::steps("size-steps", size::picked(cx).screen(), pick))
-                .child(legend::cap(pad::press_name(
-                    pad::Button::LeftBumper,
-                    smaller,
-                    cx,
-                )))
-                .child(legend::cap(pad::press_name(
-                    pad::Button::RightBumper,
-                    bigger,
-                    cx,
-                )))
+                .children(legend::press(pad::Button::LeftBumper, cx))
+                .children(legend::press(pad::Button::RightBumper, cx))
         });
         let form = div()
             .w(sized(360.))
@@ -974,8 +960,10 @@ impl Render for SignInForm {
             // What a controller's buttons do here, once one has been used.
             // The keys need no line: the form says what it takes.
             .children(
-                (cx.has_global::<pad::InUse>() && !typing && !coded)
-                    .then(|| legend::line(says, &[], cx).flex_wrap()),
+                (!typing && !coded)
+                    .then(|| legend::line(says, &[], cx))
+                    .flatten()
+                    .map(|line| line.flex_wrap()),
             )
             .child(
                 div()

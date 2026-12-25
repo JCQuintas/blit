@@ -38,6 +38,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("end", Last, context),
         KeyBinding::new("pageup", PageUp, context),
         KeyBinding::new("pagedown", PageDown, context),
+        KeyBinding::new(legend::KEY, legend::ShowKeys, context),
         // A controller's buttons (`app::pad`); its ways to move are the arrow keys.
         KeyBinding::new("padaccept", Open, context),
         KeyBinding::new("padback", Parent, context),
@@ -348,6 +349,9 @@ impl Render for Files {
             .on_action(cx.listener(|this, _: &First, _, cx| this.move_to(0, cx)))
             .on_action(cx.listener(|this, _: &Last, _, cx| this.move_to(usize::MAX, cx)))
             .on_action(cx.listener(|this, _: &Open, _, cx| this.open(cx)))
+            .on_action(cx.listener(|_, _: &legend::ShowKeys, _, cx| {
+                legend::toggle_keys(cx);
+            }))
             .on_action(cx.listener(|this, _: &Parent, _, cx| this.parent(cx)))
             // A pointer's button for going back is the key for it.
             .on_mouse_down(
@@ -399,7 +403,8 @@ impl Render for Files {
                     })),
             )
             .child(div().flex_1().min_h_0().child(body))
-            .child(
+            // For somebody at a controller, or when the keys are asked for.
+            .children(legend::line(&says, &keys, cx).map(|line| {
                 div()
                     .flex_none()
                     .h(sized(32.))
@@ -408,8 +413,8 @@ impl Render for Files {
                     .items_center()
                     .overflow_hidden()
                     .debug_selector(|| "legend".to_owned())
-                    .child(legend::line(&says, &keys, cx)),
-            )
+                    .child(line)
+            }))
     }
 }
 

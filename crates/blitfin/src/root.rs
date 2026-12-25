@@ -765,11 +765,7 @@ impl Render for Root {
                         .hover(|style| style.bg(rgb(theme::ACCENT_FILL_OVER)))
                         .active(|style| style.bg(rgb(theme::ACCENT_DIM)))
                         .child("Go to home")
-                        .child(legend::cap_on_fill(pad::press_name(
-                            pad::Button::Accept,
-                            "enter",
-                            cx,
-                        )))
+                        .children(legend::press_on_fill(pad::Button::Accept, cx))
                         .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx))),
                 )
                 .into_any_element(),

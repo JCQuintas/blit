@@ -98,6 +98,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-shift-o", SignOut, context),
         KeyBinding::new("ctrl-shift-s", SwitchUser, context),
         KeyBinding::new("/", Search, context),
+        KeyBinding::new(legend::KEY, legend::ShowKeys, context),
         KeyBinding::new("o", ChangeOrder, context),
         KeyBinding::new("u", ChangeShown, context),
         KeyBinding::new("g", ChooseGenre, context),
@@ -224,10 +225,7 @@ const GAP: f32 = 16.;
 const EDGE: f32 = 24.;
 
 /// A window less wide than this has no room at the top for a library's choices.
-const NARROW: f32 = 900.;
-/// And one less wide than this has none for the way to a letter beside them: how many
-/// items there are would be cut short for it.
-const ROOMY: f32 = 1040.;
+const NARROW: f32 = 640.;
 
 /// How many items are asked for at a time.
 const PAGE: usize = 100;
@@ -640,6 +638,9 @@ fn shown_label(only: Only) -> &'static str {
 /// down by, out of those it has; a letter to go to; or one of the things there is to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pick {
+    /// What a library is narrowed down by, each to pick: its rows lead to the lists of
+    /// genres, of years and of which items show (docs/decisions/0067).
+    Filter,
     Genre,
     Year,
     Letter,
@@ -659,9 +660,8 @@ enum Pick {
 enum Opt {
     Search,
     Letter,
-    Genre,
-    Year,
-    Shown,
+    /// What the library is narrowed down by: the way to the list of that.
+    Filter,
     Order,
     FromStart,
     /// Intros, credits and the like are skipped unasked from here on.
@@ -672,22 +672,24 @@ enum Opt {
     SkipAsked,
     /// How big everything is drawn: a row of steps (docs/decisions/0058).
     Size,
+    /// What the keys do, said along the bottom from here on, or no longer: where that is
+    /// found by somebody who does not know its key (docs/decisions/0067).
+    Keys,
     Switch,
     SignOut,
 }
 
 impl Opt {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 11] = [
         Self::Search,
         Self::Letter,
-        Self::Genre,
-        Self::Year,
-        Self::Shown,
+        Self::Filter,
         Self::Order,
         Self::FromStart,
         Self::SkipUnasked,
         Self::SkipAsked,
         Self::Size,
+        Self::Keys,
         Self::Switch,
         Self::SignOut,
     ];
@@ -696,16 +698,15 @@ impl Opt {
         match self {
             Self::Search => "Search",
             Self::Letter => "Go to a letter",
-            Self::Genre => "Genre",
-            Self::Year => "Year",
-            Self::Shown => "Show",
-            Self::Order => "Order",
+            Self::Filter => "Filter",
+            Self::Order => "Sort",
             Self::FromStart => "Play from the start",
             // Each says how it is now, and picking it makes it the other: the one that is
             // so now is the one shown.
             Self::SkipUnasked => "Skip intros automatically: off",
             Self::SkipAsked => "Skip intros automatically: on",
             Self::Size => "Size",
+            Self::Keys => "Keyboard shortcuts",
             Self::Switch => "Switch user",
             Self::SignOut => "Sign out",
         }
@@ -715,9 +716,9 @@ impl Opt {
     fn part(self) -> u8 {
         match self {
             Self::Search => 0,
-            Self::Letter | Self::Genre | Self::Year | Self::Shown | Self::Order => 1,
+            Self::Letter | Self::Filter | Self::Order => 1,
             Self::FromStart => 2,
-            Self::SkipUnasked | Self::SkipAsked | Self::Size => 3,
+            Self::SkipUnasked | Self::SkipAsked | Self::Size | Self::Keys => 3,
             Self::Switch | Self::SignOut => 4,
         }
     }
@@ -729,6 +730,8 @@ impl Pick {
     /// are that begin with none.
     fn first(self) -> &'static str {
         match self {
+            // Takes away all that narrows it.
+            Self::Filter => "Everything",
             Self::Genre => "any genre",
             Self::Year => "any year",
             Self::Letter => "0–9",
@@ -745,12 +748,13 @@ impl Pick {
     /// What the list is of, said above its rows.
     fn title(self) -> &'static str {
         match self {
+            Self::Filter => "Filter",
             Self::Genre => "Genre",
             Self::Year => "Year",
             Self::Letter => "Go to a letter",
             Self::Options => "More",
             Self::Shown => "Show",
-            Self::Order => "Order",
+            Self::Order => "Sort",
             Self::SignOut => "Sign out? Coming back takes the password again.",
             Self::MarkAll(true) => "Mark everything in it watched?",
             Self::MarkAll(false) => "Mark everything in it unwatched?",
@@ -802,6 +806,10 @@ struct Choice {
     current: Option<usize>,
     /// The rows that begin another part of the list: a line is drawn over each.
     parts: Vec<usize>,
+    /// What each row does, in the list of more: as it was when the list was opened. What
+    /// there is to do changes under an open list, as when the cards come, and a row has
+    /// to do what it says.
+    options: Vec<Opt>,
     scroll: UniformListScrollHandle,
     /// Dropped with the list, which stops asking.
     _loading: Task<()>,
@@ -1159,6 +1167,16 @@ impl Browse {
             return;
         };
         let chosen = match of {
+            // Each by what it is now: a row leads to the list of it.
+            Pick::Filter => {
+                let any = |by: Option<String>| by.unwrap_or_else(|| "any".to_owned());
+                let rows = vec![
+                    format!("Genre: {}", any(level.genre.clone())),
+                    format!("Year: {}", any(level.year.map(|year| year.to_string()))),
+                    format!("Show: {}", shown_label(self.only)),
+                ];
+                return self.list(of, rows, None, cx);
+            }
             Pick::Genre => level.genre.clone(),
             Pick::Year => level.year.map(|year| year.to_string()),
             Pick::Letter => return self.choose_letter(cx),
@@ -1212,6 +1230,7 @@ impl Browse {
             selected: 0,
             current: None,
             parts: Vec::new(),
+            options: Vec::new(),
             scroll: UniformListScrollHandle::default(),
             _loading: loading,
         });
@@ -1227,6 +1246,7 @@ impl Browse {
             // A question has no row that is so now.
             current: matches!(of, Pick::Shown | Pick::Order).then_some(selected),
             parts: Vec::new(),
+            options: Vec::new(),
             rows: Some(rows),
             problem: None,
             scroll: UniformListScrollHandle::default(),
@@ -1242,9 +1262,9 @@ impl Browse {
         Opt::ALL
             .into_iter()
             .filter(|option| match option {
-                Opt::Search | Opt::Size | Opt::Switch | Opt::SignOut => true,
+                Opt::Search | Opt::Size | Opt::Keys | Opt::Switch | Opt::SignOut => true,
                 Opt::Letter => level.sortable && self.order == Order::Name,
-                Opt::Genre | Opt::Year | Opt::Shown | Opt::Order => level.sortable,
+                Opt::Filter | Opt::Order => level.sortable,
                 Opt::FromStart => self.card_item(level.selected).is_some_and(playable),
                 Opt::SkipUnasked => !self.connection.skips(),
                 Opt::SkipAsked => self.connection.skips(),
@@ -1266,18 +1286,10 @@ impl Browse {
                 let name = card.map_or("", |item| item.name.as_str());
                 format!("{}: {name}", option.label())
             }
-            // How each is chosen now, as the choices along the top say it, which a narrow
-            // window has no room for.
-            Opt::Genre | Opt::Year | Opt::Shown | Opt::Order => {
-                let level = self.level();
-                let chosen = match option {
-                    Opt::Genre => level.genre.clone(),
-                    Opt::Year => level.year.map(|year| year.to_string()),
-                    Opt::Shown => Some(shown_label(self.only).to_owned()),
-                    _ => Some(self.order.label().to_owned()),
-                };
-                format!("{}: {}", option.label(), chosen.as_deref().unwrap_or("any"))
-            }
+            // How each is now, as the line at the top says it, which a narrow window has
+            // no room for.
+            Opt::Filter => self.filter_label(),
+            Opt::Order => self.sort_label(),
             _ => option.label().to_owned(),
         });
         self.choice = Some(Choice {
@@ -1289,16 +1301,49 @@ impl Browse {
             parts: (1..options.len())
                 .filter(|&row| options[row].part() != options[row - 1].part())
                 .collect(),
+            options,
             scroll: UniformListScrollHandle::default(),
             _loading: Task::ready(()),
         });
         cx.notify();
     }
 
-    /// Does the one in the row that was picked; the first row is the search.
-    fn option(&mut self, row: usize, cx: &mut Context<Self>) {
+    /// What narrows the library the user is in, in the words the user reads: its genre,
+    /// its year, and which of its items show. Empty where it shows all it has.
+    fn narrowing(&self) -> Vec<String> {
+        let level = self.level();
+        let only = (self.only != Only::Everything).then(|| shown_label(self.only).to_owned());
+        let year = level.year.map(|year| year.to_string());
+        [level.genre.clone(), year, only]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    /// What the way to the list of that says: by what the library is narrowed down, so
+    /// that one that shows less than it has says why.
+    fn filter_label(&self) -> String {
+        let narrowing = self.narrowing();
+        if narrowing.is_empty() {
+            "Filter".to_owned()
+        } else {
+            format!("Filter: {}", narrowing.join(", "))
+        }
+    }
+
+    /// And the way to the orders: which one, where it is not the one libraries start in.
+    fn sort_label(&self) -> String {
+        if self.order == Order::Name {
+            "Sort".to_owned()
+        } else {
+            format!("Sort: {}", self.order.label())
+        }
+    }
+
+    /// Does `picked`, which the row of the list of more that was picked said; `row` is
+    /// where that was.
+    fn option(&mut self, picked: Option<Opt>, row: usize, cx: &mut Context<Self>) {
         cx.notify();
-        let picked = self.options().get(row).copied();
         // Whether intros are skipped changes under the eyes: the list stays, on that row,
         // and says how it is now.
         // So does the size: picked as a row it goes on to the next step, and round.
@@ -1317,13 +1362,12 @@ impl Browse {
         match picked.unwrap_or(Opt::Search) {
             Opt::Search => self.search(cx),
             Opt::Letter => self.choose(Pick::Letter, cx),
-            Opt::Genre => self.choose(Pick::Genre, cx),
-            Opt::Year => self.choose(Pick::Year, cx),
-            Opt::Shown => self.choose(Pick::Shown, cx),
+            Opt::Filter => self.choose(Pick::Filter, cx),
             Opt::Order => self.choose(Pick::Order, cx),
             Opt::FromStart => self.open(self.level().selected, true, cx),
             // Done above.
             Opt::SkipUnasked | Opt::SkipAsked | Opt::Size => {}
+            Opt::Keys => legend::toggle_keys(cx),
             Opt::Switch => cx.emit(Leave::Switch),
             Opt::SignOut => self.choose(Pick::SignOut, cx),
         }
@@ -1338,12 +1382,7 @@ impl Browse {
         if let Some(choice) = &self.choice {
             if Some(choice.selected) == self.steps_row() {
                 return (
-                    vec![
-                        (B::Left, "smaller"),
-                        (B::Right, "bigger"),
-                        (B::Accept, "next size"),
-                        (B::Back, "close"),
-                    ],
+                    vec![(B::Left, "smaller"), (B::Right, "bigger")],
                     vec![
                         ("left right", "smaller, bigger"),
                         ("enter", "next size"),
@@ -1351,16 +1390,15 @@ impl Browse {
                     ],
                 );
             }
-            return (
-                vec![(B::Accept, "pick"), (B::Back, "close")],
-                vec![("enter", "pick"), ("esc", "close")],
-            );
+            // To a controller nothing: that one button picks and one closes is known of
+            // any (docs/decisions/0067).
+            return (Vec::new(), vec![("enter", "pick"), ("esc", "close")]);
         }
         let card = self.card_item(level.selected);
         // Nothing to pick, and something went wrong: what there is to do is to ask again.
         if card.is_none() && level.problem.is_some() {
             return (
-                vec![(B::Accept, "try again"), (B::Back, "back")],
+                vec![(B::Accept, "try again")],
                 vec![("enter", "try again"), ("esc", "back")],
             );
         }
@@ -1402,7 +1440,8 @@ impl Browse {
             ),
             (Some(B::Select), Some("/"), "search", grid),
             (Some(B::Start), Some("m"), "more", !searching),
-            (Some(B::Back), Some("esc"), "back", !self.at_home()),
+            // The way back is a key's to say: a controller's is known.
+            (None, Some("esc"), "back", !self.at_home()),
         ];
         let here = || all.iter().filter(|says| says.3);
         (
@@ -1425,6 +1464,7 @@ impl Browse {
             selected: 0,
             current: None,
             parts: Vec::new(),
+            options: Vec::new(),
             scroll: UniformListScrollHandle::default(),
             _loading: Task::ready(()),
         });
@@ -1509,8 +1549,7 @@ impl Browse {
 
     /// The row of the open list that is of steps to pick from, if it has one: the size.
     fn steps_row(&self) -> Option<usize> {
-        let choice = self.choice.as_ref()?;
-        let options = (choice.of == Pick::Options).then(|| self.options())?;
+        let options = &self.choice.as_ref()?.options;
         options.iter().position(|option| *option == Opt::Size)
     }
 
@@ -1548,12 +1587,32 @@ impl Browse {
             return;
         };
         let picked = picked(choice.rows.as_deref().unwrap_or_default(), choice.selected);
+        if choice.of == Pick::Filter {
+            match choice.selected {
+                // Its first row: nothing narrows the library any more. Which items show
+                // is the same for every library, and kept by itself.
+                0 => {
+                    if self.only != Only::Everything {
+                        self.only = Only::Everything;
+                        let shown = shown_label(self.only).to_owned();
+                        self.connection.keep(SHOWN_KEY, shown);
+                    }
+                }
+                1 => return self.choose(Pick::Genre, cx),
+                2 => return self.choose(Pick::Year, cx),
+                _ => return self.choose(Pick::Shown, cx),
+            }
+        }
         let level = self.level_mut();
         match choice.of {
+            Pick::Filter => (level.genre, level.year) = (None, None),
             Pick::Genre => level.genre = picked,
             Pick::Year => level.year = picked.and_then(|year| year.parse().ok()),
             Pick::Letter => return self.jump(picked, cx),
-            Pick::Options => return self.option(choice.selected, cx),
+            Pick::Options => {
+                let picked = choice.options.get(choice.selected).copied();
+                return self.option(picked, choice.selected, cx);
+            }
             Pick::Shown => {
                 let only = picked.as_deref().and_then(shown_from);
                 return self.set_shown(only.unwrap_or(Only::Everything), cx);
@@ -2935,11 +2994,10 @@ impl Browse {
         let acts = page_acts(item);
         let plays = acts.first().is_some_and(|(act, _)| *act == Act::Go);
         let buttons = acts.into_iter().map(|(act, says)| {
-            let (key, button) = act.press();
-            let press = match kind {
-                Some(kind) => button.map(|button| kind.label(button)),
-                None => Some(key),
-            };
+            // A key is not written on what it does: only a controller's button is,
+            // while one is in use.
+            let (_, button) = act.press();
+            let press = kind.and_then(|kind| button.map(|button| kind.label(button)));
             let lit = match act {
                 Act::Watched => item.user_data.played,
                 Act::Favourite => item.user_data.favorite,
@@ -3116,68 +3174,42 @@ impl Browse {
                 })
                 .on_click(cx.listener(|this, _, _, cx| this.choose(Pick::Options, cx)))
         });
-        // In a library, before those: which items, in what order, narrowed down by what.
-        // Each says what it is of and what is chosen, and a click opens the list to pick
-        // from. Not in a narrow window: they are all in the list of what else there is.
+        // In a library, before those: what it is narrowed down by, and its order. Two
+        // things to press, as the libraries people know have them (docs/decisions/0067),
+        // each saying how it is where that is not how libraries start. Not in a narrow
+        // window: they are in the list of what else there is.
         let level = self.level();
         let choices = level.sortable && wide;
-        // `narrows` is whether what is chosen leaves some of the library out: that one
-        // stands out, so that a library that shows less than it has says why.
-        let choice = |id: &'static str, of: Pick, chosen: String, narrows: bool| {
-            // The way to a letter is no choice that stays made: it says where it goes.
-            let name = if of == Pick::Letter {
-                "Go to"
-            } else {
-                of.title()
-            };
+        let plain = |id: &'static str, label: String, of: &'static [Pick], lit: bool| {
+            let is_open = open.is_some_and(|open| of.contains(&open));
             div()
                 .id(id)
                 .debug_selector(move || id.to_owned())
-                .h(sized(28.))
+                .h(sized(32.))
                 .px_2()
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap_1()
                 .rounded_md()
-                .border_1()
-                .border_color(rgb(if narrows || open == Some(of) {
-                    theme::ACCENT
-                } else {
-                    theme::LINE
-                }))
-                .when(open == Some(of), |chip| chip.bg(rgb(theme::RAISED)))
                 .text_sm()
+                // The one that leaves some of the library out stands out.
+                .text_color(rgb(if lit { theme::ACCENT } else { theme::TEXT_SOFT }))
+                .when(is_open, |tool| tool.bg(rgb(theme::RAISED)))
                 .cursor_pointer()
                 .hover(|style| style.bg(rgb(theme::RAISED)))
                 .active(|style| style.bg(rgb(theme::PRESSED)))
-                .child(div().text_color(rgb(theme::TEXT_QUIET)).child(name))
-                .child(
-                    div()
-                        .text_color(rgb(if narrows { theme::ACCENT } else { theme::TEXT }))
-                        .child(chosen),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.choose(of, cx)))
+                .max_w(sized(280.))
+                .child(div().min_w_0().truncate().child(label))
+                .on_click(cx.listener(move |this, _, _, cx| this.choose(of[0], cx)))
         };
-        let any = |by: Option<String>| by.unwrap_or_else(|| "any".to_owned());
-        let by_year = level.year.map(|year| year.to_string());
+        let narrowed = !self.narrowing().is_empty();
+        let filter = choices.then(|| {
+            const OF: &[Pick] = &[Pick::Filter, Pick::Genre, Pick::Year, Pick::Shown];
+            plain("filter", self.filter_label(), OF, narrowed)
+        });
+        let order = choices.then(|| plain("order", self.sort_label(), &[Pick::Order], false));
         let only_some = self.only != Only::Everything;
-        // While names give the order, the way to a letter.
-        // The first to give way: it has a key, and a row in the list of more.
-        let letter = (choices && self.order == Order::Name && width >= ROOMY)
-            .then(|| choice("letter", Pick::Letter, "A–Z".to_owned(), false));
-        let genre = choices.then(|| {
-            let by = level.genre.clone();
-            choice("genre", Pick::Genre, any(by), level.genre.is_some())
-        });
-        let year =
-            choices.then(|| choice("year", Pick::Year, any(by_year.clone()), by_year.is_some()));
-        let shown = choices.then(|| {
-            let which = shown_label(self.only).to_owned();
-            choice("shown", Pick::Shown, which, only_some)
-        });
-        let order =
-            choices.then(|| choice("order", Pick::Order, self.order.label().to_owned(), false));
+        let by_year = level.year.map(|year| year.to_string());
         let (mut status, wrong) = self.status();
         // What went wrong has a line of its own, under this one; and that there is nothing
         // is said where the cards would be.
@@ -3273,10 +3305,7 @@ impl Browse {
                     .text_color(rgb(theme::TEXT_QUIET))
                     .child(status),
             )
-            .children(letter)
-            .children(genre)
-            .children(year)
-            .children(shown)
+            .children(filter)
             .children(order)
             .children(search)
             .children(more)
@@ -3326,7 +3355,8 @@ impl Browse {
         let again = self.level().problem.is_some().then(|| {
             // Enter asks again too where there is nothing else for it to do.
             let press = (self.card_count() == 0)
-                .then(|| legend::cap(pad::press_name(pad::Button::Accept, "enter", cx)));
+                .then(|| legend::press(pad::Button::Accept, cx))
+                .flatten();
             div()
                 .id("again")
                 .debug_selector(|| "again".to_owned())
@@ -3452,6 +3482,9 @@ impl Render for Browse {
             } else {
                 CONTEXT
             })
+            .on_action(cx.listener(|_, _: &legend::ShowKeys, _, cx| {
+                legend::toggle_keys(cx);
+            }))
             .on_action(cx.listener(|this, _: &ChooseGenre, _, cx| {
                 this.choose(Pick::Genre, cx);
             }))
@@ -3524,21 +3557,27 @@ impl Render for Browse {
             .child(self.heading(width, cx))
             .children(self.trouble_line(cx))
             .child(cards)
-            // What to press here: the keys, or a controller's buttons once one has been
-            // used. The board of keys has a line of its own.
-            .children(self.keyboard.is_none().then(|| {
-                div()
-                    .flex_none()
-                    .h(sized(32.))
-                    .px(sized(EDGE))
-                    .flex()
-                    .items_center()
-                    .overflow_hidden()
-                    .child({
+            // What to press here: a controller's buttons while one is in use, or the keys
+            // when they are asked for. The board of keys has a line of its own.
+            .children(
+                self.keyboard
+                    .is_none()
+                    .then(|| {
                         let (buttons, keys) = self.says();
                         legend::line(&buttons, &keys, cx)
                     })
-            }))
+                    .flatten()
+                    .map(|line| {
+                        div()
+                            .flex_none()
+                            .h(sized(32.))
+                            .px(sized(EDGE))
+                            .flex()
+                            .items_center()
+                            .overflow_hidden()
+                            .child(line)
+                    }),
+            )
             .children(self.keyboard.filter(|_| searching).map(|keyboard| {
                 let in_use = cx.try_global::<pad::InUse>();
                 keyboard.render(

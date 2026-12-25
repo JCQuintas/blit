@@ -382,6 +382,8 @@ enum MenuPick {
     SubtitleSizeFollows,
     /// As fast as this one of [`SPEEDS`].
     Speed(usize),
+    /// What the keys do, said on the screen from here on, or no longer.
+    Keys,
 }
 
 /// A row of an open list.
@@ -1290,11 +1292,7 @@ impl PlayerView {
             .items_center()
             .gap_2()
             .child(skip_label(segment.kind))
-            .child(crate::legend::cap(pad::press_name(
-                pad::Button::Accept,
-                "enter",
-                cx,
-            )))
+            .children(crate::legend::press(pad::Button::Accept, cx))
             .on_click(cx.listener(|this, _, _, cx| this.skip(cx)))
     }
 
@@ -1322,10 +1320,10 @@ impl PlayerView {
     /// The card that says what follows, to start it now or to let this be the last. It sits
     /// above the control bar, or where that would be.
     fn next_card(&self, title: String, seconds: u64, cx: &mut Context<Self>) -> Div {
-        // What to press, in the words of what is being pressed.
-        let now = pad::press_name(pad::Button::RightBumper, "n", cx);
-        let stay = pad::press_name(pad::Button::Back, "esc", cx);
-        let choice = |name: &'static str, label: &'static str, press: &'static str| {
+        // What to press, for somebody at a controller, in the words of theirs.
+        let now = crate::legend::press(pad::Button::RightBumper, cx);
+        let stay = crate::legend::press(pad::Button::Back, cx);
+        let choice = |name: &'static str, label: &'static str, press: Option<Div>| {
             div()
                 .id(name)
                 .debug_selector(|| name.to_owned())
@@ -1340,7 +1338,7 @@ impl PlayerView {
                 .hover(|style| style.bg(rgba(theme::ON_PICTURE_HOVER)))
                 .active(|style| style.bg(rgba(theme::ON_PICTURE_PRESSED)))
                 .child(label)
-                .child(crate::legend::cap(press))
+                .children(press)
         };
         div()
             .debug_selector(|| "next-up".to_owned())
@@ -1664,6 +1662,18 @@ impl PlayerView {
                 pick: MenuPick::Mini,
             });
         }
+        // Where what the keys do is to be found by somebody who does not know its key:
+        // it is said nowhere unasked (docs/decisions/0067).
+        if menu == Menu::Quality {
+            rows.push(MenuEntry {
+                key: usize::MAX - 2,
+                selector: "keys".to_owned(),
+                name: "Keyboard shortcuts".to_owned(),
+                on: false,
+                stands: Some(crate::legend::KEY.to_owned()),
+                pick: MenuPick::Keys,
+            });
+        }
         rows
     }
 
@@ -1692,6 +1702,7 @@ impl PlayerView {
             _ => self.menu = None,
         }
         match pick {
+            MenuPick::Keys => crate::legend::toggle_keys(cx),
             MenuPick::Mini => self.toggle_mini(window, cx),
             MenuPick::Track(kind, to) => self.press(PlaybackCommand::SelectTrack(kind, to), cx),
             MenuPick::Quality(index) => self.set_quality(index, cx),
@@ -1981,19 +1992,10 @@ impl PlayerView {
         format!("{}  ·  {}", self.title, self.status())
     }
 
-    /// What it is doing, and what else there is to say of it: said after its name.
+    /// What there is to say of what plays that nothing else on the screen says, after its
+    /// name: not whether it plays, which the button for that shows, nor that it is waited
+    /// for, which the sign that turns shows (docs/decisions/0067).
     fn status(&self) -> String {
-        let what = match self.session.as_ref().map(PlaybackSession::state) {
-            None => "stopped",
-            Some(state) => match state.status {
-                Status::Idle if self.over() => "over",
-                Status::Idle => "idle",
-                Status::Loading => "loading",
-                Status::Loaded if state.buffering => "buffering",
-                Status::Loaded if state.paused => "paused",
-                Status::Loaded => "playing",
-            },
-        };
         let note = self
             .session
             .as_ref()
@@ -2004,13 +2006,9 @@ impl PlayerView {
         // How fast, where that is not as it was made.
         let speed = SPEEDS[self.speed()];
         let speed = (speed != 1.).then(|| format!("{speed}×"));
-        let mut line = what.to_owned();
         let more = note.map(String::as_str).into_iter().chain(passed);
-        for more in more.chain(speed.as_deref()) {
-            line.push_str("  ·  ");
-            line.push_str(more);
-        }
-        line
+        let more: Vec<&str> = more.chain(speed.as_deref()).collect();
+        more.join("  ·  ")
     }
 
     /// The sound leaves undecoded.
@@ -2073,9 +2071,7 @@ impl PlayerView {
     /// anything did.
     fn heading(&self, cx: &mut Context<Self>) -> Div {
         let (says, keys) = self.said();
-        // Said to somebody at a controller or at the keys. A pointer has the bar, whose
-        // buttons say what they are.
-        let pressing = cx.has_global::<pad::InUse>() || cx.has_global::<pad::KeysInUse>();
+        let status = self.status();
         let back = self.options.can_go_back.then(|| {
             div()
                 .id("back")
@@ -2123,7 +2119,9 @@ impl PlayerView {
                             .min_w_0()
                             .flex()
                             .child(div().min_w_0().truncate().child(self.title.clone()))
-                            .child(div().flex_none().child(format!("  ·  {}", self.status()))),
+                            .when(!status.is_empty(), |plate| {
+                                plate.child(div().flex_none().child(format!("  ·  {status}")))
+                            }),
                     ),
             )
             .children(self.problem.clone().map(|problem| {
@@ -2157,15 +2155,16 @@ impl PlayerView {
                     .child(div().min_w_0().text_color(rgb(theme::WRONG)).child(problem))
                     .children(again)
             }))
-            // What a controller's buttons do, once one has been used, or the keys.
-            .children(pressing.then(|| {
+            // What a controller's buttons do, while one is in use, or the keys when they
+            // are asked for.
+            .children(crate::legend::line(&says, &keys, cx).map(|line| {
                 // On as many lines as it takes: none of it is cut in a narrow window.
                 // It is read, as the controls are: on their ground.
                 plate()
                     .bg(rgba(theme::OVER))
                     .max_w_full()
                     .overflow_hidden()
-                    .child(crate::legend::line(&says, &keys, cx).flex_wrap().gap_y_1())
+                    .child(line.flex_wrap().gap_y_1())
             }))
     }
 
@@ -2649,6 +2648,11 @@ impl Render for PlayerView {
             .on_action(cx.listener(|this, _: &keys::NextQuality, _, cx| {
                 this.next_quality(cx);
             }))
+            .on_action(cx.listener(|this, _: &crate::legend::ShowKeys, _, cx| {
+                crate::legend::toggle_keys(cx);
+                // With the controls, which it is beside.
+                this.wake(cx);
+            }))
             .on_action(cx.listener(|this, _: &keys::Back, window, cx| {
                 if this.menu.take().is_some() {
                     cx.notify();
@@ -2665,10 +2669,7 @@ impl Render for PlayerView {
                 MouseButton::Navigate(NavigationDirection::Back),
                 |_, window, cx| window.dispatch_action(Box::new(keys::Back), cx),
             )
-            .on_mouse_move(cx.listener(|this, _, _, cx| {
-                pad::pointer_moved(cx);
-                this.wake(cx);
-            }))
+            .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
             .on_hover(cx.listener(|this, on: &bool, _, _| this.on_picture = *on))
             .on_scroll(cx.listener(|this, event, _, cx| this.wheel(event, cx)))
             .on_mouse_down(
@@ -2710,6 +2711,30 @@ pub fn opened(cx: &mut App) -> Option<mpsc::UnboundedReceiver<String>> {
     cx.global_mut::<ToOpen>().0.take()
 }
 
+gpui::actions!(
+    blit_app,
+    [
+        /// Ends the program.
+        Quit,
+        /// Closes the window, which ends the program too: it has the one.
+        CloseWindow
+    ]
+);
+
+/// The program's menu bar, where a Mac has one and its users look for what a program can
+/// do: under the program's `name` the way out of it, and after that the menus in `more`.
+/// The keys beside the entries are the ones bound to their actions.
+pub fn menu_bar(name: &'static str, more: Vec<gpui::Menu>, cx: &mut App) {
+    use gpui::{Menu, MenuItem};
+    let program = Menu::new(name).items([MenuItem::action(format!("Quit {name}"), Quit)]);
+    let window = Menu::new("Window").items([MenuItem::action("Close", CloseWindow)]);
+    let help = Menu::new("Help").items([MenuItem::action(
+        "Keyboard Shortcuts",
+        crate::legend::ShowKeys,
+    )]);
+    cx.set_menus(std::iter::once(program).chain(more).chain([window, help]));
+}
+
 /// Opens the program's window with the view `root` makes in it. `name` is the window's title.
 /// `identifier` is what a desktop knows the program by (docs/decisions/0007): a Linux
 /// desktop finds the program's entry by it, with its name and icon, for the window.
@@ -2743,6 +2768,26 @@ pub fn run<V: Render>(
     application.run(move |cx: &mut App| {
         cx.set_global(ToOpen(Some(to_open)));
         keys::bind(cx);
+        // The keys every program on the system leaves and closes by. Windows has its own
+        // for both, which never get here.
+        let (quit, close) = if cfg!(target_os = "macos") {
+            ("cmd-q", "cmd-w")
+        } else {
+            ("ctrl-q", "ctrl-w")
+        };
+        cx.bind_keys([
+            gpui::KeyBinding::new(quit, Quit, None),
+            gpui::KeyBinding::new(close, CloseWindow, None),
+        ]);
+        cx.on_action(|_: &Quit, cx| cx.quit());
+        cx.on_action(|_: &CloseWindow, cx| {
+            if let Some(window) = cx.active_window() {
+                window
+                    .update(cx, |_, window, _| window.remove_window())
+                    .ok();
+            }
+        });
+        menu_bar(name, Vec::new(), cx);
         // A key of a keyboard ends what a controller began: the lines that say what to
         // press say it in keys again.
         cx.observe_keystrokes(|_, window, cx| pad::key_pressed(window, cx))
@@ -3034,17 +3079,17 @@ mod tests {
 
         // Before the intro there is nothing to skip: enter pauses, as accept does.
         assert_eq!(offered(cx), None);
-        // A card names the key to press until a controller is used, and then its button.
+        // A card names no key, and a controller's button once one is used.
         let named = |cx: &mut VisualTestContext| {
-            cx.update(|_, cx| pad::press_name(pad::Button::Accept, "enter", cx))
+            cx.update(|_, cx| crate::legend::press(pad::Button::Accept, cx).is_some())
         };
-        assert_eq!(named(cx), "enter");
+        assert!(!named(cx));
         cx.simulate_keystrokes("enter");
         assert_eq!(handle.calls(), [Call::SetPaused(true)]);
         cx.simulate_keystrokes("enter");
         handle.clear_calls();
         accept(cx);
-        assert_eq!(named(cx), "A");
+        assert!(named(cx));
         assert_eq!(handle.calls(), [Call::SetPaused(true)]);
         accept(cx);
         hear(&view, &handle, cx);
@@ -3254,8 +3299,8 @@ mod tests {
         cx.run_until_parked();
         assert!(cx.debug_bounds("mute").is_some());
 
-        // By a controller: the last row of the list of options, after how fast it plays.
-        // The same row puts it back.
+        // By a controller: a row of the list of options, after how fast it plays. The same
+        // row puts it back, and the list opens on it then: it is what is on.
         press(pad::Button::Select, cx);
         assert!(cx.debug_bounds("mini").is_some());
         press(pad::Button::Down, cx);
@@ -3263,7 +3308,6 @@ mod tests {
         assert_eq!(size(cx), small);
         assert_eq!(cx.debug_bounds("mini"), None, "the list closes");
         press(pad::Button::Select, cx);
-        press(pad::Button::Down, cx);
         press(pad::Button::Accept, cx);
         assert_eq!(size(cx), before);
 
@@ -4277,7 +4321,7 @@ mod tests {
         handle.finish_current();
         hear(&view, &handle, cx);
         handle.clear_calls();
-        assert!(view.read_with(cx, |this, _| this.status().starts_with("over")));
+        assert!(view.read_with(cx, |this, _| this.over()));
         // Nothing to step through or to wait for, and the button says what it would do.
         assert_eq!(cx.debug_bounds("rewind"), None);
         assert_eq!(cx.debug_bounds("turning"), None);
@@ -4288,7 +4332,7 @@ mod tests {
         assert!(cx.debug_bounds("turning").is_some(), "it loads");
         hear(&view, &handle, cx);
         assert_eq!(loads(&handle), 1);
-        assert!(view.read_with(cx, |this, _| this.status().starts_with("playing")));
+        assert!(view.read_with(cx, |this, _| !this.over() && this.loaded().is_some()));
 
         // And by the button.
         handle.finish_current();
@@ -4574,10 +4618,9 @@ mod tests {
 
         cx.update(pad::pointer_away);
         cx.run_until_parked();
-        // The controls stay away, nothing was done, and nobody is taken to be at the keys.
+        // The controls stay away and nothing was done.
         assert_eq!(handle.covered_bottom(), 0.);
         assert_eq!(handle.calls(), []);
-        assert!(!cx.update(|_, cx| cx.has_global::<pad::KeysInUse>()));
     }
 
     #[gpui::test]
