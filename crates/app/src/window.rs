@@ -2925,9 +2925,16 @@ pub fn run<V: Render>(
         ]) {
             log::error!("the page's fonts could not be taken in: {error}");
         }
+        // `BLIT_WINDOW=1920x1080` opens the window another size, for a scripted run to look
+        // at what a television shows, or a narrow window.
+        let asked = std::env::var("BLIT_WINDOW").ok().and_then(|asked| {
+            let (wide, high) = asked.split_once('x')?;
+            Some((wide.parse::<f32>().ok()?, high.parse::<f32>().ok()?))
+        });
+        let (wide, high) = asked.unwrap_or((960., 540.));
         let bounds = Bounds {
             origin: point(px(80.), px(80.)),
-            size: size(px(960.), px(540.)),
+            size: size(px(wide), px(high)),
         };
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),

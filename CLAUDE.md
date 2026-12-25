@@ -82,11 +82,21 @@ Jellyfin client on GPUI (desktop + web).
   the form. It shows what the server has to pick from; `--item <part of a name>`
   plays that at once (docs/decisions/0021, 0023, 0026, 0029, 0031, 0034). Video output exists for macOS and Linux (on X11 the picture covers the
   controls; docs/decisions/0017).
+- **An agent's own tests open no window on the machine somebody works at.** A scripted run
+  (`--check`, below) opens one, which takes the keyboard from whoever is typing and gets
+  their keys itself; so do a browser with `--headed` and `tools/bench/bench.py`. What is
+  tried without one: `cargo test`; Blitfin's screens as a page in a browser that has no
+  window (`web/build.sh dev`, `target/web` served on `127.0.0.1`, then `node web/look.mjs`
+  and `node web/smoke.mjs`; that build has one weight of its font); and the programs
+  themselves on a Linux machine in a container with a display of its own
+  (`docs/linux-runs.md`). A window here only when the owner asks to see the program.
 - For either, `--check 5 --shot out.png` runs for five seconds without sound, prints what
   happened, saves a picture of the window, and exits with 0 only if the picture moved (or, for
   Blitfin's grid, if it has items). On macOS a window that another one covers whole is not
   drawn, and its picture is of what it showed last. It also says how big the window ended
   up, and whether above the others (`t` in the player, macOS only; docs/decisions/0050).
+  `BLIT_WINDOW=1920x1080` opens either program's window that size instead of 960 by 540:
+  a television's with `k-sizes` at `3`, or a narrow one.
   What played says `dropped=` and `delayed=`, mpv's count of frames left out and shown
   late. `--frames` with it draws the window anew for every frame of the display from
   halfway on and says how far apart those came (`late=` is how many a frame or more behind;
