@@ -112,21 +112,29 @@ function home(_, state) {
   return bar("Home", state === "loading", ["group", "add"].includes(state)) + body + (HOME_OVER[state]?.() ?? "");
 }
 
-const HOME_OVER = {
-  menu: () => el`<div class="pop panel" data-scope>
+// The list of more, under the face: who is signed in and where, the search, what the place
+// has to do (`here`, rows of a library), what is done to the card the selection is on,
+// watching together, what is set, and who sits here. A line between one part and the next.
+const more = (here = "", card = "The Quiet Orbit") => el`<div class="pop panel" data-scope>
     <div class="who">${face("Marta", 3)}<div><b>Marta</b><span class="quiet small">${SERVER.name} · ${SERVER.address}</span></div></div>
     <div class="sep"></div>
+    ${row("search", "Search")}
+    <div class="sep"></div>
+    ${here}${here && '<div class="sep"></div>'}
+    ${row("again", "Play from the start", card)}
+    <div class="sep"></div>
     ${row("users", "Watch together")}
-    <div class="group">Playback</div>
+    <div class="sep"></div>
     ${row("skip", "Skip intros and credits", toggle(true))}
-    ${row("audio", "Pass surround sound through", toggle(false))}
-    <div class="group">Display</div>
     ${row("size", "Size", steps(3))}
     ${row("keys", "Keyboard shortcuts", "<kbd>?</kbd>")}
     <div class="sep"></div>
     ${row("user", "Switch user")}
     ${row("leave", "Sign out", "", "danger")}
-  </div>`,
+  </div>`;
+
+const HOME_OVER = {
+  menu: () => more(),
   // The server's groups, to join one, after the way to start one.
   together: () => el`<div class="pop panel" data-scope>
     <div class="group">Watch together</div>
@@ -157,6 +165,13 @@ const HOME_OVER = {
     ${row("plus", "Play last", "The Quiet Orbit")}
     <div class="sep"></div>
     ${row("users", `Watching together: ${GROUP.name}`)}
+    <div class="sep"></div>
+    ${row("skip", "Skip intros and credits", toggle(true))}
+    ${row("size", "Size", steps(3))}
+    ${row("keys", "Keyboard shortcuts", "<kbd>?</kbd>")}
+    <div class="sep"></div>
+    ${row("user", "Switch user")}
+    ${row("leave", "Sign out", "", "danger")}
   </div>`,
   keys: () => el`<div class="hud">
     <span><kbd>enter</kbd>play</span><span><kbd>i</kbd>about</span><span><kbd>w</kbd>watched</span>
@@ -177,34 +192,45 @@ function library(_, state) {
   const narrowed = state === "narrowed";
   const all = movies().concat(movies().slice(5), movies().slice(0, 9), movies().slice(7));
   const list = narrowed ? all.filter((it) => it.genres.includes("Drama") && !it.watched) : all;
+  // The lists over a library, each under what it is of. What narrows it is one list whose
+  // rows lead on: the first takes all of it away, the others say how each is set.
+  const ticked = `<span class="tick">${tick}</span>`;
   const over = {
+    menu: () => more(row("down", "Go to a letter") + row("filter", "Filter") + row("sort", "Sort")),
     filter: () => el`<div class="pop panel" style="top:8.75rem" data-scope>
-      ${row("eye", "Show", `Everything${sign("forth", 1)}`)}
+      <div class="group">Filter</div>
+      ${row("close", "Everything")}
       ${row("film", "Genre", `Any${sign("forth", 1)}`)}
       ${row("clock", "Year", `Any${sign("forth", 1)}`)}
+      ${row("eye", "Show", `Everything${sign("forth", 1)}`)}
     </div>`,
     genre: () => el`<div class="pop panel" style="top:8.75rem;max-height:23rem;overflow-y:auto" data-scope>
-      <button class="row" data-f>${sign("back")}<b>Genre</b></button><div class="sep"></div>
-      ${["Any", ...GENRES].map((name) => row("", name, name === "Drama" ? tick : "", name === "Drama" ? "on" : ""))}
+      <div class="group">Genre</div>
+      ${["any genre", ...GENRES].map((name) => row("", name, name === "Drama" ? ticked : ""))}
     </div>`,
     sort: () => el`<div class="pop panel" style="top:8.75rem" data-scope>
-      ${["Name", "Date added", "Release date", "Rating", "Length", "Random"].map((name, i) => row("", name, i === 0 ? `<span class="tick">${tick}</span>` : ""))}
-      <div class="sep"></div>${row("sort", "Last first", toggle(false))}
+      <div class="group">Sort</div>
+      ${["by name", "newest first", "latest release first", "best rated first"].map((name, i) => row("", name, i === 0 ? ticked : ""))}
+    </div>`,
+    // More rows than show: said beside what the list is of.
+    letter: () => el`<div class="pop panel" style="top:8.75rem;max-height:30rem;overflow-y:auto" data-scope>
+      <div class="group between">Go to a letter<span>27 in all</span></div>
+      ${["0–9", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((letter) => row("", letter))}
     </div>`,
   };
   return (
     bar("Movies", true) +
     el`<main class="page" style="--tint:${tintOf(item("northbound"))}">
       <div class="page-head">
-        <h1>Movies</h1><span class="quiet">${list.length} films</span>
+        <a class="ib" href="#/home" data-f aria-label="Back">${sign("back", 1.375)}</a>
+        <h1>Movies</h1><span class="quiet">${list.length} items</span>
         <div class="end">
-          <a class="chip ${narrowed ? "on" : ""}" href="#/library?filter" data-f data-first>${sign("filter", 1.125)}${narrowed ? "Drama, unwatched" : "Filter"}</a>
-          <a class="chip" href="#/library?sort" data-f>${sign("sort", 1.125)}Name</a>
+          <a class="chip ${narrowed ? "on" : ""}" href="#/library?filter" data-f data-first>${sign("filter", 1.125)}${narrowed ? "Filter: Drama, unwatched" : "Filter"}</a>
+          <a class="chip" href="#/library?sort" data-f>${sign("sort", 1.125)}Sort</a>
         </div>
       </div>
       <div class="grid">${list.map(tall)}</div>
-    </main>
-    <nav class="letters">${[..."#ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((letter) => `<a class="${letter === "N" ? "on" : ""}">${letter}</a>`)}</nav>` +
+    </main>` +
     (over[state]?.() ?? "")
   );
 }
@@ -474,8 +500,8 @@ const brand = () =>
 const SCREENS = { home, library, item: about, search, player, server, signin, code, who, blit, files, brand };
 const INDEX = [
   ["Blitfin", null], ["home", "Home"], ["home?menu", "Home · the user's menu"], ["home?keys", "Home · keys, asked for"], ["home?pad", "Home · a controller's line"],
-  ["home?leave", "Home · signing out"], ["home?loading", "Home · waiting"], ["home?together", "Home · watch together"], ["home?group", "Home · in a group"], ["home?add", "Home · adding to what a group plays"], ["library", "A library"], ["library?filter", "A library · filter"],
-  ["library?genre", "A library · genres"], ["library?sort", "A library · sort"], ["library?narrowed", "A library · narrowed"],
+  ["home?leave", "Home · signing out"], ["home?loading", "Home · waiting"], ["home?together", "Home · watch together"], ["home?group", "Home · in a group"], ["home?add", "Home · adding to what a group plays"], ["library", "A library"], ["library?menu", "A library · more"], ["library?filter", "A library · filter"],
+  ["library?genre", "A library · genres"], ["library?sort", "A library · sort"], ["library?letter", "A library · letters"], ["library?narrowed", "A library · narrowed"],
   ["item/quiet-orbit", "A film's page"], ["item/harbor-lights", "A series' page"], ["search", "Search"], ["search?none", "Search · nothing found"],
   ["server", "Choose a server"], ["who", "Who is watching"], ["signin", "Sign in"], ["signin?board", "Sign in · a controller types"], ["code", "Sign in · by a code"],
   ["The player", null], ["player", "Playing"], ["player?paused", "Paused"], ["player?peek", "Seeking"], ["player?audio", "Audio"],

@@ -219,8 +219,8 @@ impl Fill {
             ),
             Self::Wrong => (
                 rgb(theme::WRONG),
-                rgb(theme::WRONG),
-                rgb(theme::WRONG),
+                rgb(theme::WRONG_OVER),
+                rgb(theme::WRONG_PRESSED),
                 theme::INK,
             ),
         }

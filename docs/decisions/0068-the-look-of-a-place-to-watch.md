@@ -86,7 +86,7 @@ an item's page, below.
 - GPUI blurs nothing behind a panel and spaces no letters: panels are solid, and names in
   capitals stand as the font sets them.
 - The page's row of letters beside a library is not built: the list of letters there
-  already is.
+  already is. The page shows that list too since 2026-12-26, and no row of letters.
 - A series' page has its seasons in a row under its words, and a season's its episodes,
   each by its number; the page's first button plays the episode that comes next and says
   which ("Play S1:E1", "Resume S2:E4"): for a series the one the server names
@@ -134,4 +134,34 @@ home at rest and by controller, a library of three and of 120, what narrows one,
 of more, the question before signing out, a search, a series, a season, an item's page
 with its people. The page in a browser signs in, opens a library and plays
 (`web/smoke.mjs`), and its form, home, a row, the list of more and an item's page were
-looked at (`web/look.mjs`). Not by hand on a television, and not on Linux or Windows.
+looked at (`web/look.mjs`). Not by hand on a television, and not on Windows. On Linux
+on 2026-12-26 (`docs/linux-runs.md`): Blitfin's home, a search, the list of groups and the
+player, Blit's list of files and its player with the subtitles' list, all three cuts of
+the typeface among them.
+
+2026-12-26: the page was brought level with the programs where the programs had gone on
+without it. Its list of more is the one they have (the search first, what a library has
+to do, what is done to the card the selection is on, watching together, what is set, who
+sits here, a line between the parts and no names over them; the switch for surround sound
+is the player's, not this list's). What narrows a library is one list, "Filter", whose
+first row takes all of it away and whose others lead on and say how each is set; the
+genres, the orders and the letters are lists under what each is of, in the programs'
+words ("any genre", "by name", "27 in all"). A library's name has the way back before it,
+and its chips say "Filter" and "Sort". Pictures of the page beside pictures of the page
+build of the programs (`web/look.mjs`, a browser without a window) were compared for
+each. `DESIGN.md` at the root says the system as built: its colours, its type, its
+parts and what not to do with them. Writing it found the red button that signs out
+the one button that did not answer the pointer; it does now (`WRONG_OVER`,
+`WRONG_PRESSED`).
+
+What the page still shows and the programs do not, each of them open, to build or to
+take off the page: a film's name on its poster in the narrow cut, with "NEW" and a count
+of what is not seen on it (the programs have the name under the picture, and
+`parts::fresh` and `parts::count` that no screen uses); "See all" beside a row's name;
+blocks at home's top that say which of three items it shows (the programs show there
+whatever card the selection is on); a wall of posters beside the form to sign in (the
+programs have the mark, big); episodes as a list down the page (the programs have them
+as a row of cards); in the player the name and what it is about over a paused picture,
+the time left instead of the whole, and a picture on the card that says what plays next;
+a second, smaller line in the rows of the player's lists; the board of keys as a panel
+in the middle (the programs have it as a band along the bottom).

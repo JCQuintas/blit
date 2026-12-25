@@ -47,6 +47,9 @@ pub const MARK: [u32; 5] = [0xd6ff62, 0xc6ff3a, 0xb3ec2a, 0x9ed61f, 0x88c014];
 
 /// Something went wrong; and what takes something away.
 pub const WRONG: u32 = 0xff5a52;
+/// A button of that colour under the pointer, and held.
+pub const WRONG_OVER: u32 = 0xe8514a;
+pub const WRONG_PRESSED: u32 = 0xcf4842;
 /// A favourite's heart.
 pub const HEART: u32 = 0xff4d6d;
 
