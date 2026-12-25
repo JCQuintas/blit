@@ -90,7 +90,8 @@ pub enum Step {
     Wait(Duration),
     /// Types text, one key a character. Written `type:<text>`; the text has no spaces in it.
     Type(String),
-    /// Closes the window, as its close button does. Written `close`. The program then ends
+    /// Closes the window, as its close button does: on a Mac by asking the system to, which
+    /// is another way through GPUI than removing it. Written `close`. The program then ends
     /// the way it does for a user, without a verdict.
     Close,
     /// Quits the program with the window still open, as the system's Quit does. Written
@@ -102,6 +103,44 @@ pub enum Step {
     /// Presses a button of a controller, by the way a real one's presses come in. Written
     /// `pad:<button>`, with the names of `pad::Button::name`.
     Pad(pad::Button),
+    /// Holds a file over the middle of the window, as one dragged there from another
+    /// program is. Written `hold:<path>`; the path has no spaces in it.
+    Hold(PathBuf),
+    /// The same, and lets go of it there. Written `drop:<path>`.
+    Drop(PathBuf),
+}
+
+/// Holds a file over the middle of the window, by the way the system says that one dragged
+/// from another program came, and lets go of it there if `dropped`.
+fn hold(path: PathBuf, dropped: bool, window: &mut Window, cx: &mut App) {
+    let size = window.viewport_size();
+    let position = point(size.width / 2., size.height / 2.);
+    let came = gpui::FileDropEvent::Entered {
+        position,
+        paths: gpui::ExternalPaths(vec![path].into()),
+    };
+    window.dispatch_event(gpui::PlatformInput::FileDrop(came), cx);
+    if dropped {
+        let let_go = gpui::FileDropEvent::Submit { position };
+        window.dispatch_event(gpui::PlatformInput::FileDrop(let_go), cx);
+    }
+}
+
+/// Has the system close the window as its own close button does, where there is a way to
+/// ask that: a window the system closes goes another way through GPUI than one the program
+/// removes. Says whether it was asked.
+fn press_close(cx: &mut gpui::AsyncWindowContext) -> bool {
+    #[cfg(all(target_os = "macos", not(test)))]
+    if let Ok(Ok(ns_window)) = cx.update(|window, _| crate::shot::ns_window(window)) {
+        let nobody = std::ptr::null_mut::<objc2::runtime::AnyObject>();
+        // Not while the window is being updated: it asks back whether it may close.
+        // SAFETY: the live `NSWindow`, nothing having run since it was asked for;
+        // `performClose:` takes whoever asks, or nobody, and returns nothing.
+        let _: () = unsafe { objc2::msg_send![ns_window, performClose: nobody] };
+        return true;
+    }
+    let _ = cx;
+    false
 }
 
 /// Notes when each frame of the display comes, and has the whole window drawn anew for it.
@@ -175,6 +214,8 @@ impl Check {
                 _ if step.starts_with("point:") => place(&step["point:".len()..])
                     .map(|(x, y)| Step::Point(x, y))
                     .ok_or_else(|| format!("--keys: {step:?} needs two numbers, as point:300,-26")),
+                _ if step.starts_with("hold:") => Ok(Step::Hold(step["hold:".len()..].into())),
+                _ if step.starts_with("drop:") => Ok(Step::Drop(step["drop:".len()..].into())),
                 _ if step.starts_with("pad:") => pad::Button::named(&step["pad:".len()..])
                     .map(Step::Pad)
                     .ok_or_else(|| format!("--keys: {step:?} names no button of a controller")),
@@ -255,8 +296,16 @@ impl Check {
                             };
                             cx.update(|window, cx| pad::press(press, window, cx)).ok();
                         }
+                        Step::Hold(path) => {
+                            cx.update(|window, cx| hold(path, false, window, cx)).ok();
+                        }
+                        Step::Drop(path) => {
+                            cx.update(|window, cx| hold(path, true, window, cx)).ok();
+                        }
                         Step::Close => {
-                            cx.update(|window, _| window.remove_window()).ok();
+                            if !press_close(cx) {
+                                cx.update(|window, _| window.remove_window()).ok();
+                            }
                         }
                         Step::Quit => {
                             cx.update(|_, cx| cx.quit()).ok();
@@ -2831,7 +2880,21 @@ pub fn run<V: Render>(
             }
         })
         .detach();
-        let opened = cx.open_window(options, |window, cx| cx.new(|cx| root(window, cx)));
+        let opened = cx.open_window(options, |window, cx| {
+            // On a Mac, asked by the system whether the window may close, the program
+            // closes it itself and says no. A window the system closes is told afterwards
+            // that it is no longer in front, when GPUI no longer has it, and GPUI logs that
+            // as an error (its `MacWindow::drop` forgets `activate_callback`, as it does
+            // not forget `visibility_callback`). One the program removes is told nothing.
+            // Elsewhere the system's way is left alone: nothing is wrong with it there.
+            if cfg!(target_os = "macos") {
+                window.on_window_should_close(cx, |window, _| {
+                    window.remove_window();
+                    false
+                });
+            }
+            cx.new(|cx| root(window, cx))
+        });
         match opened {
             Ok(window) => {
                 // What controllers press goes to the window as keys, while it is the window in
@@ -4862,7 +4925,7 @@ mod tests {
             "--shot",
             "out.png",
             "--keys",
-            "space wait:1.5 f type:a/B point:300,-26.5 pad:accept pad:lb close quit",
+            "space wait:1.5 f type:a/B point:300,-26.5 pad:accept pad:lb hold:a.mkv drop:b/c.mkv close quit",
             "--frames",
         ]);
         assert_eq!(
@@ -4878,6 +4941,8 @@ mod tests {
                     Step::Point(300., -26.5),
                     Step::Pad(pad::Button::Accept),
                     Step::Pad(pad::Button::LeftBumper),
+                    Step::Hold("a.mkv".into()),
+                    Step::Drop("b/c.mkv".into()),
                     Step::Close,
                     Step::Quit
                 ],

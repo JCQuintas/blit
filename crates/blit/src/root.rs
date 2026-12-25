@@ -1,16 +1,16 @@
-//! Blit's window: with nothing to play, a place to drop a file on and a button for the
-//! system's own dialog (docs/decisions/0067); for a controller, which cannot work that
-//! dialog, and for a folder, the list of files; or the player with what was picked or
-//! handed over.
+//! Blit's window: with nothing to play, its mark, what to do, and a button for the
+//! system's own dialog, all of it a place to drop a file on (docs/decisions/0067); for a
+//! controller, which cannot work that dialog, and for a folder, the list of files; or the
+//! player with what was picked or handed over.
 
 use crate::{
     direct::{Direct, Start},
     files::{self, Files, Picked},
 };
-use app::{Back, Check, PlayerOptions, PlayerView, pad, size::sized, theme};
+use app::{Back, Check, Icon, PlayerOptions, PlayerView, pad, size::sized, theme};
 use futures::StreamExt as _;
 use gpui::{
-    App, Context, Entity, ExternalPaths, FocusHandle, KeyBinding, Menu, MenuItem,
+    App, Context, Div, Entity, ExternalPaths, FocusHandle, KeyBinding, Menu, MenuItem,
     PathPromptOptions, Subscription, Task, Window, actions, div, prelude::*, rgb,
 };
 use platform::storage::FileValues;
@@ -29,6 +29,26 @@ actions!(
 
 /// The key context of the screen that has nothing to play.
 const CONTEXT: &str = "Welcome";
+
+/// How high a window has to be, in points, for that screen to have room for the mark
+/// above its words.
+const ROOM_FOR_MARK: f32 = 330.;
+
+/// Blit's mark, as its icon has it: a triangle of blocks that points on, five in its
+/// first column and one in its last.
+fn mark() -> Div {
+    let columns = theme::MARK.iter().enumerate().map(|(column, colour)| {
+        let blocks = (column..theme::MARK.len())
+            .map(|_| div().size(sized(18.)).rounded(sized(3.)).bg(rgb(*colour)));
+        div().flex().flex_col().gap(sized(3.)).children(blocks)
+    });
+    div()
+        .debug_selector(|| "mark".to_owned())
+        .flex()
+        .items_center()
+        .gap(sized(3.))
+        .children(columns)
+}
 
 /// The key that asks for a file, anywhere in the program: the one every program has for it.
 const OPEN_KEY: &str = if cfg!(target_os = "macos") {
@@ -345,9 +365,23 @@ impl Root {
     /// What there is with nothing to play: where to drop a file, and the button that asks
     /// for one. One thing said and one thing to press, as such a screen has them wherever
     /// people know it from.
-    fn welcome(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn welcome(&self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        // A file held over the window: the screen says what letting go of it does.
+        let held = cx.has_active_drag();
         // The button does what whoever presses it can go on with: the system's dialog for
-        // a pointer or the keys, the program's own list for a controller.
+        // a pointer or the keys, the program's own list for a controller, which is said
+        // while one is in use, its button on it.
+        let cap = app::legend::press_on_fill(pad::Button::Accept, cx);
+        let by_pad = cap.is_some();
+        let (title, how, press) = match (held, by_pad) {
+            (true, _) => ("Drop to play", "A folder opens as a list.", "Open…"),
+            (false, true) => ("Play a video", "Pick one from your folders.", "Browse…"),
+            (false, false) => (
+                "Play a video",
+                "Drop a file or a folder here, or open one.",
+                "Open…",
+            ),
+        };
         let open = div()
             .id("open")
             .debug_selector(|| "open".to_owned())
@@ -355,50 +389,88 @@ impl Root {
             .px_4()
             .flex()
             .items_center()
+            .gap_2()
             .rounded_md()
             .bg(rgb(theme::ACCENT_FILL))
             .text_color(rgb(theme::WHITE))
             .cursor_pointer()
             .hover(|style| style.bg(rgb(theme::ACCENT_FILL_OVER)))
             .active(|style| style.bg(rgb(theme::ACCENT_DIM)))
-            .child("Open…")
-            .on_click(cx.listener(|this, _, window, cx| this.ask(window, cx)));
-        div()
-            .size_full()
+            .child(cap.map_or_else(
+                || {
+                    Icon::Folder
+                        .element()
+                        .size(sized(16.))
+                        .text_color(rgb(theme::WHITE))
+                        .into_any_element()
+                },
+                IntoElement::into_any_element,
+            ))
+            .child(press)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if by_pad {
+                    this.browse(window, cx);
+                } else {
+                    this.ask(window, cx);
+                }
+            }));
+        // The mark goes first where the window is too low for all of it.
+        let room = f32::from(window.viewport_size().height) / app::size::times(window);
+        let words = div()
             .flex()
             .flex_col()
             .items_center()
-            .justify_center()
-            .gap_4()
+            .gap(sized(6.))
+            .child(
+                div()
+                    .text_2xl()
+                    .text_color(rgb(if held { theme::ACCENT } else { theme::TEXT }))
+                    .child(title),
+            )
+            .child(
+                div()
+                    .max_w(sized(340.))
+                    .text_center()
+                    .text_color(rgb(theme::TEXT_QUIET))
+                    .child(how),
+            );
+        div()
+            .size_full()
+            .p(sized(12.))
             .bg(rgb(theme::GROUND))
-            // Held over the window, a file shows that it would be taken.
-            .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(rgb(theme::RAISED)))
+            // Without a style of its own for a file held over it, nothing here would be
+            // drawn anew when one comes.
+            .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(rgb(theme::GROUND)))
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .child(
                 div()
-                    .text_lg()
-                    .text_color(rgb(theme::TEXT))
-                    .child("Drop a file here to play it"),
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    // The line around all of it shows while a file is held over the
+                    // window: where it can be let go is everywhere.
+                    .rounded(sized(14.))
+                    .border_2()
+                    .border_dashed()
+                    .border_color(rgb(if held { theme::ACCENT } else { theme::GROUND }))
+                    .when(held, |frame| frame.bg(rgb(theme::SURFACE)))
+                    .children((room >= ROOM_FOR_MARK).then(|| mark().mb(sized(28.))))
+                    .child(words)
+                    .child(open.mt(sized(22.))),
             )
-            .child(open)
-            // Said to somebody at a controller only: its button does another thing than
-            // the click, and nothing else here says so.
-            .children(app::legend::line(
-                &[(pad::Button::Accept, "browse folders")],
-                &[],
-                cx,
-            ))
             .into_any_element()
     }
 }
 
 impl Render for Root {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Each screen paints its own background: under the player there must be none where
         // the picture shows through the window.
         let screen = match &self.screen {
-            Screen::Welcome => self.welcome(cx),
+            Screen::Welcome => self.welcome(window, cx),
             Screen::Files { files, .. } => files.clone().into_any_element(),
             Screen::Playing { player, .. } => player.clone().into_any_element(),
         };

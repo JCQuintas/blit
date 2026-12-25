@@ -37,6 +37,10 @@ pub const SELECTED: u32 = 0x2563_eb99;
 /// What stands on a fill, and the seek bar.
 pub const WHITE: u32 = 0xffffff;
 
+/// The columns of Blit's own mark, the first to the last, as its icon has them
+/// (`tools/package/icons/blit.svg`).
+pub const MARK: [u32; 5] = [0x60a5fa, 0x4f96f6, 0x3f86f1, 0x3074ee, 0x2563eb];
+
 /// Something went wrong.
 pub const WRONG: u32 = 0xfca5a5;
 /// A favourite's heart.

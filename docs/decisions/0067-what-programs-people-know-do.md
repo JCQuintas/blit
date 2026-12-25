@@ -35,13 +35,22 @@ of PRODUCT.md's principles as it was worded.
 
 ## Decision
 
-- **Blit starts with a line and a button**: "Drop a file here to play it", and "Open…",
-  which shows the system's dialog (`App::prompt_for_paths`). So does `cmd-o` (`ctrl-o` off
-  macOS) from anywhere in the program, and "Open…" in the "File" menu on a Mac. A file
-  held over the window lights it. Somebody at a controller is told, in a line that only
-  they see, that their button browses folders: it opens the list of files ADR 0053 made,
-  where films usually are. That list is also what a folder gets, given on the command line
-  or dropped, and what there is where the system has no dialog to show.
+- **Blit starts with its mark, what the place is for, how, and a button**, as an empty
+  place is made in the guidelines found (GNOME's page for it, Apple's
+  `ContentUnavailableView`: a picture, a name, a line, a button): the mark of its icon,
+  drawn from blocks in the colours the theme now has for it (`theme::MARK`), "Play a
+  video", "Drop a file or a folder here, or open one.", and "Open…", which shows the
+  system's dialog (`App::prompt_for_paths`). So does `cmd-o` (`ctrl-o` off macOS) from
+  anywhere in the program, and "Open…" in the "File" menu on a Mac. While a file is held
+  over the window a dashed line stands around all of it and the name says "Drop to play":
+  a place to drop on shows itself when there is something to drop, as the system's own
+  do, and is not drawn before. To somebody at a controller the line says "Pick one from
+  your folders." and the button "Browse…", with their button on it: it opens the list of
+  files ADR 0053 made, where films usually are. That list is also what a folder gets,
+  given on the command line or dropped, and what there is where the system has no dialog
+  to show. A window too low for all of it leaves out the mark. (The owner asked for the
+  first form of this, a line and a button alone, to have "some graphics" and to say
+  better what it is, shortly.)
 - **Leaving the player goes back to where what played was picked**: the list if there,
   the line and the button otherwise.
 - **What ends stays.** mpv is told to keep the last picture (`keep-open`, and not to pause
@@ -78,6 +87,18 @@ of PRODUCT.md's principles as it was worded.
 - **Found on the way**: the list of more, opened before a library's cards had come, did for
   each row what the row under it said once they had come ("Sign out" switched the user).
   It now keeps what its rows do from when it was opened.
+- **Closing the window by its own button said an error** on a Mac, every time: "handling
+  active status change for window …: window not found". GPUI tells a window that the
+  system closed, afterwards, that it is no longer in front, and has by then let go of it:
+  `MacWindow::drop` takes away the callback for whether the window shows, with a comment
+  that says why, and not the one for whether it is in front. Nothing went wrong by it but
+  the line. On a Mac the program now answers the system's question whether the window may
+  close by removing the window itself and saying no: one the program removes is cut off
+  from the system's window first and told nothing. `close` in a scripted run asks the
+  system to close the window there, as the button does; it removed the window before,
+  and so never showed this. With it: the error three times of three before, none after,
+  nor while something plays. GPUI's own is not changed, and nobody there was told: that
+  takes a person (its rules, and the owner's).
 
 ## Checked
 
@@ -90,8 +111,13 @@ the list, on it. Pictures of each screen without a line of keys, with one after 
 with a controller's. A library narrowed to a genre through "Filter" (12 of 120) and back
 through its first row. The tests of `app`, `blit`, `blitfin` and the players pass.
 
-Not seen: the system's dialog itself, the menu bar, a file held over the window and
-dropped: a scripted run does none of them. Linux and Windows not at all. The page in a
+A file held over the window and dropped, in scripted runs (`hold:`, `drop:`, which put in
+what GPUI makes of the system's telling it so): the dashed line and "Drop to play" in a
+picture, a file dropped playing to its end, a folder dropped listed, a file dropped while
+another plays played.
+
+Not seen: the system's dialog itself, the menu bar, and a file really dragged from another
+program: a scripted run does none of them. Linux and Windows not at all. The page in a
 browser was not looked at again.
 
 ## Left

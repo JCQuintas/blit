@@ -513,12 +513,17 @@ signing out and of one button's name. Not on Linux.
 - [ ] Open a big library on a slow server: the sign turns where the cards will be, with
   "asking the server" (seen, with the server held still). An empty library: "nothing here"
   in the middle (the words seen for a search alone).
-- [ ] Start Blit with nothing (0067): a line and "Open…". Click it, and press `cmd-o`
-  (`ctrl-o`): the system's dialog. Pick a file: it plays. Give up in the dialog: nothing
-  happens, and it can be asked for again. On Linux without a portal for it: the list of
-  files comes.
-- [ ] Hold a file over Blit's window (0067): the window lights. Drop it: it plays. Drop one
-  while another plays. Drop a folder: its list.
+- [ ] Start Blit with nothing (0067): its mark, "Play a video", a line, "Open…". Click it,
+  and press `cmd-o` (`ctrl-o`): the system's dialog. Pick a file: it plays. Give up in the
+  dialog: nothing happens, and it can be asked for again. On Linux without a portal for
+  it: the list of files comes. Make the window low: the mark goes, the rest stays whole.
+- [ ] Hold a file over Blit's window (0067): a dashed line around all of it, "Drop to
+  play". Take it away again: as before. Drop it: it plays. Drop one while another plays.
+  Drop a folder: its list. (Seen by a scripted run's `hold:` and `drop:`, which is GPUI's
+  part of it; the system's part, a file really dragged from the Finder, is not.)
+- [ ] Close either program by the window's own button with `BLIT_LOG=warn` in a terminal:
+  nothing is said (0067; it said "window not found" on a Mac). On Linux and Windows too,
+  where nothing was changed.
 - [ ] Let a file play to its end in Blit (0067): the last picture stays, with the bar and
   "play again". `space` plays it from the start. `escape` goes back to where it was picked:
   the line and the button, or the list.

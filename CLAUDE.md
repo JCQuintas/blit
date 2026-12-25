@@ -62,11 +62,11 @@ Jellyfin client on GPUI (desktop + web).
 - libmpv has to be installed (`brew install mpv`; `libmpv-dev` on Debian and Ubuntu), and on
   Linux libudev to build (`libudev-dev`), for game controllers.
 - Two programs (docs/decisions/0016). Blit, the player: `cargo run -p blit -- <file or address>`.
-  Given nothing, it shows a line and a button: a file dropped on the window plays, and
-  "Open…" (`enter`, or `cmd-o` from anywhere, `ctrl-o` off macOS) asks for one in the
-  system's own dialog (docs/decisions/0067). A scripted run then says `screen=welcome` and
-  shows no dialog: `asked=true` once it was asked for, and `BLIT_PICK=<file>` is what
-  would have been picked. Given a folder, or to somebody at a controller (`pad:accept`
+  Given nothing, it shows its mark, "Play a video", a line that says how, and a button: a
+  file dropped on the window plays, and "Open…" (`enter`, or `cmd-o` from anywhere,
+  `ctrl-o` off macOS) asks for one in the system's own dialog (docs/decisions/0067). A
+  scripted run then says `screen=welcome` and shows no dialog: `asked=true` once it was
+  asked for, and `BLIT_PICK=<file>` is what would have been picked. Given a folder, or to somebody at a controller (`pad:accept`
   there), it lists what there is to play, to pick from (docs/decisions/0053; its keys are
   in `crates/blit/src/files.rs`, and a scripted run then says `screen=files`). What plays
   to its end stays, on its last picture.
@@ -95,7 +95,10 @@ Jellyfin client on GPUI (desktop + web).
   `type:<text>`, `point:<x>,<y>` (moves the pointer there; a negative number counts from the
   right or the bottom, and the seek bar is at `-34`), `pad:<button>` (a press on a game
   controller: `accept`, `back`, `start`, `lb` and the rest of `Button::name` in
-  `crates/app/src/pad.rs`), `close` and `quit` can stand among them.
+  `crates/app/src/pad.rs`), `hold:<path>` and `drop:<path>` (a file held over the middle
+  of the window as one dragged from another program is, and let go of there; no spaces in
+  the path), `close` (on a Mac the system's own closing, as the red button does it) and
+  `quit` can stand among them.
   The player's keys are in `crates/app/src/keys.rs`
   (docs/decisions/0018, 0032; `[` and `]` for slower and faster, and `shift-q` for the
   list of options, which has "Speed" after the qualities: docs/decisions/0063), the
