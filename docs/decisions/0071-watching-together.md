@@ -225,10 +225,11 @@ found by the check above:
 
 ## Not tried
 
-- **Two windows of the program itself in one group.** Its parts are tried: mpv under the
-  group's authority with a real server (above), the window's side with a pretend player
-  (`app`'s test of `play_as_told`), and all of Blitfin's own in two browsers. The program
-  whole, with its picture and its sound, by ear, is in `docs/qa-checklist.md`.
+- **Two windows of the program itself in one group, by ear.** Two of them on Linux, as
+  two users of the test server on another machine, showed the same frame of the film in
+  four pictures of four: playing, after a pause, after going ten seconds ahead
+  (2026-12-26, `docs/linux-runs.md`). With sound, and by a person, is in
+  `docs/qa-checklist.md`.
 - **A member that has to wait for data** in earnest: the authority's part is tested with a
   pretend player, and happened by accident in the browsers before the page kept time.
 - More than two members, members far from the server, a member whose connection is slow

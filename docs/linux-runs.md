@@ -483,3 +483,54 @@ The same warnings as before: the portal has no settings, and no font for `.Syste
 Not tried: signing in, playing anything, X11, and the icon where a desktop shows one, there
 being no desktop. The files were not kept. The container, its image and the scratch
 directory were removed afterwards, and the disk had as much free as before.
+
+## 2026-12-26, at `0283183` (two windows in one group; Blit's list, how subtitles look, the typeface)
+
+ADR 0071, 0053, 0068, 0069. The borrowed machine that also holds the Windows virtual
+machine, idle that day: a fresh Arch container with the machine's `/dev/dri` (mpv 0.42.0,
+sway without a screen at 1920x1080, so Wayland only, and `grim` for pictures of all of
+it), the tree sent as an archive of the commit, both programs built there without debug
+information at the lowest priority (`-j3`; Blitfin's last step 5 min, Blit after it 41 s;
+toolchain, what cargo fetched and what was built came to 4.8 GB). The server was the Mac's
+test server (Jellyfin 12.4.0), reached through a tunnel from the container's loopback, so
+every request and all the media crossed the network between the two machines.
+
+Two of Blitfin side by side, each signed in as another user, each with settings and a
+cache of its own (`BLITFIN_SECRETS=file`). The first started a group from the list of
+more; the second opened the same list five seconds later and joined the group it found
+there; the first searched for the long film, opened its page and played it, paused after
+fourteen seconds, played on four seconds later and went ten seconds ahead (`right`). The
+second pressed nothing after joining. The film has its time and the number of its frame
+in the picture, and `grim` took both windows in one picture.
+
+| Run | Result |
+|---|---|
+| both, `--check 120` and `--check 117` | both end with 0; `method=Some(DirectPlay)`, `dropped=0 delayed=0` in each; the second says `together="<name>'s group" members=2` |
+| before anything plays | the first: the sign with "1" beside the search, and under the pointer "Watching together", "Nobody else is here yet". The second: the list "Watch together", "Start a group" and the first's group with its name |
+| the first searches | its window: the field with "Long", "Movies", one card; no sign and no face in the bar, as a search has it. The second's home: the sign with "2" |
+| seven seconds into the film | both players, each with the sign and "2" at its top right: `00:00:06.583`, frame 158, in both |
+| six seconds later | `00:00:12.583`, frame 302, in both |
+| after the pause of four seconds, playing on | `00:00:16.125`, frame 387, in both (20.6 without the pause) |
+| after `right` on the first | `00:00:35.333`, frame 848, in both |
+
+The same frame in both windows in four pictures of four: a frame is a 24th of a second.
+When the second's run ended, the first was told so and said it in its player.
+
+Blit by itself, the same container:
+
+| Run | Result |
+|---|---|
+| a folder, `--check 6` | exit 0, `screen=files at="/work/media" items=2 selected=Some("Shows")`; in the picture the folder's name in the narrow cut, "1 folder · 1 file", "in /work", the folder's row with its sign in the brand's colour and the sign that leads on, the file's with "353 kB" at its end, "Up" at the right |
+| the same, `enter wait:1 enter` | `at="/work/media/Shows/Spike Show (2026)" items=2 selected=Some("Season 01")` |
+| the episode with four subtitles, `s`, then `shift-s`, down to the list's last row, `up up enter down enter down enter` | before: "Line 10" white with a dark line around it. The list: "None", "English" ticked, "Portuguese", "French", "German"; under "Look" the six blocks of "Size", "Colour" with "Yellow", "Edge" with "Shadow", "Background" with "Dim". The line under it, and "Line 15" after the list went: yellow, no line around it, on a dim box, in mpv's own picture |
+
+Archivo in all of these: the names of the programs in its wide cut, a film's and a
+folder's name in capitals in the narrow one, the rest in the regular one, drawn from the
+files the programs carry (the container had no Archivo of its own).
+
+The warnings of every run here: no portal for settings, no accessibility bus.
+
+Not tried: sound, a game controller, X11, a desktop, more than two in a group, a person.
+The marks the runs left on the Mac's test server were put back and no group was left on
+it. The container and the scratch directory were removed afterwards; the image stayed,
+having been on the machine before.

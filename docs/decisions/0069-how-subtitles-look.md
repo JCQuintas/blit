@@ -37,5 +37,7 @@ more easily than an outline.
 
 mpv says back what it was told (`cargo test -p player-mpv`, no window). The list's rows,
 that the player is told, and that the look is kept and taken by the next run are tests in
-`crates/app`. The rows and a subtitle in a browser without a window (`web/look.mjs`). Not
-looked at in mpv's own picture: that takes a window, or the Linux container.
+`crates/app`. The rows and a subtitle in a browser without a window (`web/look.mjs`). In
+mpv's own picture on Linux, 2026-12-26 (`docs/linux-runs.md`): a line that was white with
+a line around it is yellow on a dim box once "Colour", "Edge" and "Background" were each
+picked once, and the list says "Yellow", "Shadow", "Dim". Not on Windows.
