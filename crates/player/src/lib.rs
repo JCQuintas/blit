@@ -8,6 +8,7 @@
 
 mod authority;
 pub mod fake;
+mod group;
 mod player;
 mod queue;
 pub mod reporting;
@@ -16,6 +17,7 @@ mod session;
 pub use authority::{
     AuthorityCtx, CommandSource, Disposition, LocalAuthority, PlaybackAuthority, PlaybackCommand,
 };
+pub use group::{GroupAct, GroupAsk, GroupAuthority, GroupPlace};
 pub use player::{
     EndReason, LateFrames, LoadRequest, Player, PlayerError, PlayerEvent, PlayerSnapshot, Result,
     SeekTarget, SubMeta, SubtitleBack, SubtitleColour, SubtitleEdge, SubtitleLook, SubtitleStart,

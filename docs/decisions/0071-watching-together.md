@@ -58,7 +58,31 @@ what follows true):
   (`tools/codegen` learnt the one call that succeeds in two shapes), unit tests of the
   messages as a 12.4.0 server sent them, and the live test of two users in one group.
 
+- 2026-12-25: the authority, `player::GroupAuthority` (`crates/player/src/group.rs`),
+  and what it needed of the seam, which nothing had used in earnest before:
+  - `PlaybackCommand::Group` is what the group says, with the moment by this machine's
+    clock. Playing that is still ahead is scheduled, and whatever the group says next
+    takes back what was scheduled (`AuthorityCtx::cancel_scheduled`): a pause that comes
+    before the moment must not be followed by the playing.
+  - What is asked for here goes out as a `GroupAsk` through the function the authority is
+    made with and is not done. How loud it is, the tracks, and to stop watching are this
+    member's own. A speed is turned down, and the window says why
+    (`SessionEvent::CommandRejected` is shown now, which it was not).
+  - What the group plays is loaded paused and waits; "ready" goes out when the player has
+    the item, and after a seek the group asked for.
+  - A wait for data is told to the group only once it has lasted a second
+    (`AuthorityCtx::wake_at`, `PlaybackAuthority::on_wake`): a shorter one is caught up
+    with, and nobody else is held back for it.
+  - Playback is kept where the group is on every position the player reports: within a
+    tenth of a second it is left alone, up to a second off it runs up to a quarter faster
+    or slower until it is there, further off it goes there in one step.
+  - When an item ends the group is asked for the next, and the queue waits to be told
+    (`PlaybackAuthority::advances`): nothing is handed to the player ahead of time.
+  - The window (`app::PlayerView`) does what was put off when its moment comes, which
+    nothing did before; `set_authority` and `play_as_told` are how Blitfin hands it to
+    a group, and `PlayerOptions::told_what` keeps it from starting anything by itself.
+
 ## To come
 
-The authority in `player`; Blitfin's list and wiring; two browsers without windows in one
-group (`web/`), kept in step; the hand tests, `CLAUDE.md` and the changeset.
+Blitfin's list and wiring; two browsers without windows in one group (`web/`), kept in
+step; the hand tests, `CLAUDE.md` and the changeset.

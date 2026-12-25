@@ -257,6 +257,7 @@ impl Root {
         let options = PlayerOptions {
             scripted,
             can_go_back: back,
+            ..PlayerOptions::default()
         };
         let source = Box::new(Direct::new(url));
         let player = cx.new(|cx| PlayerView::new(source, options, window, cx));

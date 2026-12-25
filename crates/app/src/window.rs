@@ -10,7 +10,7 @@ use crate::{
     source::{Drawn, Located, Numbered, Opened, Previews, Quality, Source},
     tracks,
 };
-use domain::{ItemId, PlayerCapabilities, QueueId, Segment, SegmentKind};
+use domain::{ItemId, PlayerCapabilities, QueueId, QueueItem, Segment, SegmentKind};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
     App, Bounds, Context, DispatchPhase, Div, Entity, EventEmitter, FocusHandle, Keystroke,
@@ -24,8 +24,9 @@ use platform::{
     wake::KeepAwake,
 };
 use player::{
-    Advance, CommandSource, Instant, LocalAuthority, PlaybackCommand, PlaybackSession,
-    PlaybackState, Player as _, PlayerEvent, SessionEvent, Status, TrackId, TrackKind,
+    Advance, CommandSource, Instant, LocalAuthority, PlaybackAuthority, PlaybackCommand,
+    PlaybackSession, PlaybackState, Player as _, PlayerEvent, SessionEvent, Status, TrackId,
+    TrackKind,
     reporting::{Report, ReportSchedule},
 };
 use std::{
@@ -510,6 +511,9 @@ pub struct PlayerOptions {
     /// There is somewhere to go back to. A back button is shown and escape goes back; either
     /// is said with a [`Back`] event, and the view goes on playing until it is dropped.
     pub can_go_back: bool,
+    /// Plays nothing by itself: what to play is said from outside, as a group that watches
+    /// together says it ([`PlayerView::play_as_told`]).
+    pub told_what: bool,
 }
 
 /// The user wants to leave the player.
@@ -596,6 +600,9 @@ pub struct PlayerView {
     said: Option<String>,
     /// Counts down to that going away.
     unsay: Option<Task<()>>,
+    /// The moment something was put off until by whoever says what playback does, and the
+    /// wait for it.
+    due: Option<(Instant, Task<()>)>,
     /// The list that is open, if one is.
     menu: Option<Menu>,
     /// The row of it the keys are on.
@@ -641,10 +648,51 @@ impl PlayerView {
         let mut this = Self::without_player(source, options, window, cx);
         // A scripted run makes no sound.
         match this.start_player(options.scripted, window, cx) {
+            Ok(()) if options.told_what => {}
             Ok(()) => this.open(cx),
             Err(problem) => this.problem = Some(problem),
         }
         this
+    }
+
+    /// Hands what playback does to somebody else: to a group that watches together, or
+    /// back to whoever sits here.
+    pub fn set_authority(&mut self, authority: Box<dyn PlaybackAuthority>) {
+        if let Some(session) = &mut self.session {
+            session.set_authority(authority);
+        }
+    }
+
+    /// Plays what somebody else says is played, as a group that watches together does
+    /// (docs/decisions/0071): `items`, beginning with the one at `start`, from `from` in
+    /// it. Nothing happens where that one plays already; where the items are the ones
+    /// there were, what was picked for the last of them holds for this one.
+    pub fn play_as_told(
+        &mut self,
+        items: Vec<QueueItem>,
+        start: usize,
+        from: Duration,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(session), Some(first)) = (&self.session, items.get(start)) else {
+            return;
+        };
+        let entry = first.queue_id;
+        let state = session.state();
+        if state.current == Some(entry) && state.status != Status::Idle {
+            return;
+        }
+        let ids = |items: &[QueueItem]| -> Vec<QueueId> {
+            items.iter().map(|item| item.queue_id).collect()
+        };
+        let same = ids(session.queue().items()) == ids(&items);
+        self.go_on_from = Some((entry, from));
+        let command = if same {
+            PlaybackCommand::PlayItem(entry)
+        } else {
+            PlaybackCommand::SetQueue { items, start }
+        };
+        self.dispatch(command, CommandSource::SyncPlay, cx);
     }
 
     /// The window with nothing to play with yet.
@@ -688,6 +736,7 @@ impl PlayerView {
             wheel: 0.,
             said: None,
             unsay: None,
+            due: None,
             menu: None,
             menu_row: 0,
             menu_scroll: ScrollHandle::new(),
@@ -718,7 +767,9 @@ impl PlayerView {
     ) -> Self {
         let mut this = Self::without_player(source, options, window, cx);
         this.hold(player, cx);
-        this.open(cx);
+        if !options.told_what {
+            this.open(cx);
+        }
         this
     }
 
@@ -907,7 +958,12 @@ impl PlayerView {
             return;
         };
         self.press(PlaybackCommand::SetRate(*rate), cx);
-        self.say(format!("{rate}×"), cx);
+        // Said where it holds. Where it was turned down, as among people who watch
+        // together, why was said already.
+        let state = self.session.as_ref().map(PlaybackSession::state);
+        if state.is_some_and(|state| (state.rate - rate).abs() < f64::EPSILON) {
+            self.say(format!("{rate}×"), cx);
+        }
     }
 
     /// One slower or faster, and no further than the slowest and the fastest.
@@ -2027,8 +2083,11 @@ impl PlayerView {
                         queue_id, item_id, ..
                     } => self.locate(queue_id, item_id, cx),
                     SessionEvent::PlayerError(error) => self.problem = Some(error.to_string()),
-                    SessionEvent::CommandRejected { .. }
-                    | SessionEvent::StateChanged
+                    // Said, so that a key that does nothing here says why.
+                    SessionEvent::CommandRejected { reason, .. } => {
+                        self.say(reason.to_owned(), cx);
+                    }
+                    SessionEvent::StateChanged
                     | SessionEvent::PositionChanged
                     | SessionEvent::QueueChanged => {}
                 }
@@ -2079,7 +2138,36 @@ impl PlayerView {
         if let Some((system, _)) = &mut self.system {
             system.tell(told.as_ref());
         }
+        self.wait_for_what_is_due(cx);
         cx.notify();
+    }
+
+    /// What was put off until a moment is done at that moment: a group that watches
+    /// together has all its members play at one (docs/decisions/0071).
+    fn wait_for_what_is_due(&mut self, cx: &mut Context<Self>) {
+        let due = self
+            .session
+            .as_ref()
+            .and_then(PlaybackSession::next_deadline);
+        if due == self.due.as_ref().map(|(at, _)| *at) {
+            return;
+        }
+        // Replacing the task drops the wait that was running.
+        self.due = due.map(|at| {
+            let wait = cx.spawn(async move |this, cx| {
+                let left = at.saturating_duration_since(Instant::now());
+                cx.background_executor().timer(left).await;
+                this.update(cx, |this, cx| {
+                    this.due = None;
+                    if let Some(session) = &mut this.session {
+                        session.poll(Instant::now());
+                    }
+                    this.settle(cx);
+                })
+                .ok();
+            });
+            (at, wait)
+        });
     }
 
     /// Gets the session what it needs to play an item, from the source.
@@ -3920,6 +4008,84 @@ mod tests {
         hear(&view, &handle, cx);
         handle.clear_calls();
         (view, handle, cx)
+    }
+
+    /// Somebody in a group that watches together (docs/decisions/0071): the view plays
+    /// nothing until it is told what, starts that where the group is, waits there, and
+    /// plays at the moment the group names, by its own clock.
+    #[gpui::test]
+    fn what_a_group_plays_starts_where_it_is_and_at_its_moment(cx: &mut TestAppContext) {
+        let options = PlayerOptions {
+            told_what: true,
+            ..PlayerOptions::default()
+        };
+        let (view, handle, cx) = playing_items(2, options, cx);
+        assert_eq!(handle.calls(), []);
+
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let (sender, mut asks) = mpsc::unbounded();
+        let authority = player::GroupAuthority::new(move |ask| {
+            let _ = sender.unbounded_send(ask);
+        });
+        let items: Vec<QueueItem> = (0..2)
+            .map(|n| QueueItem::new(format!("film-{n}").as_str(), MediaKind::Video, "Film"))
+            .collect();
+        let entry = items[1].queue_id;
+        let from = Duration::from_secs(90);
+        view.update(cx, |this, cx| {
+            this.set_authority(Box::new(authority));
+            this.play_as_told(items.clone(), 1, from, cx);
+        });
+        hear(&view, &handle, cx);
+        let mut take = |asked: &Rc<RefCell<Vec<player::GroupAsk>>>| {
+            while let Ok(ask) = asks.try_recv() {
+                asked.borrow_mut().push(ask);
+            }
+            std::mem::take(&mut *asked.borrow_mut())
+        };
+        // Paused, then loaded from where the group is; and the group hears it is there.
+        let mut request = LoadRequest::new(fake_url(&items[1].item_id), MediaKind::Video);
+        request.start = from;
+        assert_eq!(handle.calls(), [Call::SetPaused(true), Call::Load(request)]);
+        let said = take(&asked);
+        assert!(
+            matches!(&said[..], [player::GroupAsk::Ready(place)]
+                if place.entry == entry && place.position == from && !place.playing),
+            "{said:?}"
+        );
+        handle.clear_calls();
+
+        // Told again of the same, as the server does at times: nothing anew.
+        view.update(cx, |this, cx| this.play_as_told(items.clone(), 1, from, cx));
+        hear(&view, &handle, cx);
+        assert_eq!(handle.calls(), []);
+
+        // The group plays in a moment: not before, and then without anybody pressing.
+        let moment = Duration::from_millis(60);
+        let play = PlaybackCommand::Group {
+            act: player::GroupAct::Play,
+            entry: Some(entry),
+            position: from,
+            at: Instant::now() + moment,
+        };
+        view.update(cx, |this, cx| {
+            this.request(Request::Command(play), CommandSource::SyncPlay, cx);
+        });
+        hear(&view, &handle, cx);
+        assert_eq!(handle.calls(), []);
+        std::thread::sleep(moment);
+        cx.executor().advance_clock(moment);
+        hear(&view, &handle, cx);
+        assert_eq!(handle.calls(), [Call::SetPaused(false)]);
+        handle.clear_calls();
+
+        // What the keys ask goes to the group, and a speed is turned down with a word.
+        cx.simulate_keystrokes("space ]");
+        hear(&view, &handle, cx);
+        assert_eq!(take(&asked), [player::GroupAsk::Pause]);
+        assert_eq!(handle.calls(), []);
+        let said = view.read_with(cx, |this, _| this.said.clone());
+        assert!(said.is_some_and(|said| said.contains("one speed")));
     }
 
     /// Passes on what the fake player said, which the player's own thread does otherwise.

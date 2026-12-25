@@ -443,6 +443,7 @@ impl Root {
         let options = PlayerOptions {
             scripted: self.scripted,
             can_go_back: true,
+            ..PlayerOptions::default()
         };
         let source = Playing::new(connection, items, start);
         let listed = source.listed();

@@ -6,6 +6,7 @@
 //! schedules, without the UI or any player changing.
 
 use crate::{
+    group::GroupAct,
     player::{PlayerEvent, TrackId, TrackKind},
     queue::RepeatMode,
     session::PlaybackState,
@@ -59,6 +60,16 @@ pub enum PlaybackCommand {
         seed: u64,
     },
     Unshuffle,
+    /// What a group has all its members do (docs/decisions/0071): at `at`, be at `position`
+    /// in `entry`, and from then on play or not. Only the authority of somebody in a group
+    /// makes anything of it.
+    Group {
+        act: GroupAct,
+        /// None for what is about nothing in particular, as stopping is.
+        entry: Option<QueueId>,
+        position: Duration,
+        at: Instant,
+    },
 }
 
 /// What an authority decided about a command.
@@ -75,8 +86,10 @@ pub enum Disposition {
 pub struct AuthorityCtx<'a> {
     now: Instant,
     state: &'a PlaybackState,
-    scheduled: Vec<(Instant, PlaybackCommand)>,
-    immediate: Vec<PlaybackCommand>,
+    pub(crate) scheduled: Vec<(Instant, PlaybackCommand)>,
+    pub(crate) immediate: Vec<PlaybackCommand>,
+    pub(crate) cancel: bool,
+    pub(crate) wake: Option<Instant>,
 }
 
 impl<'a> AuthorityCtx<'a> {
@@ -86,11 +99,9 @@ impl<'a> AuthorityCtx<'a> {
             state,
             scheduled: Vec::new(),
             immediate: Vec::new(),
+            cancel: false,
+            wake: None,
         }
-    }
-
-    pub(crate) fn into_parts(self) -> (Vec<(Instant, PlaybackCommand)>, Vec<PlaybackCommand>) {
-        (self.scheduled, self.immediate)
     }
 
     pub fn now(&self) -> Instant {
@@ -111,6 +122,18 @@ impl<'a> AuthorityCtx<'a> {
     pub fn apply(&mut self, command: PlaybackCommand) {
         self.immediate.push(command);
     }
+
+    /// Takes back everything that was put off until a moment and has not been done yet.
+    pub fn cancel_scheduled(&mut self) {
+        self.scheduled.clear();
+        self.cancel = true;
+    }
+
+    /// Has the authority looked in on again when the clock reaches `at`
+    /// ([`PlaybackAuthority::on_wake`]). One moment is kept: the last one asked for.
+    pub fn wake_at(&mut self, at: Instant) {
+        self.wake = Some(at);
+    }
 }
 
 pub trait PlaybackAuthority: Send {
@@ -124,6 +147,15 @@ pub trait PlaybackAuthority: Send {
 
     /// Sees every player event before the session acts on it, e.g. to report buffering to a group.
     fn on_player_event(&mut self, event: &PlayerEvent, ctx: &mut AuthorityCtx<'_>);
+
+    /// The moment asked for with [`AuthorityCtx::wake_at`] has come.
+    fn on_wake(&mut self, _: &mut AuthorityCtx<'_>) {}
+
+    /// Whether the queue goes on by itself when an item ends. Where not, the authority says
+    /// what plays next, and the next item is not handed to the player ahead of time.
+    fn advances(&self) -> bool {
+        true
+    }
 }
 
 /// Plain local playback: every command applies immediately.

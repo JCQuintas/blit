@@ -105,6 +105,8 @@ pub struct PlaybackSession {
     state: PlaybackState,
     /// Commands an authority scheduled, earliest first.
     scheduled: Vec<(Instant, PlaybackCommand)>,
+    /// When the authority asked to be looked in on again.
+    wake: Option<Instant>,
     events: Vec<SessionEvent>,
     /// The current item, while its source has been asked for and not provided yet.
     awaiting_source: Option<QueueId>,
@@ -172,6 +174,7 @@ impl PlaybackSession {
             queue: Queue::new(),
             state: PlaybackState::default(),
             scheduled: Vec::new(),
+            wake: None,
             events: Vec::new(),
             awaiting_source: None,
             prefetching: None,
@@ -369,11 +372,19 @@ impl PlaybackSession {
             let (_, command) = self.scheduled.remove(0);
             self.apply(command);
         }
+        if self.wake.is_some_and(|at| at <= now) {
+            self.wake = None;
+            self.consult(now, |authority, ctx| authority.on_wake(ctx));
+        }
         self.next_deadline()
     }
 
     pub fn next_deadline(&self) -> Option<Instant> {
-        self.scheduled.first().map(|(at, _)| *at)
+        let scheduled = self.scheduled.first().map(|(at, _)| *at);
+        match (scheduled, self.wake) {
+            (Some(scheduled), Some(wake)) => Some(scheduled.min(wake)),
+            (scheduled, wake) => scheduled.or(wake),
+        }
     }
 
     pub fn take_events(&mut self) -> Vec<SessionEvent> {
@@ -388,7 +399,17 @@ impl PlaybackSession {
     ) -> R {
         let mut ctx = AuthorityCtx::new(now, &self.state);
         let answer = ask(self.authority.as_mut(), &mut ctx);
-        let (scheduled, immediate) = ctx.into_parts();
+        let AuthorityCtx {
+            scheduled,
+            immediate,
+            cancel,
+            wake,
+            ..
+        } = ctx;
+        if cancel {
+            self.scheduled.clear();
+        }
+        self.wake = wake.or(self.wake);
         for (at, command) in scheduled {
             // After everything already scheduled for the same instant: first in, first out.
             let index = self.scheduled.partition_point(|(other, _)| *other <= at);
@@ -519,6 +540,9 @@ impl PlaybackSession {
                 self.queue.unshuffle();
                 self.queue_edited();
             }
+            // What a group says is done by the authority of somebody in one, in commands
+            // of the other kinds. Alone it says nothing.
+            PlaybackCommand::Group { .. } => {}
         }
     }
 
@@ -574,6 +598,11 @@ impl PlaybackSession {
 
     /// The current item played to its end.
     fn item_finished(&mut self) {
+        // Somebody else says what plays next, and nothing is over while something is to
+        // come: this stays as it is, at its end, until they do.
+        if !self.authority.advances() && self.queue.peek_next(Advance::Auto).is_some() {
+            return;
+        }
         let held = self.appended.take();
         match self.queue.advance(Advance::Auto).map(|item| item.queue_id) {
             // The player already has it and is moving on by itself; its `Loaded` follows.
@@ -599,6 +628,14 @@ impl PlaybackSession {
     /// Asks for the source of the upcoming item, unless the player holds it or it was asked for.
     fn refresh_prefetch(&mut self) {
         if self.state.status != Status::Loaded {
+            return;
+        }
+        if !self.authority.advances() {
+            // The player must not go on by itself at all.
+            if self.appended.take().is_some() {
+                self.player.clear_appended();
+            }
+            self.prefetching = None;
             return;
         }
         let upcoming = self
