@@ -2634,12 +2634,27 @@ impl Render for PlayerView {
                 .left_0()
                 .right_0()
                 .bottom_0()
-                .h(sized(CONTROLS_HEIGHT + 72.))
+                .h(sized(CONTROLS_HEIGHT + 150.))
                 .bg(parts::scrim(
                     Edge::Bottom,
                     rgba(theme::SCRIM_PLAYER),
                     rgba(theme::SCRIM_PLAYER_END),
                 ))
+                // Darker again behind the controls themselves: a sky or snow in the
+                // picture must not take the times and the line with it.
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(sized(CONTROLS_HEIGHT + 40.))
+                        .bg(parts::scrim(
+                            Edge::Bottom,
+                            rgba(theme::SCRIM_PLAYER),
+                            rgba(theme::SCRIM_PLAYER_END),
+                        )),
+                )
         });
         let menu = self.menu.map(|menu| self.open_menu(menu, cx));
         // An open list is in the same place and was asked for.

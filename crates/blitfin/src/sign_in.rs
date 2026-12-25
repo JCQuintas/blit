@@ -123,19 +123,15 @@ pub(crate) fn bind_keys(cx: &mut App) {
 }
 
 /// What a controller's buttons do in the form, for the line that says so.
-const PAD_LEGEND: [(pad::Button, &str); 4] = [
+/// What a button on the screen has a cap for is not said again here.
+const PAD_LEGEND: [(pad::Button, &str); 2] = [
     // Both ways, said as one.
     (pad::Button::Up, "↓ field"),
     (pad::Button::Accept, "type"),
-    (pad::Button::Start, "sign in"),
-    (pad::Button::North, "with a code"),
 ];
 /// And while they are on what is offered above the fields.
-const PAD_OFFERED: [(pad::Button, &str); 3] = [
-    (pad::Button::Up, "↓ field"),
-    (pad::Button::Accept, "pick"),
-    (pad::Button::North, "with a code"),
-];
+const PAD_OFFERED: [(pad::Button, &str); 2] =
+    [(pad::Button::Up, "↓ field"), (pad::Button::Accept, "pick")];
 /// And while a code is on screen.
 const PAD_WAITING: [(pad::Button, &str); 1] = [(pad::Button::Back, "give up")];
 
@@ -750,6 +746,7 @@ impl SignInForm {
         index: usize,
         kept: &Kept,
         points: f32,
+        placed: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let on = self.picking == Some(index);
@@ -777,15 +774,15 @@ impl SignInForm {
                     .text_color(rgb(if on { theme::TEXT } else { theme::TEXT_SOFT }))
                     .child(kept.user.clone()),
             )
-            .child(
+            .children(placed.then(|| {
                 div()
                     .w_full()
                     .truncate()
                     .text_center()
                     .text_size(sized(12.))
                     .text_color(rgb(theme::TEXT_QUIET))
-                    .child(kept.server.clone()),
-            )
+                    .child(kept.server.clone())
+            }))
             .on_click(cx.listener(move |this, _, _, cx| this.pick(index, cx)))
     }
 
@@ -818,11 +815,12 @@ impl Render for SignInForm {
             window.focus(&wanted, cx);
         }
         let (off, current) = (self.busy || self.code.is_some(), self.current);
+        let picking = self.picking.is_some();
         for (index, field) in self.fields.iter().enumerate() {
             field.update(cx, |field, cx| {
                 field.turn_off(off, cx);
                 // Where the next character goes shows while the keys are elsewhere too.
-                field.hold_caret(index == current, cx);
+                field.hold_caret(index == current && !picking, cx);
             });
         }
         let fields: Vec<_> = (0..self.fields.len())
@@ -848,10 +846,6 @@ impl Render for SignInForm {
         let submit = parts::button("submit", if self.busy { Fill::Plain } else { Fill::White })
             .debug_selector(|| "submit".to_owned())
             .w_full()
-            // Dimmer while enter would take what is offered and lit instead.
-            .when(self.picking.is_some() && !self.busy, |button| {
-                button.opacity(0.6)
-            })
             .when(self.busy, |button| {
                 button.text_color(rgb(theme::TEXT_QUIET))
             })
@@ -949,9 +943,13 @@ impl Render for SignInForm {
         };
         // What is offered, each to be clicked: who was here before, then the servers that
         // answered. One row to the keys, two to the eye.
-        let face = if walled { 84. } else { 56. };
+        let face = if walled { 104. } else { 56. };
+        // Whose server, said once where all of them are one server's.
+        let one_server = (self.kept.first())
+            .filter(|first| self.kept.iter().all(|kept| kept.server == first.server))
+            .map(|first| first.server.clone());
         let was_here: Vec<_> = (self.kept.iter().enumerate())
-            .map(|(index, kept)| self.who_box(index, kept, face, cx))
+            .map(|(index, kept)| self.who_box(index, kept, face, one_server.is_none(), cx))
             .collect();
         let back = !was_here.is_empty() && !coded;
         let found: Vec<_> = (self.nearby.iter().enumerate())
@@ -983,7 +981,15 @@ impl Render for SignInForm {
                     )
             })
         };
-        let was_here = offered((!walled).then_some("Who is watching?"), was_here);
+        let was_here = offered((!walled).then_some("Who is watching?"), was_here).map(|faces| {
+            faces.children(one_server.map(|server| {
+                div()
+                    .px(sized(6.))
+                    .text_size(sized(13.))
+                    .text_color(quiet)
+                    .child(server)
+            }))
+        });
         let found = offered(Some("On this network"), found);
         let (on_wall, in_form) = if walled {
             (vec![was_here, found], vec![])
@@ -1000,9 +1006,6 @@ impl Render for SignInForm {
                 cx.notify();
             });
             div()
-                .absolute()
-                .top(sized(16.))
-                .right(sized(20.))
                 .flex()
                 .items_center()
                 .gap(sized(8.))
@@ -1013,13 +1016,37 @@ impl Render for SignInForm {
                 .children(legend::press(pad::Button::LeftBumper, cx))
                 .children(legend::press(pad::Button::RightBumper, cx))
         });
+        // What a controller's buttons do here, once one has been used, in a band across the
+        // bottom as every other screen has it, the size of things at its end. The keys
+        // need no line: the form says what it takes.
+        let line = (!typing && !coded)
+            .then(|| legend::line(says, &[], cx))
+            .flatten();
+        let band = (line.is_some() || sizing.is_some()).then(|| {
+            div()
+                .flex_none()
+                .h(sized(52.))
+                .px(sized(20.))
+                .flex()
+                .items_center()
+                .gap(sized(16.))
+                .overflow_hidden()
+                .border_t_1()
+                .border_color(rgb(theme::LINE))
+                .child(div().flex_1())
+                .children(line)
+                .child(div().flex_1().flex().justify_end().children(sizing))
+        });
+        // A window no higher than the least one has no room for all the form says.
+        let height = f32::from(window.viewport_size().height) / size::times(window);
+        let low = height < 600.;
         let form = div()
             .w_full()
             .max_w(sized(400.))
             // In the middle of its panel while there is room, and from the top when not.
             .m_auto()
             .px(sized(32.))
-            .py(sized(24.))
+            .py(sized(if low { 16. } else { 24. }))
             .flex()
             .flex_col()
             .gap(sized(14.))
@@ -1031,33 +1058,37 @@ impl Render for SignInForm {
                         .flex_col()
                         .gap(sized(2.))
                         .child(heading("Sign in"))
-                        .child(div().text_color(quiet).child("to a Jellyfin server")),
+                        .children(
+                            (!low).then(|| div().text_color(quiet).child("to a Jellyfin server")),
+                        ),
                 )
             })
             .children(in_form.into_iter().flatten())
-            // Over the board of keys there is room for the one field that is typed into.
-            .when(!coded, |form| {
-                let current = self.current;
-                form.children(
-                    (fields.into_iter().enumerate())
-                        .filter(|(index, _)| !typing || *index == current)
-                        .map(|(_, field)| field),
-                )
-            })
-            .when(!typing && !coded, |form| {
-                form.child(div().pt(sized(4.)).child(submit))
-                    .child(or)
-                    .child(with_code)
-            })
-            .children(waiting.into_iter().flatten())
-            // What a controller's buttons do here, once one has been used.
-            // The keys need no line: the form says what it takes.
-            .children(
-                (!typing && !coded)
-                    .then(|| legend::line(says, &[], cx))
-                    .flatten()
-                    .map(|line| line.flex_wrap()),
+            // The fields and the buttons stand back while somebody offered is lit: the
+            // keys are there, and enter takes that one.
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(sized(14.))
+                    .when(picking && !self.busy, |fields| fields.opacity(0.4))
+                    // Over the board of keys there is room for the one field that is
+                    // typed into.
+                    .when(!coded, |form| {
+                        let current = self.current;
+                        form.children(
+                            (fields.into_iter().enumerate())
+                                .filter(|(index, _)| !typing || *index == current)
+                                .map(|(_, field)| field),
+                        )
+                    })
+                    .when(!typing && !coded, |form| {
+                        form.child(div().pt(sized(4.)).child(submit))
+                            .child(or)
+                            .child(with_code)
+                    }),
             )
+            .children(waiting.into_iter().flatten())
             .children((!note.is_empty()).then(|| {
                 div()
                     .text_size(sized(13.))
@@ -1083,7 +1114,7 @@ impl Render for SignInForm {
                         .top(sized(-60.))
                         .right(sized(-80.))
                         .opacity(0.07)
-                        .child(parts::mark(Mark::Blitfin, 560.)),
+                        .child(parts::mark(Mark::Blitfin, if back { 320. } else { 560. })),
                 )
                 .child(
                     div()
@@ -1165,7 +1196,7 @@ impl Render for SignInForm {
                         .child(form),
                 ),
             )
-            .children(sizing)
+            .children(band)
             .children(self.keyboard.map(|keyboard| {
                 keyboard.render(kind, true, |row, column| {
                     Box::new(cx.listener(move |this, _, _, cx| {

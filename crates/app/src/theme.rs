@@ -81,3 +81,26 @@ pub const TRACK_LOADED: u32 = 0xffff_ff66;
 pub const SHADE: u32 = 0x0000_0099;
 /// What a panel casts on what is behind it.
 pub const SHADOW: u32 = 0x0000_008c;
+
+/// `ground` with a little of `colour` in it, red, green and blue: what is under a picture
+/// that goes across the window takes after it, so that one film's page is not another's
+/// (docs/decisions/0068).
+pub fn tinted(ground: u32, colour: [u8; 3]) -> u32 {
+    let mix = |shift: u32, colour: u8| {
+        let ground = (ground >> shift) & 0xff;
+        (ground * 86 + u32::from(colour) * 14) / 100
+    };
+    mix(16, colour[0]) << 16 | mix(8, colour[1]) << 8 | mix(0, colour[2])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tint_is_mostly_the_ground() {
+        assert_eq!(tinted(GROUND, [0x0b, 0x0b, 0x0d]), GROUND);
+        // A seventh of the way to white, each part by itself.
+        assert_eq!(tinted(0x00_00_00, [255, 0, 100]), 0x23_00_0e);
+    }
+}

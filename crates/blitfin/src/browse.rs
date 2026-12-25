@@ -571,6 +571,15 @@ impl Act {
     }
 }
 
+/// What the button says that leads into something of this kind: where it leads.
+fn opens(kind: ItemKind) -> &'static str {
+    match kind {
+        ItemKind::Series => "Seasons",
+        ItemKind::Season => "Episodes",
+        _ => "Open",
+    }
+}
+
 /// The buttons of a page about `item`, each with what it says: first the one enter is for,
 /// which says where the user stands with the item. Something that neither opens nor plays
 /// here has none for that.
@@ -579,7 +588,7 @@ fn page_acts(item: &MediaItem) -> Vec<(Act, String)> {
     let mut acts = Vec::new();
     let plays = item.playable == Some(MediaKind::Video);
     if item.is_folder {
-        acts.push((Act::Go, "Open".to_owned()));
+        acts.push((Act::Go, opens(item.kind).to_owned()));
     } else if plays && left > 0 {
         let from = format!("Resume from {}:{:02}", left / 60, left % 60);
         acts.push((Act::Go, from));
@@ -2043,6 +2052,24 @@ impl Browse {
 
     /// Whether the cards here are in rows that go sideways, a section to a row: at home
     /// and on a page. Anywhere else they are a grid.
+    /// The colour under everything: the ground's, with a little of the picture's that is
+    /// across the window, which is of what the selection is on at home and of the item on
+    /// its page. A blur's colour is known before the picture is.
+    fn ground(&self) -> u32 {
+        let level = self.level();
+        let item = if self.at_home() {
+            self.card_item(level.selected)
+        } else if level.about.is_some() {
+            level.items.first()
+        } else {
+            None
+        };
+        item.and_then(|item| item.backdrop_image.as_ref().or(item.primary_image.as_ref()))
+            .and_then(|image| image.blurhash.as_deref())
+            .and_then(images::blurhash::average)
+            .map_or(theme::GROUND, |colour| theme::tinted(theme::GROUND, colour))
+    }
+
     fn in_rows(&self) -> bool {
         self.at_home() || self.level().about.is_some()
     }
@@ -2947,7 +2974,13 @@ impl Browse {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(stand_in.sized(28., theme::TEXT_QUIET)),
+                        // Somebody without a picture has the face their name makes:
+                        // a row of people is not a row of empty cards.
+                        .child(if item.kind == ItemKind::Person {
+                            parts::face(&item.name, 72.).into_any_element()
+                        } else {
+                            stand_in.sized(28., theme::TEXT_QUIET).into_any_element()
+                        }),
                 )
             })
             // A favourite in one corner, and what was seen to the end in the other.
@@ -3017,7 +3050,7 @@ impl Browse {
             // The card under the pointer shows that it is, and that it is pressed; the one
             // the keys are on has the line around it.
             .map(|picture| {
-                if selected {
+                if selected && self.choice.is_none() {
                     picture.child(parts::ring(CORNER))
                 } else {
                     picture.child(
@@ -3265,23 +3298,22 @@ impl Browse {
         let (word, plays) = match go_word(&item) {
             "play" => ("Play", true),
             "resume" => ("Resume", true),
-            _ => ("Open", false),
+            _ => (opens(item.kind), false),
         };
         let go = parts::button("hero-go", Fill::White)
             .debug_selector(|| "hero-go".to_owned())
             .children(plays.then(|| Icon::Play.sized(18., theme::INK)))
             .child(word)
-            .children(legend::press_on_fill(pad::Button::Accept, cx))
             .on_click(cx.listener(move |this, _, _, cx| this.open(selected, false, cx)));
         let about = has_page.then(|| {
             parts::button("hero-about", Fill::Glass)
                 .debug_selector(|| "hero-about".to_owned())
                 .child(Icon::About.sized(18., theme::TEXT))
                 .child("More info")
-                .children(legend::press(pad::Button::North, cx))
                 .on_click(cx.listener(move |this, _, _, cx| this.about(selected, cx)))
         });
-        let ground = |part: f32| parts::faded(theme::GROUND, part);
+        let tint = self.ground();
+        let ground = |part: f32| parts::faded(tint, part);
         div()
             .debug_selector(|| "hero".to_owned())
             .relative()
@@ -3502,29 +3534,35 @@ impl Browse {
                     details
                         .tagline
                         .clone()
-                        .map(|line| div().italic().child(line)),
+                        .map(|line| div().font_weight(FontWeight::SEMIBOLD).child(line)),
                 )
                 .children(
                     details
                         .item
                         .overview
                         .clone()
-                        .map(|plot| div().line_clamp(5).text_color(soft).child(plot)),
+                        .map(|plot| div().line_clamp(3).text_color(soft).child(plot)),
                 )
-                .children(credits(&details.people).into_iter().map(|line| {
-                    div()
-                        .line_clamp(2)
-                        .text_size(sized(14.))
-                        .text_color(rgb(theme::TEXT_QUIET))
-                        .child(line)
-                }));
+                // Who is in it stands right under, in a row with faces: not twice.
+                .children(
+                    (credits(&details.people).into_iter())
+                        .filter(|line| !line.starts_with("With "))
+                        .map(|line| {
+                            div()
+                                .line_clamp(2)
+                                .text_size(sized(14.))
+                                .text_color(soft)
+                                .child(line)
+                        }),
+                );
         } else {
             words = words.child(facts);
         }
         if let Some(item) = level.items.first() {
             words = words.child(self.page_buttons(item, cx));
         }
-        let ground = |part: f32| parts::faded(theme::GROUND, part);
+        let tint = self.ground();
+        let ground = |part: f32| parts::faded(tint, part);
         // As high as the window nearly, so that the rows begin where it ends; higher where
         // the words take more.
         let top = div()
@@ -3611,13 +3649,12 @@ impl Browse {
                 // One of them leads: the one enter is for.
                 Act::Go => parts::button(name, Fill::White)
                     .children((!item.is_folder).then(|| Icon::Play.sized(18., theme::INK)))
-                    .child(says)
-                    .children(legend::press_on_fill(pad::Button::Accept, cx).filter(|_| on_own)),
+                    .child(says),
                 Act::FromStart => parts::button(name, Fill::Glass)
                     .child(Icon::Again.sized(18., theme::TEXT))
                     .child(says),
                 // A mark is a sign alone, lit while the item has it: round, and with a
-                // controller's button beside the sign while that says what does it.
+                // controller's button beside it while that says what does it.
                 Act::Watched | Act::Favourite => {
                     let (icon, colour) = if act == Act::Watched {
                         (Icon::Check, theme::VOLT)
@@ -3626,8 +3663,12 @@ impl Browse {
                     };
                     let sign = icon.sized(20., if lit { colour } else { theme::TEXT });
                     match press {
-                        Some(press) => parts::button(name, Fill::Glass)
-                            .child(sign)
+                        Some(press) => div()
+                            .id((name, 1usize))
+                            .flex()
+                            .items_center()
+                            .gap(sized(6.))
+                            .child(parts::round(name, Fill::Glass).child(sign))
                             .child(legend::button(press)),
                         None => parts::round(name, Fill::Glass).child(sign),
                     }
@@ -3649,7 +3690,7 @@ impl Browse {
                         this.toggle(mark, cx);
                     }
                 }));
-            parts::ringed(button, on_own && at == 0, 8.)
+            parts::ringed(button, on_own && at == 0 && self.choice.is_none(), 8.)
         });
         div()
             .pt(sized(8.))
@@ -3710,11 +3751,11 @@ impl Browse {
                 .map(|place| {
                     if on {
                         place
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(theme::TEXT))
                     } else {
                         place
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(theme::TEXT_SOFT))
                     }
                 })
@@ -3760,8 +3801,6 @@ impl Browse {
                 .children(libraries.collect::<Vec<_>>())
         });
         let searching = self.level().search.is_some();
-        // What a list that is open is of: what opened it is lit.
-        let open = self.choice.as_ref().map(|choice| choice.of);
         let search = (!searching).then(|| {
             parts::sign("search", Icon::Search, 40.)
                 .debug_selector(|| "search".to_owned())
@@ -3781,9 +3820,6 @@ impl Browse {
                 .hover(|style| style.opacity(0.85))
                 .active(|style| style.opacity(0.7))
                 .child(face.debug_selector(|| "signed-in".to_owned()))
-                .when(open == Some(Pick::Options), |who| {
-                    who.child(parts::ring(8.))
-                })
                 .on_click(cx.listener(|this, _, _, cx| this.choose(Pick::Options, cx)))
         });
         div()
@@ -3797,12 +3833,13 @@ impl Browse {
             .items_center()
             .gap(sized(28.))
             .map(|bar| {
+                let tint = self.ground();
                 if solid {
-                    bar.bg(rgb(theme::GROUND))
+                    bar.bg(rgb(tint))
                         .border_b_1()
                         .border_color(rgb(theme::LINE))
                 } else {
-                    let ground = |part: f32| parts::faded(theme::GROUND, part);
+                    let ground = |part: f32| parts::faded(tint, part);
                     bar.bg(parts::scrim(Edge::Top, ground(0.86), ground(0.)))
                 }
             })
@@ -3908,7 +3945,7 @@ impl Browse {
                 .max_w(sized(280.))
                 .child(icon.sized(16., colour))
                 .child(div().min_w_0().truncate().child(label))
-                .when(is_open, |chip| chip.child(parts::ring(18.)))
+                .when(is_open && !on, |chip| chip.bg(rgb(theme::LIT)))
                 .on_click(cx.listener(move |this, _, _, cx| this.choose(of[0], cx)))
         };
         let narrowed = !self.narrowing().is_empty();
@@ -4178,7 +4215,7 @@ impl Render for Browse {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(theme::GROUND))
+            .bg(rgb(self.ground()))
             .text_color(rgb(theme::TEXT))
             .track_focus(&self.focus)
             .relative()
@@ -4640,7 +4677,7 @@ pub(crate) mod tests {
         assert_eq!(acts[1], (Act::FromStart, "Play from the start".to_owned()));
         let mut series = item(ItemKind::Series, "A show");
         series.is_folder = true;
-        assert_eq!(said(&series)[0], "Open");
+        assert_eq!(said(&series)[0], "Seasons");
         // What does not play here has the marks only.
         let book = item(ItemKind::Movie, "Not a film");
         assert_eq!(said(&book), ["Mark watched", "Add to favourites"]);

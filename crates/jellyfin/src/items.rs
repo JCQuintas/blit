@@ -170,6 +170,7 @@ impl Jellyfin {
             .get_resume_items()
             .user_id(self.user_id()?)
             .media_types(vec![types::MediaType::Video])
+            .fields(vec![types::ItemFields::Overview])
             .limit(clamp(limit))
             .send()
             .await?
@@ -244,6 +245,7 @@ impl Jellyfin {
             .get_latest_media()
             .user_id(self.user_id()?)
             .parent_id(parse_id(library)?)
+            .fields(vec![types::ItemFields::Overview])
             .limit(clamp(limit))
             .send()
             .await?
@@ -259,6 +261,7 @@ impl Jellyfin {
             .user_id(self.user_id()?)
             // What was left in the middle is in the other list.
             .enable_resumable(false)
+            .fields(vec![types::ItemFields::Overview])
             .limit(clamp(limit))
             .send()
             .await?

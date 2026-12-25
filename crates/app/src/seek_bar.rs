@@ -241,6 +241,14 @@ pub(crate) fn line(filled: f32, knob: bool, colour: u32) -> Div {
     div()
         .absolute()
         .size_full()
+        // The line is told from a bright picture by what is dark around it.
+        .child(
+            line()
+                .top(sized(6.5))
+                .right_0()
+                .h(sized(7.))
+                .bg(rgba(theme::SHADE)),
+        )
         .child(line().right_0().bg(rgba(theme::TRACK)))
         .child(line().w(relative(filled)).bg(rgb(colour)))
         .children(knob.then(|| {

@@ -54,7 +54,18 @@ an item's page, below.
   the seek bar on a row of its own above the buttons, and its lists come in from the
   side, from top to bottom, in parts with names.
 - **What a controller's buttons do** stands in a band of its own under the cards, not
-  over them.
+  over them, on the form to sign in too, where the size of things is at the band's end.
+  The band says it once: a button on the screen has a cap only for what the band does
+  not say (to sign in, a code, a page's marks, where the cap stands beside the round
+  button).
+- **The ground takes after the picture.** Under a picture that goes across the window
+  (home's, an item's page's) the ground, the bar and what the picture fades into have a
+  seventh of the picture's own colour in them (`theme::tinted`, from the blur the server
+  sends with a picture, so it is known before the picture is).
+- **One thing looks selected.** The white line is where the keys are: not around a card
+  while a list or a question is open over it, and what opened a list is lit, not ringed.
+  On the form, while somebody to go back to is lit, the fields and buttons stand back
+  and no caret blinks.
 
 ## What it leaves out
 
@@ -66,8 +77,15 @@ an item's page, below.
   capitals stand as the font sets them.
 - The page's row of letters beside a library is not built: the list of letters there
   already is.
-- A series' page leads to its seasons through "Open", as before, and does not list
-  episodes itself.
+- A series' page leads to its seasons through "Seasons", and does not list episodes
+  itself or say which one is next.
+- Home's top says the year, the length and what the item is about; how it is rated, its
+  genres and what its streams are stay on its page, which asks the server once more.
+- An independent look at the pictures (Impeccable's reviewer) asked for more than was
+  done: a column of facts on a page and people as round faces, a search in groups by
+  kind, names for the parts of the list of more, the series as the player's title for
+  an episode, sizes and counts in Blit's list of files, and a fade when the selection
+  moves. Those are open.
 
 ## How it was checked
 

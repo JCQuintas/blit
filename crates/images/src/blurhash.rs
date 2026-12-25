@@ -36,6 +36,13 @@ fn stored(linear: f32) -> u8 {
     (value * 255. + 0.5) as u8
 }
 
+/// The colour the whole picture comes to: red, green, blue. A blur hash begins with it.
+/// `None` when `hash` is too short to be one.
+pub fn average(hash: &str) -> Option<[u8; 3]> {
+    let colour = number(hash.as_bytes().get(2..6)?)?;
+    Some([(colour >> 16) as u8, (colour >> 8) as u8, colour as u8])
+}
+
 /// The blur as `width` by `height` pixels, four bytes each (red, green, blue, opaque alpha),
 /// row by row from the top. `None` when `hash` is not a blur hash or a size is zero.
 ///
@@ -141,6 +148,8 @@ mod tests {
             pixels.chunks(4).all(|pixel| pixel == [255, 128, 0, 255]),
             "{pixels:?}"
         );
+        assert_eq!(average(&hash), Some([255, 128, 0]));
+        assert_eq!(average("0"), None);
     }
 
     /// What a Jellyfin 12.4.0 server made of a real picture: the poster of the 4K clip in
