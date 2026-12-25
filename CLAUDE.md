@@ -127,7 +127,9 @@ Jellyfin client on GPUI (desktop + web).
   cards only after `down` or `enter` took the keys out of the field (`up` from the first
   row puts them back, and a run says `keys=field` while they are in it). Home's
   sections, and an item's page's, are rows that go sideways: one `down` from each to the
-  next, `left` and `right` along one and no further (docs/decisions/0068); `end` is
+  next, `left` and `right` along one and no further (docs/decisions/0068). A series' page
+  (`i` on its card) has its seasons as the first of those rows, a season's its episodes,
+  and `enter` on the page's own card plays the episode that comes next. `end` is
   the last card there, the server's folder for playlists, so `end left enter` opens the last
   library ("Stacks" on the test server) and `end left left left enter` the first, Movies;
   the server's folder for collections comes before that one (docs/decisions/0037).
@@ -137,8 +139,11 @@ Jellyfin client on GPUI (desktop + web).
   `BLITFIN_CONFIG_DIR` moves them, `BLITFIN_CACHE_DIR` its cached pictures. Among them is
   what was picked for each series, its audio and its subtitles (`k-series-tracks`,
   docs/decisions/0041): remove it before a scripted run that looks at which tracks are on.
-  The server too goes back to the subtitles an item was last played with, until the item
-  is marked unwatched.
+  The server too goes back to the subtitles an item was last played with, and marking the
+  item unwatched does not end that: a run that leaves subtitles on S02E02 makes the live
+  test of its audio fail (the server converts, to draw them) until the episode is played
+  once more with none. `python3 spikes/fixtures/reset_marks.py` does that, and takes away
+  the watched marks that runs which play leave, which the live tests fail on too.
   `k-library-order`, `k-library-shown` and `k-library-narrowed` are how libraries were last
   shown: the order, which items, and each library's genre and year
   (docs/decisions/0034). Remove them before a scripted run that counts what a library has.

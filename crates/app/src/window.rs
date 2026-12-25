@@ -1039,7 +1039,7 @@ impl PlayerView {
     fn told(&self) -> Option<Told> {
         let state = self.loaded()?;
         Some(Told {
-            title: self.title.clone(),
+            title: self.title_line(),
             duration: state.duration,
             position: state.position,
             paused: state.paused,
@@ -1923,7 +1923,19 @@ impl PlayerView {
             };
             // Over the first of a kind, what kind; a line over what is no track to pick.
             let group = match row.pick {
-                MenuPick::Quality(0) => Some(parts::group("Quality")),
+                // And how it comes now, which a quality is what changes.
+                MenuPick::Quality(0) => Some(
+                    parts::group("Quality")
+                        .flex()
+                        .justify_between()
+                        .gap(sized(8.))
+                        .children(self.note().map(|note| {
+                            div()
+                                .debug_selector(|| "delivery".to_owned())
+                                .font_weight(gpui::FontWeight::NORMAL)
+                                .child(note)
+                        })),
+                ),
                 MenuPick::Speed(_) => Some(parts::group("Playback")),
                 MenuPick::SubtitleSize(_) => Some(parts::group("Look")),
                 MenuPick::Passthrough => Some(parts::rule()),
@@ -2147,24 +2159,34 @@ impl PlayerView {
     /// What plays and how, in a line.
     #[cfg(test)]
     fn status_line(&self) -> String {
-        format!("{}  ·  {}", self.title, self.status())
+        format!("{}  ·  {}", self.title_line(), self.status())
+    }
+
+    /// What plays, in one line: a source may give its name in two, what it is of (a
+    /// series) and under it which of that (the episode), as the heading shows them.
+    fn title_line(&self) -> String {
+        self.title.replace('\n', " · ")
+    }
+
+    /// A few words from the source on how what plays is delivered: said with the
+    /// qualities, which are what changes it.
+    fn note(&self) -> Option<String> {
+        let current = self.session.as_ref()?.state().current?;
+        self.notes.get(&current).cloned()
     }
 
     /// What there is to say of what plays that nothing else on the screen says, after its
     /// name: not whether it plays, which the button for that shows, nor that it is waited
     /// for, which the sign that turns shows (docs/decisions/0067).
     fn status(&self) -> String {
-        let note = self
-            .session
-            .as_ref()
-            .and_then(|session| session.state().current)
-            .and_then(|current| self.notes.get(&current));
+        // Which of a series, where the source says so under its name.
+        let which = self.title.split_once('\n').map(|(_, which)| which);
         // Said only when it happens: asking for it is not enough (`Player::set_passthrough`).
         let passed = self.passed_through().then_some("sound passed through");
         // How fast, where that is not as it was made.
         let speed = SPEEDS[self.speed()];
         let speed = (speed != 1.).then(|| format!("{speed}×"));
-        let more = note.map(String::as_str).into_iter().chain(passed);
+        let more = which.into_iter().chain(passed);
         let more: Vec<&str> = more.chain(speed.as_deref()).collect();
         more.join("  ·  ")
     }
@@ -2284,7 +2306,10 @@ impl PlayerView {
                                     .truncate()
                                     .text_size(sized(18.))
                                     .font_weight(gpui::FontWeight::BOLD)
-                                    .child(self.title.clone()),
+                                    .child(match self.title.split_once('\n') {
+                                        Some((of, _)) => of.to_owned(),
+                                        None => self.title.clone(),
+                                    }),
                             )
                             .when(!status.is_empty(), |name| {
                                 name.child(
@@ -2576,7 +2601,7 @@ impl PlayerView {
         println!(
             "check: status={status} item={place:?} audio={audio:?} passed={passed} subtitles={subtitles:?}{list}{skip}{listed} next={next:?} pointed={pointed:?} position={:.2}s frames={drawn}{late} title={:?}{from_the_source} problem={:?}",
             position.as_secs_f64(),
-            self.title,
+            self.title_line(),
             self.problem
         );
         self.stop();
@@ -3255,7 +3280,12 @@ mod tests {
         }
 
         fn locate(&mut self, item: &ItemId, can: &PlayerCapabilities) -> Pending<Located> {
-            Items(1).locate(item, can)
+            let located = Items(1).locate(item, can);
+            Box::pin(async move {
+                let mut located = located.await?;
+                located.note = Some("as it is".to_owned());
+                Ok(located)
+            })
         }
 
         fn qualities(&self) -> Vec<Quality> {
@@ -3600,8 +3630,12 @@ mod tests {
         hear(&view, &handle, cx);
         handle.clear_calls();
 
+        // How it comes is said with the qualities, not under the name.
+        assert_eq!(view.read_with(cx, |this, _| this.status()), "");
+        assert_eq!(cx.debug_bounds("delivery"), None);
         click("quality", cx);
         assert!(cx.debug_bounds("quality-0").is_some() && cx.debug_bounds("quality-2").is_some());
+        assert!(cx.debug_bounds("delivery").is_some());
         click("quality-2", cx);
         hear(&view, &handle, cx);
         assert_eq!(picked.get(), 2);
@@ -3619,6 +3653,19 @@ mod tests {
                 ReportKind::Started
             ]
         );
+
+        // A name in two lines is what it is of and which of that: the second stands under
+        // the first, and elsewhere they are one line.
+        view.update(cx, |this, _| {
+            this.title = "A show\nS1:E2 · Second".to_owned()
+        });
+        assert_eq!(
+            view.read_with(cx, |this, _| this.status()),
+            "S1:E2 · Second"
+        );
+        let line = view.read_with(cx, |this, _| this.title_line());
+        assert_eq!(line, "A show · S1:E2 · Second");
+        view.update(cx, |this, _| this.title = "Item 1".to_owned());
 
         // The key goes to the next one, around to the first. Pressed twice before anything
         // is located, the item is still to go on from where it was, and plays once.

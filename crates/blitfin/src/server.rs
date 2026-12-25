@@ -105,6 +105,17 @@ fn identity(device_id: String) -> ClientIdentity {
     }
 }
 
+/// What a page about one item shows.
+pub(crate) struct About {
+    pub details: Details,
+    /// A series' seasons, a season's episodes.
+    pub inside: Vec<MediaItem>,
+    /// The episode of a series or of a season that comes next for the user.
+    pub next: Option<MediaItem>,
+    /// What the server finds to be like it.
+    pub alike: Vec<MediaItem>,
+}
+
 /// How the user got in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Entry {
@@ -600,12 +611,13 @@ impl Connection {
         })
     }
 
-    /// One item in full, and what the server finds to be like it. Without the second the
-    /// first still stands.
+    /// One item in full, with what is in it if it is a series or a season, the episode
+    /// that comes next if it is a series, and what the server finds to be like it. Without
+    /// the rest the first still stands.
     pub(crate) fn about(
         &self,
         item: ItemId,
-    ) -> impl Future<Output = Result<(Details, Vec<MediaItem>), String>> + use<> {
+    ) -> impl Future<Output = Result<About, String>> + use<> {
         /// As many as fit in a row or two.
         const ALIKE: usize = 12;
         let client = self.client.clone();
@@ -614,11 +626,39 @@ impl Connection {
                 .details(&item)
                 .await
                 .map_err(|error| error.to_string())?;
-            let alike = client.similar(&item, ALIKE).await.unwrap_or_else(|error| {
-                log::warn!("what is like an item could not be listed: {error}");
-                Vec::new()
-            });
-            Ok((details, alike))
+            let kind = details.item.kind;
+            let mut about = About {
+                details,
+                inside: Vec::new(),
+                next: None,
+                alike: Vec::new(),
+            };
+            if matches!(kind, ItemKind::Series | ItemKind::Season) {
+                let query = ItemQuery {
+                    parent: Some(item.clone()),
+                    ..ItemQuery::default()
+                };
+                match client.items(&query).await {
+                    Ok(inside) => about.inside = inside.items,
+                    Err(error) => log::warn!("what is in an item could not be listed: {error}"),
+                }
+            }
+            // A season goes on with the first of its episodes not seen yet.
+            if kind == ItemKind::Season {
+                let unseen = |episode: &&MediaItem| !episode.user_data.played;
+                about.next = about.inside.iter().find(unseen).cloned();
+            }
+            if kind == ItemKind::Series {
+                match client.next_in(&item).await {
+                    Ok(next) => about.next = next,
+                    Err(error) => log::warn!("what comes next of a series is not known: {error}"),
+                }
+            }
+            match client.similar(&item, ALIKE).await {
+                Ok(alike) => about.alike = alike,
+                Err(error) => log::warn!("what is like an item could not be listed: {error}"),
+            }
+            Ok(about)
         })
     }
 
@@ -1182,7 +1222,10 @@ impl Source for Playing {
         let items = self.items.borrow();
         let items = items
             .iter()
-            .map(|item| QueueItem::new(item.id.clone(), MediaKind::Video, item.name.clone()))
+            .map(|item| {
+                let title = crate::browse::playing_title(item);
+                QueueItem::new(item.id.clone(), MediaKind::Video, title)
+            })
             .collect();
         Box::pin(std::future::ready(Ok(Opened {
             items,

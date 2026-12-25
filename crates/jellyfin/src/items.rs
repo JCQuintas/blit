@@ -268,6 +268,22 @@ impl Jellyfin {
             .into_inner();
         Ok(answer.items.into_iter().filter_map(media_item).collect())
     }
+
+    /// The episode of one series that comes next for the user: the one left in the
+    /// middle, the one after the last that was seen, or the first while none was. None for
+    /// a series seen to its end.
+    pub async fn next_in(&self, series: &ItemId) -> Result<Option<MediaItem>> {
+        let answer = self
+            .api
+            .get_next_up()
+            .user_id(self.user_id()?)
+            .series_id(parse_id(series)?)
+            .limit(clamp(1))
+            .send()
+            .await?
+            .into_inner();
+        Ok(answer.items.into_iter().find_map(media_item))
+    }
 }
 
 fn user_data(dto: types::UserItemDataDto) -> UserData {

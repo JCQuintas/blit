@@ -656,7 +656,8 @@ impl Root {
         }
         player.update(cx, |player, cx| {
             for item in in_turn {
-                let item = QueueItem::new(item.id.clone(), MediaKind::Video, item.name.clone());
+                let title = crate::browse::playing_title(item);
+                let item = QueueItem::new(item.id.clone(), MediaKind::Video, title);
                 let add = PlaybackCommand::Enqueue { item, next };
                 player.request(Request::Command(add), CommandSource::RemoteSession, cx);
             }

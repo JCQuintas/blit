@@ -277,6 +277,13 @@ fn format(picture: &[u8]) -> Option<ImageFormat> {
     }
 }
 
+/// What the player calls what it plays: an episode by its series, and under it (after a
+/// new line) where in it the episode is and its own name, which alone says little
+/// ("Pilot").
+pub(crate) fn playing_title(item: &MediaItem) -> String {
+    label(item, true)
+}
+
 /// What a card says under its picture. Inside its season an episode goes by its number; away
 /// from it (`home`), by its series and where in it the episode is.
 fn label(item: &MediaItem, home: bool) -> String {
@@ -408,6 +415,11 @@ struct Level {
     about: Option<ItemId>,
     /// What the page says, once the server has answered.
     details: Option<Details>,
+    /// How many of the page's cards are what is in the item: a series' seasons, a season's
+    /// episodes. They come right after the item's own.
+    inside: usize,
+    /// The episode of the page's series that comes next for the user: what enter plays.
+    next: Option<MediaItem>,
     /// Where a page is scrolled to.
     page_scroll: ScrollHandle,
     /// Where each row that goes sideways is scrolled to, by the name of its section: at
@@ -439,6 +451,8 @@ impl Level {
             playlist: false,
             about: None,
             details: None,
+            inside: 0,
+            next: None,
             page_scroll: ScrollHandle::new(),
             rows: HashMap::new(),
             selected: 0,
@@ -481,9 +495,9 @@ fn person_card(person: &Person) -> Option<MediaItem> {
     })
 }
 
-/// The cards of a page: the item, the first of its people, each of them once (by the first
-/// part the server lists them with), and what is like the item.
-fn page_cards(details: &Details, alike: Vec<MediaItem>) -> Vec<MediaItem> {
+/// The cards of a page: the item, what is in it, the first of its people, each of them once
+/// (by the first part the server lists them with), and what is like the item.
+fn page_cards(details: &Details, inside: Vec<MediaItem>, alike: Vec<MediaItem>) -> Vec<MediaItem> {
     let mut people: Vec<MediaItem> = Vec::new();
     for card in details.people.iter().filter_map(person_card) {
         if people.len() < PEOPLE && people.iter().all(|other| other.id != card.id) {
@@ -491,6 +505,7 @@ fn page_cards(details: &Details, alike: Vec<MediaItem>) -> Vec<MediaItem> {
         }
     }
     std::iter::once(details.item.clone())
+        .chain(inside)
         .chain(people)
         .chain(alike)
         .collect()
@@ -583,11 +598,21 @@ fn opens(kind: ItemKind) -> &'static str {
 /// The buttons of a page about `item`, each with what it says: first the one enter is for,
 /// which says where the user stands with the item. Something that neither opens nor plays
 /// here has none for that.
-fn page_acts(item: &MediaItem) -> Vec<(Act, String)> {
+fn page_acts(item: &MediaItem, next: Option<&MediaItem>) -> Vec<(Act, String)> {
     let left = item.user_data.resume_position.as_secs();
     let mut acts = Vec::new();
     let plays = item.playable == Some(MediaKind::Video);
-    if item.is_folder {
+    if let Some(next) = next {
+        // A series goes on where the user stands in it; its seasons are the row beneath.
+        let number = |number: Option<i32>| number.map_or_else(|| "?".to_owned(), |n| n.to_string());
+        let word = if next.user_data.resume_position.is_zero() {
+            "Play"
+        } else {
+            "Resume"
+        };
+        let (season, episode) = (number(next.parent_index_number), number(next.index_number));
+        acts.push((Act::Go, format!("{word} S{season}:E{episode}")));
+    } else if item.is_folder {
         acts.push((Act::Go, opens(item.kind).to_owned()));
     } else if plays && left > 0 {
         let from = format!("Resume from {}:{:02}", left / 60, left % 60);
@@ -1318,12 +1343,6 @@ impl Browse {
         }
         let options = self.options();
         let rows = options.iter().skip(1).map(|option| match option {
-            // Of what, which the list covers part of.
-            Opt::FromStart => {
-                let card = self.card_item(self.level().selected);
-                let name = card.map_or("", |item| item.name.as_str());
-                format!("{}: {name}", option.label())
-            }
             // How each is now, as the line at the top says it, which a narrow window has
             // no room for.
             Opt::Filter => self.filter_label(),
@@ -1889,6 +1908,9 @@ impl Browse {
             .unwrap_or_default();
         let step = size::picked(cx).screen();
         let skips = self.connection.skips();
+        // What "Play from the start" is of, which the list covers part of.
+        let card = self.card_item(self.level().selected);
+        let card = card.map(|item| item.name.clone()).unwrap_or_default();
         rows.filter_map(|index| {
             let name = names.get(index)?.clone();
             let option = options.get(index).copied();
@@ -1973,8 +1995,18 @@ impl Browse {
                         },
                     )
                 }))
-                .child(div().flex_1().min_w_0().truncate().child(name))
-                .child(parts::row_end().children(end))
+                .map(|row| {
+                    if option == Some(Opt::FromStart) {
+                        // Of what, after it and cut short if it is long: what the row
+                        // does stays whole.
+                        let of = div().flex_1().min_w_0().truncate().child(card.clone());
+                        row.child(div().flex_none().child(name))
+                            .child(of.text_color(rgb(theme::TEXT_QUIET)))
+                    } else {
+                        row.child(div().flex_1().min_w_0().truncate().child(name))
+                            .child(parts::row_end().children(end))
+                    }
+                })
                 // Another part of the list begins here.
                 .when(begins.contains(&index), |row| {
                     row.child(
@@ -2027,12 +2059,18 @@ impl Browse {
                 .iter()
                 .filter(|item| item.kind == ItemKind::Person)
                 .count();
+            let inside = self.level().inside.min(items.saturating_sub(1));
+            let holds = match cards.get(1).map(|item| item.kind) {
+                Some(ItemKind::Season) => "Seasons",
+                _ => "Episodes",
+            };
             return [
                 (String::new(), items.min(1)),
+                (holds.to_owned(), inside),
                 ("Cast and crew".to_owned(), people),
                 (
                     "More like this".to_owned(),
-                    items.saturating_sub(1 + people),
+                    items.saturating_sub(1 + inside + people),
                 ),
             ]
             .into_iter()
@@ -2169,11 +2207,13 @@ impl Browse {
                         return;
                     };
                     match answer {
-                        Ok((details, alike)) => {
-                            level.items = page_cards(&details, alike);
+                        Ok(about) => {
+                            level.inside = about.inside.len();
+                            level.next = about.next;
+                            level.items = page_cards(&about.details, about.inside, about.alike);
                             level.total = Some(level.items.len());
                             level.problem = None;
-                            level.details = Some(details);
+                            level.details = Some(about.details);
                         }
                         Err(problem) => level.problem = Some(problem),
                     }
@@ -2348,7 +2388,7 @@ impl Browse {
                 facts(details),
                 credits(&details.people),
                 level.items.first().map_or_else(Vec::new, |item| {
-                    let acts = page_acts(item);
+                    let acts = page_acts(item, level.next.as_ref());
                     acts.into_iter().map(|(_, says)| says).collect()
                 })
             )
@@ -2462,7 +2502,14 @@ impl Browse {
         (self.choice, self.keyboard, self.in_box) = (None, None, false);
         let level = self.level_mut();
         (level.selected, level.moved) = (index, true);
-        if item.kind == ItemKind::Person {
+        // A series' own card on its page goes on where the user stands in the series.
+        let next = level
+            .next
+            .clone()
+            .filter(|_| index == 0 && level.about.is_some());
+        if let Some(next) = next {
+            self.play_picked(next, from_start, cx);
+        } else if item.kind == ItemKind::Person {
             let mut level = Level::new(item.name, None);
             level.person = Some(item.id);
             self.levels.push(level);
@@ -2923,8 +2970,13 @@ impl Browse {
         let favourite = item.user_data.favorite;
         // Away from its season, an episode says which series it is of.
         let level = self.level();
-        let away =
-            self.at_home() || level.search.is_some() || level.about.is_some() || level.playlist;
+        // On its season's page it is in its season.
+        let in_season = level.about.is_some() && (1..=level.inside).contains(&index);
+        let away = !in_season
+            && (self.at_home()
+                || level.search.is_some()
+                || level.about.is_some()
+                || level.playlist);
         // Its name, and under it what else a card says: which episode, whose part, or
         // the year.
         let said = label(item, away);
@@ -3625,8 +3677,10 @@ impl Browse {
     fn page_buttons(&self, item: &MediaItem, cx: &mut Context<Self>) -> Div {
         let on_own = self.level().selected == 0;
         let kind = cx.try_global::<pad::InUse>().map(|in_use| in_use.0);
-        let acts = page_acts(item);
-        let plays = acts.first().is_some_and(|(act, _)| *act == Act::Go);
+        let next = self.level().next.as_ref();
+        let acts = page_acts(item, next);
+        let goes = acts.first().is_some_and(|(act, _)| *act == Act::Go);
+        let plays = next.is_some() || !item.is_folder;
         let buttons = acts.into_iter().enumerate().map(|(at, (act, says))| {
             // A key is not written on what it does: only a controller's button is,
             // while one is in use.
@@ -3648,7 +3702,7 @@ impl Browse {
             let button = match act {
                 // One of them leads: the one enter is for.
                 Act::Go => parts::button(name, Fill::White)
-                    .children((!item.is_folder).then(|| Icon::Play.sized(18., theme::INK)))
+                    .children(plays.then(|| Icon::Play.sized(18., theme::INK)))
                     .child(says),
                 Act::FromStart => parts::button(name, Fill::Glass)
                     .child(Icon::Again.sized(18., theme::TEXT))
@@ -3699,7 +3753,7 @@ impl Browse {
             .items_center()
             .gap(sized(10.))
             .children(buttons)
-            .when(!plays, |row| {
+            .when(!goes, |row| {
                 row.child(
                     div()
                         .text_size(sized(14.))
@@ -4569,7 +4623,11 @@ pub(crate) mod tests {
         );
         // Its cards: the film, whoever the server knows, each once, and what is like it.
         details.people.push(person("Ada", PersonKind::Writer, None));
-        let cards = page_cards(&details, vec![item(ItemKind::Movie, "Another film")]);
+        let cards = page_cards(
+            &details,
+            Vec::new(),
+            vec![item(ItemKind::Movie, "Another film")],
+        );
         let said: Vec<String> = cards.iter().map(|card| label(card, true)).collect();
         assert_eq!(
             said,
@@ -4661,7 +4719,7 @@ pub(crate) mod tests {
     #[test]
     fn a_page_has_a_button_for_what_enter_will_do() {
         let said = |item: &MediaItem| -> Vec<String> {
-            let acts = page_acts(item);
+            let acts = page_acts(item, None);
             acts.into_iter().map(|(_, says)| says).collect()
         };
         let mut movie = item(ItemKind::Movie, "A film");
@@ -4672,12 +4730,19 @@ pub(crate) mod tests {
         assert_eq!(said(&movie), ["Play again", "Watched", "Favourite"]);
         // Left in the middle: going on leads, and starting over is offered beside it.
         movie.user_data.resume_position = Duration::from_secs(93);
-        let acts = page_acts(&movie);
+        let acts = page_acts(&movie, None);
         assert_eq!(acts[0], (Act::Go, "Resume from 1:33".to_owned()));
         assert_eq!(acts[1], (Act::FromStart, "Play from the start".to_owned()));
         let mut series = item(ItemKind::Series, "A show");
         series.is_folder = true;
         assert_eq!(said(&series)[0], "Seasons");
+        // Its next episode known, the series goes on with that one.
+        let mut next = item(ItemKind::Episode, "Second");
+        (next.parent_index_number, next.index_number) = (Some(2), Some(4));
+        let acts = page_acts(&series, Some(&next));
+        assert_eq!(acts[0], (Act::Go, "Play S2:E4".to_owned()));
+        next.user_data.resume_position = Duration::from_secs(5);
+        assert_eq!(page_acts(&series, Some(&next))[0].1, "Resume S2:E4");
         // What does not play here has the marks only.
         let book = item(ItemKind::Movie, "Not a film");
         assert_eq!(said(&book), ["Mark watched", "Add to favourites"]);

@@ -116,7 +116,8 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   episode of another series, start as the server has them. (0041)
 - [ ] Pick "none" for the subtitles of a series whose episodes the server gives subtitles:
   the next episode has none.
-- [ ] Turn the quality down until the title says "converted by the server", on something
+- [ ] Turn the quality down until the list of options says "converted by the server"
+  beside "Quality", on something
   with audio in two languages. The audio list still has both; pick the other: after a
   moment it goes on from where it was, and it sounds like the other language. Turn the
   quality back up: still that language. (0042)
@@ -224,9 +225,13 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   edge, "Dim" and "Black" for the background. The subtitles on screen change each time
   and the list stays. Quit and start again: still so, in Blit and in Blitfin.
 - [ ] In Blitfin, click the quality button while something plays and pick a low limit: the
-  picture comes back within a few seconds where it was, the line at the top says "converted
-  by the server", and the next thing played comes in the same quality. Quit and start
-  again: still that quality. Pick "Original quality" again.
+  picture comes back within a few seconds where it was, the list says "converted by the
+  server" beside "Quality" when opened again, and the next thing played comes in the
+  same quality. Quit and start again: still that quality. Pick "Original quality" again.
+- [ ] In Blitfin, open a series' page: its button names the episode that comes next and
+  plays it, headed by the series with the episode beneath; back on the page, its seasons
+  are a row under the button, and a season's page has its episodes so. Seen to its end,
+  the series' button says "Seasons". (0068)
 - [ ] In the server's settings for your user, prefer an audio language other than a file's
   default and set subtitles to "Always" in some language; play a file that has both inside
   (season 2 of "Spike Show" on the test server): it starts with those. Set subtitles to

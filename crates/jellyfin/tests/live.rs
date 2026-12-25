@@ -151,6 +151,21 @@ async fn sign_in_and_browse() {
     assert!(similar.iter().all(|item| item.id != found.items[0].id));
     // The server answers about segments, and has none: nothing on it finds any.
     assert_eq!(client.segments(&found.items[0].id).await.unwrap(), []);
+    // What comes next of a series is one of its episodes, whether any was seen or not;
+    // none only once all of them were.
+    let shows = client
+        .items(&ItemQuery {
+            recursive: true,
+            kinds: vec![ItemKind::Series],
+            ..ItemQuery::default()
+        })
+        .await
+        .unwrap();
+    let show = &shows.items[0];
+    if let Some(next) = client.next_in(&show.id).await.unwrap() {
+        assert_eq!(next.kind, ItemKind::Episode);
+        assert_eq!(next.series.as_ref(), Some(&show.id));
+    }
     // A playlist comes as it was put together when no order is asked for, and by name when
     // one is; a collection holds its two movies (spikes/fixtures/jellyfin_setup.py).
     let inside = async |kind: ItemKind, sort: Option<SortBy>| {

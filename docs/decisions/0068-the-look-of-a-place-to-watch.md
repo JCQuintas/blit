@@ -87,15 +87,24 @@ an item's page, below.
   capitals stand as the font sets them.
 - The page's row of letters beside a library is not built: the list of letters there
   already is.
-- A series' page leads to its seasons through "Seasons", and does not list episodes
-  itself or say which one is next.
+- A series' page has its seasons in a row under its words, and a season's its episodes,
+  each by its number; the page's first button plays the episode that comes next and says
+  which ("Play S1:E1", "Resume S2:E4"): for a series the one the server names
+  (`/Shows/NextUp` with the series), for a season the first not seen. It says "Seasons"
+  or "Episodes" and goes in, as before, only where nothing is left to go on with. Such a
+  page asks the server twice more than another. Added after the first look.
 - Home's top says the year, the length and what the item is about; how it is rated, its
   genres and what its streams are stay on its page, which asks the server once more.
 - An independent look at the pictures (Impeccable's reviewer) asked for more than was
-  done: a column of facts on a page and people as round faces, a search in groups by
-  kind, names for the parts of the list of more, the series as the player's title for
-  an episode, sizes and counts in Blit's list of files, and a fade when the selection
-  moves. Those are open.
+  done at first. Done since: an episode plays under its series' name, with which episode
+  it is on the line beneath, and how it comes ("converted by the server") is said beside
+  "Quality" in the list of options, which is what changes it, not under the name (where
+  docs/decisions/0057 had it); "Play from the start" in the list of more stays whole,
+  and what it is of comes after it and is cut short there. Not done: names for the parts
+  of the list of more, since a television's window at twice the size is 540 points high
+  and the list's ten rows fill it; lines part them. Open: a column of facts on a page
+  and people as round faces, a search in groups by kind, sizes and counts in Blit's list
+  of files, and a fade when the selection moves.
 
 ## How it was checked
 
