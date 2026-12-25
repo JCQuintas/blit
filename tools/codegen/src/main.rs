@@ -122,6 +122,16 @@ fn simplify_operation(operation: &mut Value) {
                 content.retain(|media_type, _| media_type == "application/json");
             }
         }
+        // One operation succeeds in two shapes (`SyncPlayCreateGroup`: 200 with the group, or
+        // an empty 204), which progenitor cannot express either. The one with a body is
+        // kept: it is what a 12.4.0 server answers.
+        let has_body = |response: &Value| {
+            let content = response.get("content").and_then(Value::as_object);
+            content.is_some_and(|content| !content.is_empty())
+        };
+        if responses.len() > 1 && responses.values().any(has_body) {
+            responses.retain(|_, response| has_body(response));
+        }
     }
 }
 

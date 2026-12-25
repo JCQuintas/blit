@@ -4,8 +4,15 @@
 //! Nothing here is written by hand. The app uses the `jellyfin` crate, which wraps this one.
 //! To regenerate, from the repository root: `cargo run --manifest-path tools/codegen/Cargo.toml`.
 
-// Generated code is not held to the workspace's lints.
-#[allow(clippy::all, clippy::unwrap_used, clippy::expect_used, unused)]
+// Generated code is not held to the workspace's lints. A text that the spec says is at least
+// nothing long is checked for that (`unused_comparisons`).
+#[allow(
+    clippy::all,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    unused,
+    unused_comparisons
+)]
 #[rustfmt::skip]
 mod generated;
 

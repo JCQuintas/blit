@@ -31,3 +31,17 @@ InitiateQuickConnect
 GetQuickConnectState
 AuthenticateWithQuickConnect
 GetItemSegments
+SyncPlayGetGroups
+SyncPlayCreateGroup
+SyncPlayJoinGroup
+SyncPlayLeaveGroup
+SyncPlaySetNewQueue
+SyncPlayPause
+SyncPlayUnpause
+SyncPlayStop
+SyncPlaySeek
+SyncPlayBuffering
+SyncPlayReady
+SyncPlayPing
+SyncPlayNextItem
+SyncPlayPreviousItem

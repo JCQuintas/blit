@@ -394,7 +394,7 @@ pub(crate) fn parse_id(id: &ItemId) -> Result<Uuid> {
     Uuid::parse_str(&id.0).map_err(|_| Error::invalid(format!("item id {:?}", id.0)))
 }
 
-fn item_id(id: Uuid) -> ItemId {
+pub(crate) fn item_id(id: Uuid) -> ItemId {
     ItemId(id.simple().to_string())
 }
 
@@ -414,7 +414,7 @@ fn segment(dto: &types::MediaSegmentDto) -> Option<Segment> {
     (end > start).then_some(Segment { kind, start, end })
 }
 
-fn ticks(ticks: i64) -> Duration {
+pub(crate) fn ticks(ticks: i64) -> Duration {
     Duration::from_nanos(u64::try_from(ticks).unwrap_or(0).saturating_mul(100))
 }
 

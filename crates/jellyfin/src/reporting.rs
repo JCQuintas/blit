@@ -31,7 +31,7 @@ pub struct NowPlaying {
 }
 
 /// Jellyfin counts time in ticks of 100 nanoseconds.
-fn ticks(time: Duration) -> i64 {
+pub(crate) fn ticks(time: Duration) -> i64 {
     i64::try_from(time.as_nanos() / 100).unwrap_or(i64::MAX)
 }
 

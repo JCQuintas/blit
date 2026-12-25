@@ -17,9 +17,9 @@ use domain::{
     SubtitleDelivery, SubtitleFormat, VideoCapabilities, VideoCodec, VideoFormat,
 };
 use jellyfin::{
-    ClientIdentity, Error, Incoming, ItemQuery, Jellyfin, NowPlaying, Only, PlayMethod, PlayOrder,
-    PlaybackSource, RemoteCommand, RemoteKey, ServerClock, SocketHandlers, SocketProtocol, SortBy,
-    Wanted,
+    ClientIdentity, Error, GroupMessage, GroupOrder, GroupReport, GroupState, Incoming, ItemQuery,
+    Jellyfin, NowPlaying, Only, PlayMethod, PlayOrder, PlaybackSource, RemoteCommand, RemoteKey,
+    ServerClock, SocketHandlers, SocketProtocol, SortBy, Wanted,
 };
 
 #[tokio::test]
@@ -1606,4 +1606,245 @@ async fn a_conversion_comes_with_subtitles_drawn_into_its_picture() {
     let whole = ask(6, None).await;
     assert_eq!(whole.method, PlayMethod::DirectPlay);
     assert_eq!((whole.subtitle_track, whole.drawn), (Some(4), None));
+}
+
+/// Somebody signed in and with their socket open: a member of a group.
+struct Member {
+    client: Jellyfin,
+    socket: tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+    protocol: SocketProtocol,
+}
+
+impl Member {
+    async fn new(server: &str, device_id: &str, name: &str, password: &str) -> Self {
+        use tokio_tungstenite::tungstenite::{
+            client::IntoClientRequest as _,
+            http::{HeaderName, HeaderValue},
+        };
+        let identity = ClientIdentity {
+            client: "Blitfin".into(),
+            device: "live test".into(),
+            device_id: device_id.into(),
+            version: "0.1.0".into(),
+        };
+        let mut client = Jellyfin::new(server, identity).unwrap();
+        client.sign_in(name, password).await.unwrap();
+        let request = client.socket_request().unwrap();
+        let mut handshake = request.url.as_str().into_client_request().unwrap();
+        for (name, value) in &request.headers {
+            let name = HeaderName::from_bytes(name.as_bytes()).unwrap();
+            handshake
+                .headers_mut()
+                .insert(name, HeaderValue::from_str(value).unwrap());
+        }
+        let (socket, _) = tokio_tungstenite::connect_async(handshake).await.unwrap();
+        let mut protocol = SocketProtocol::new();
+        protocol.opened();
+        Self {
+            client,
+            socket,
+            protocol,
+        }
+    }
+
+    /// The next thing the server says about the group that `wanted` picks out, keeping the
+    /// socket up meanwhile.
+    async fn until<T>(&mut self, wanted: impl Fn(GroupMessage) -> Option<T>) -> T {
+        use futures_util::{SinkExt as _, StreamExt as _};
+        use tokio_tungstenite::tungstenite::Message;
+        let reading = async {
+            loop {
+                let frame = self
+                    .socket
+                    .next()
+                    .await
+                    .expect("the socket closed")
+                    .unwrap();
+                let Message::Text(text) = frame else { continue };
+                let received = self.protocol.received(text.as_str(), jellyfin_instant());
+                for reply in received.replies {
+                    self.socket.send(Message::text(reply)).await.unwrap();
+                }
+                let about_group = received.message.as_ref().and_then(GroupMessage::read);
+                if let Some(found) = about_group.and_then(&wanted) {
+                    return found;
+                }
+            }
+        };
+        let waited = tokio::time::timeout(std::time::Duration::from_secs(15), reading);
+        waited.await.expect("the server said nothing of the kind")
+    }
+}
+
+/// Two users in one group (the second is the one `spikes/fixtures/jellyfin_setup.py`
+/// makes): what one asks for, the server tells both, and for playing it names the same
+/// moment and the same place to both. This is what
+/// [`GroupMessage::read`] has to understand, and what the calls have to send.
+#[tokio::test]
+async fn every_member_of_a_group_is_told_the_same() {
+    use std::time::Duration;
+    let Ok(server) = std::env::var("BLITFIN_TEST_SERVER") else {
+        eprintln!("skipped: BLITFIN_TEST_SERVER is not set");
+        return;
+    };
+    let mut first = Member::new(&server, "blitfin-live-group-a", "spike", "spike").await;
+    let mut second = Member::new(&server, "blitfin-live-group-b", "guest", "guest-69e92ddc").await;
+    // Left over from a run that broke off: the server knows this device as in a group.
+    let _ = first.client.leave_group().await;
+    let _ = second.client.leave_group().await;
+
+    first.client.new_group("live test").await.unwrap();
+    let joined = |message| match message {
+        GroupMessage::Joined(group) => Some(group),
+        _ => None,
+    };
+    let group = first.until(joined).await;
+    assert_eq!(
+        (group.name.as_str(), group.state),
+        ("live test", GroupState::Idle)
+    );
+    assert_eq!(group.members, ["spike"]);
+    // The other device finds it in the list and joins: it is told the group, the first
+    // that somebody came.
+    let listed = second.client.groups().await.unwrap();
+    assert!(
+        listed.iter().any(|listed| listed.id == group.id),
+        "{listed:?}"
+    );
+    second.client.join_group(group.id).await.unwrap();
+    assert_eq!(second.until(joined).await.members, ["spike", "guest"]);
+    let came = |message| match message {
+        GroupMessage::MemberJoined(name) => Some(name),
+        _ => None,
+    };
+    assert_eq!(first.until(came).await, "guest");
+
+    // One picks what to play: both get the queue, with the server's ids for its entries.
+    let episodes = first
+        .client
+        .items(&ItemQuery {
+            recursive: true,
+            kinds: vec![ItemKind::Episode],
+            sort: Some(SortBy::Name),
+            limit: Some(2),
+            ..ItemQuery::default()
+        })
+        .await
+        .unwrap();
+    let ids: Vec<_> = episodes.items.iter().map(|item| item.id.clone()).collect();
+    let from = Duration::from_secs(3);
+    first.client.group_play(&ids, 0, from).await.unwrap();
+    let queue = |message| match message {
+        GroupMessage::Queue(queue) => Some(queue),
+        _ => None,
+    };
+    let (hers, his) = (first.until(queue).await, second.until(queue).await);
+    assert_eq!(hers, his);
+    let items: Vec<_> = hers.entries.iter().map(|(_, item)| item.clone()).collect();
+    assert_eq!(items, ids);
+    assert_eq!(
+        (hers.playing, hers.position, hers.is_playing),
+        (Some(0), from, false)
+    );
+    let entry = hers.entries[0].0;
+
+    // Both say they are ready, by the server's clock: both are told to play, at one moment
+    // that is still ahead, from where the queue said.
+    let mut clock = ServerClock::new();
+    clock.record(first.client.clock_sample().await.unwrap());
+    let now = |clock: &ServerClock| clock.to_server(jellyfin_instant()).unwrap();
+    let ready = |position: Duration, playing: bool| GroupReport {
+        at: now(&clock),
+        position,
+        playing,
+        entry,
+    };
+    let asked = now(&clock);
+    first.client.group_ready(ready(from, false)).await.unwrap();
+    second.client.group_ready(ready(from, false)).await.unwrap();
+    let order = |wanted: GroupOrder| {
+        move |message| match message {
+            GroupMessage::Command(command) if command.order == wanted => Some(command),
+            _ => None,
+        }
+    };
+    let (hers, his) = (
+        first.until(order(GroupOrder::Play)).await,
+        second.until(order(GroupOrder::Play)).await,
+    );
+    assert_eq!(hers, his);
+    assert_eq!((hers.entry, hers.position), (Some(entry), from));
+    assert!(hers.at > asked, "{} is not after {asked}", hers.at);
+
+    // One pauses: both are told, and where the group had got to.
+    second.client.group_pause().await.unwrap();
+    let (hers, his) = (
+        first.until(order(GroupOrder::Pause)).await,
+        second.until(order(GroupOrder::Pause)).await,
+    );
+    assert_eq!(hers, his);
+    assert!(hers.position >= from);
+    // The other plays on: both are told when, from where they stopped.
+    first.client.group_unpause().await.unwrap();
+    let (again, too) = (
+        first.until(order(GroupOrder::Play)).await,
+        second.until(order(GroupOrder::Play)).await,
+    );
+    assert_eq!(again, too);
+    assert_eq!(again.position, hers.position);
+    // One goes elsewhere: both are told to go there, and the group waits for them. It
+    // plays on afterwards because it was playing: a group that was paused stays so.
+    let there = Duration::from_secs(10);
+    first.client.group_seek(there).await.unwrap();
+    assert_eq!(first.until(order(GroupOrder::Seek)).await.position, there);
+    assert_eq!(second.until(order(GroupOrder::Seek)).await.position, there);
+    // A member that has to wait for data holds the other back; ready again, both go on.
+    second
+        .client
+        .group_waiting(ready(there, false))
+        .await
+        .unwrap();
+    first.client.group_ready(ready(there, true)).await.unwrap();
+    second.client.group_ready(ready(there, true)).await.unwrap();
+    let (hers, his) = (
+        first.until(order(GroupOrder::Play)).await,
+        second.until(order(GroupOrder::Play)).await,
+    );
+    assert_eq!((hers.at, hers.position), (his.at, there));
+
+    // The next of the queue, asked for by whoever gets to its end first; asked again for
+    // the entry that is over, nothing comes of it.
+    first.client.group_next(entry).await.unwrap();
+    assert_eq!(first.until(queue).await.playing, Some(1));
+    assert_eq!(second.until(queue).await.playing, Some(1));
+    second.client.group_next(entry).await.unwrap();
+    first
+        .client
+        .group_ping(Duration::from_millis(12))
+        .await
+        .unwrap();
+    first.client.group_stop().await.unwrap();
+    assert_eq!(
+        second.until(order(GroupOrder::Stop)).await.order,
+        GroupOrder::Stop
+    );
+
+    // One leaves: it is told so, the other that somebody went. The last one out ends it.
+    second.client.leave_group().await.unwrap();
+    let left = |message| matches!(message, GroupMessage::Left).then_some(());
+    second.until(left).await;
+    let went = |message| match message {
+        GroupMessage::MemberLeft(name) => Some(name),
+        _ => None,
+    };
+    assert_eq!(first.until(went).await, "guest");
+    first.client.leave_group().await.unwrap();
+    first.until(left).await;
+    let listed = first.client.groups().await.unwrap();
+    assert!(
+        listed.iter().all(|listed| listed.id != group.id),
+        "{listed:?}"
+    );
 }
