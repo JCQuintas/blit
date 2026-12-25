@@ -16,10 +16,11 @@ use domain::{
     PictureFacts, UserData,
 };
 use gpui::{
-    AnyElement, App, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, FontWeight, Image,
-    ImageFormat, KeyBinding, KeyDownEvent, MouseButton, NavigationDirection, ObjectFit,
-    ScrollHandle, ScrollStrategy, Stateful, Task, UniformListScrollHandle, Window, actions, div,
-    img, prelude::*, px, relative, rgb, rgba, uniform_list,
+    Animation, AnimationExt, AnyElement, App, Context, Div, ElementId, Entity, EventEmitter,
+    FocusHandle, FontWeight, Image, ImageFormat, KeyBinding, KeyDownEvent, MouseButton,
+    NavigationDirection, ObjectFit, ScrollHandle, ScrollStrategy, Stateful, Task,
+    UniformListScrollHandle, Window, actions, div, img, prelude::*, px, relative, rgb, rgba,
+    uniform_list,
 };
 use images::{ImageRequest, Images, blurhash};
 use jellyfin::{ItemQuery, Only, SortBy};
@@ -73,6 +74,8 @@ const SEARCHING: &str = "BrowseSearch";
 const SEARCH_LIKE: &str = "Part of a name";
 /// How long nothing has to be typed before the server is asked.
 const SEARCH_PAUSE: Duration = Duration::from_millis(300);
+/// How long the picture and the words of another card take to come in at home's top.
+const HERO_FADE: Duration = Duration::from_millis(220);
 /// How long the selection has to rest on a card at home before the server is asked for
 /// the rest of what the top says of it: not for every card passed on the way.
 const HERO_PAUSE: Duration = Duration::from_millis(350);
@@ -249,6 +252,17 @@ const NARROW: f32 = 640.;
 
 /// How many items are asked for at a time.
 const PAGE: usize = 100;
+/// What a search looks for, each kind in a row of its own under this name, and how many of
+/// a kind it shows.
+// ponytail: the first two dozen of each, by name, as the server's own page does it; who
+// wants the rest types more of the name. People are not searched for: the server lists
+// them elsewhere (`/Persons`).
+const FOUND: [(&str, ItemKind); 3] = [
+    ("Movies", ItemKind::Movie),
+    ("Shows", ItemKind::Series),
+    ("Episodes", ItemKind::Episode),
+];
+const FOUND_OF_EACH: usize = 24;
 /// How many decoded pictures stay in memory once the grid has moved on from them. A poster at
 /// twice a card's size is most of a megabyte decoded; this many are about three screens.
 const KEPT_PICTURES: usize = 150;
@@ -403,6 +417,9 @@ struct Level {
     /// For a level that is a search: what is searched for. Its items are what was found
     /// anywhere on the server.
     search: Option<String>,
+    /// What a search found of each kind, by the kind's name and how many of `items` are of
+    /// it: they stand in that order.
+    found: Vec<(String, usize)>,
     items: Vec<MediaItem>,
     /// How many the server says there are; `None` until it has answered.
     total: Option<usize>,
@@ -450,6 +467,7 @@ impl Level {
             name,
             parent,
             search: None,
+            found: Vec::new(),
             items: Vec::new(),
             total: None,
             problem: None,
@@ -1150,6 +1168,10 @@ pub(crate) struct Browse {
     known: HashMap<ItemId, Details>,
     /// Replaced when the selection moves on.
     asking_about: Task<()>,
+    /// Whose picture home's top shows, and the picture as far as it has come; and the one
+    /// it showed before, which stays under the next while that comes in.
+    hero_shown: Option<(ItemId, Option<Arc<Image>>)>,
+    hero_under: Option<Arc<Image>>,
     /// The order libraries are shown in. Kept between runs.
     order: Order,
     /// Which of a library's items are shown. Kept between runs.
@@ -1222,6 +1244,8 @@ impl Browse {
             home_loading: Task::ready(()),
             known: HashMap::new(),
             asking_about: Task::ready(()),
+            hero_shown: None,
+            hero_under: None,
             order: Order::Name,
             only: Only::Everything,
             narrowed: HashMap::new(),
@@ -2187,6 +2211,11 @@ impl Browse {
             .filter(|(_, count)| *count > 0)
             .collect();
         }
+        // What a search found, a kind to a section.
+        if self.level().search.is_some() {
+            let found = self.level().found.iter();
+            return found.filter(|(_, count)| *count > 0).cloned().collect();
+        }
         if !self.at_home() {
             return vec![(String::new(), items)];
         }
@@ -2219,6 +2248,12 @@ impl Browse {
     }
 
     fn in_rows(&self) -> bool {
+        self.pictured() || self.level().search.is_some()
+    }
+
+    /// Whether where the user is begins with a picture across the window, under the bar:
+    /// home and a page.
+    fn pictured(&self) -> bool {
         self.at_home() || self.level().about.is_some()
     }
 
@@ -2338,8 +2373,55 @@ impl Browse {
             // Nothing to search for yet.
             let level = self.level_mut();
             (level.items, level.total, level.selected) = (Vec::new(), None, 0);
+            level.found.clear();
             level.loading = Task::ready(());
             return cx.notify();
+        }
+        if let Some(term) = search {
+            // What is called something like it, wherever it is: each kind asked for by
+            // itself, to stand in a row of its own.
+            self.level_mut().loading = cx.spawn(async move |this, cx| {
+                let (mut items, mut found, mut total) = (Vec::new(), Vec::new(), 0);
+                let mut problem = None;
+                for (name, kind) in FOUND {
+                    let query = ItemQuery {
+                        recursive: true,
+                        kinds: vec![kind],
+                        search: Some(term.trim().to_owned()),
+                        sort: Some(SortBy::Name),
+                        limit: Some(FOUND_OF_EACH),
+                        ..ItemQuery::default()
+                    };
+                    match connection.items(query).await {
+                        Ok(page) => {
+                            total += page.total;
+                            found.push((name.to_owned(), page.items.len()));
+                            items.extend(page.items);
+                        }
+                        Err(said) => {
+                            problem = Some(said);
+                            break;
+                        }
+                    }
+                }
+                this.update(cx, |this, cx| {
+                    // The level this was asked for; it is dropped with its task otherwise.
+                    let Some(level) = this.levels.get_mut(depth) else {
+                        return;
+                    };
+                    match problem {
+                        Some(problem) => level.problem = Some(problem),
+                        None => {
+                            (level.items, level.found) = (items, found);
+                            (level.total, level.problem) = (Some(total), None);
+                        }
+                    }
+                    this.keep_selection_in_range();
+                    cx.notify();
+                })
+                .ok();
+            });
+            return;
         }
         if self.at_home() {
             let asking = connection.home();
@@ -2360,24 +2442,17 @@ impl Browse {
         self.level_mut().loading = cx.spawn(async move |this, cx| {
             let mut start = 0;
             loop {
-                let query = match (&search, &person) {
-                    // What is called something like it, wherever it is.
-                    (Some(term), _) => ItemQuery {
-                        recursive: true,
-                        kinds: vec![ItemKind::Movie, ItemKind::Series, ItemKind::Episode],
-                        search: Some(term.trim().to_owned()),
-                        ..ItemQuery::default()
-                    },
+                let query = match &person {
                     // What somebody had a part in, wherever it is.
                     // ponytail: movies and series. An episode somebody was only a guest in is
                     // left out; ask for episodes too once a library has such guests.
-                    (None, Some(person)) => ItemQuery {
+                    Some(person) => ItemQuery {
                         recursive: true,
                         kinds: vec![ItemKind::Movie, ItemKind::Series],
                         person: Some(person.clone()),
                         ..ItemQuery::default()
                     },
-                    (None, None) => listing(parent.clone(), only, genre.clone(), year),
+                    None => listing(parent.clone(), only, genre.clone(), year),
                 };
                 let page = connection
                     .items(ItemQuery {
@@ -2846,6 +2921,17 @@ impl Browse {
     fn search_type(&mut self, text: &str, cx: &mut Context<Self>) {
         self.search_field
             .update(cx, |field, cx| field.insert(text, cx));
+    }
+
+    /// Empties what is searched for, and the keys are the field's to type anew.
+    fn search_clear(&mut self, cx: &mut Context<Self>) {
+        self.search_field
+            .update(cx, |field, cx| field.set_text("", cx));
+        if let Some(term) = &mut self.level_mut().search {
+            term.clear();
+        }
+        self.in_box = true;
+        self.reload(cx);
     }
 
     /// Takes the character before the caret of what is searched for. Says whether there
@@ -3503,6 +3589,27 @@ impl Browse {
             .and_then(|key| self.pictures.get(&key));
         let blur = picture.and_then(|picture| picture.blur.clone());
         let loaded = picture.and_then(|picture| picture.loaded.clone());
+        // Another card's picture comes in over the one before it, which stays under it
+        // meanwhile: nothing goes dark between two cards. A card with no picture has none
+        // under it either.
+        let has_picture = picture.is_some();
+        let now = loaded.clone().or_else(|| blur.clone());
+        match &mut self.hero_shown {
+            Some((shown, picture)) if *shown == item.id => *picture = now,
+            shown => {
+                self.hero_under = shown.take().and_then(|(_, picture)| picture);
+                *shown = Some((item.id.clone(), now));
+            }
+        }
+        let before = self.hero_under.clone().filter(|_| has_picture);
+        // Each card's coming in is its own: by what the server calls it.
+        let key = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            item.id.hash(&mut hasher);
+            hasher.finish() as usize
+        };
+        let fade = || Animation::new(HERO_FADE).with_easing(gpui::quadratic);
         let said = label(&item, true);
         let (name, under) = match said.split_once('\n') {
             Some((name, under)) => (name, Some(under.to_owned())),
@@ -3540,15 +3647,31 @@ impl Browse {
             .w_full()
             .h(sized(height))
             .bg(rgb(theme::SHELF))
-            .children(
-                blur.filter(|_| loaded.is_none())
-                    .map(|blur| img(blur).absolute().size_full().object_fit(ObjectFit::Fill)),
-            )
+            .children(before.map(|before| {
+                img(before)
+                    .absolute()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+            }))
+            // The blur stays under the picture, which comes in over it and not over the
+            // card before.
+            .children(blur.map(|blur| {
+                img(blur)
+                    .absolute()
+                    .size_full()
+                    .object_fit(ObjectFit::Fill)
+                    .with_animation(("hero-blur", key), fade(), |blur, shown| {
+                        blur.opacity(shown)
+                    })
+            }))
             .children(loaded.map(|loaded| {
                 img(loaded)
                     .absolute()
                     .size_full()
                     .object_fit(ObjectFit::Cover)
+                    .with_animation(("hero-picture", key), fade(), |picture, shown| {
+                        picture.opacity(shown)
+                    })
             }))
             // A little darker all over, more so where the words are, and into the ground
             // where the rows begin.
@@ -3603,7 +3726,11 @@ impl Browse {
                             .gap(sized(10.))
                             .child(go)
                             .children(about),
-                    ),
+                    )
+                    // The words of another card come in with its picture.
+                    .with_animation(("hero-words", key), fade(), |words, shown| {
+                        words.opacity(shown)
+                    }),
             )
     }
 
@@ -3842,6 +3969,34 @@ impl Browse {
             .child(div().flex_none().h(sized(EDGE)));
         self.forget_old_pictures(window, cx);
         page
+    }
+
+    /// What a search found: a row to a kind, under the kind's name, as home has its rows.
+    fn found(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mut shelves = Vec::new();
+        let mut start = 0;
+        for (section, (name, count)) in self.sections().into_iter().enumerate() {
+            let cards = start..start + count;
+            start = cards.end;
+            // An episode by a picture of it, the rest by their posters.
+            let (shape, wider) = match self.card_item(cards.start).map(|item| item.kind) {
+                Some(ItemKind::Episode) => (WIDE, 1.),
+                _ => (POSTER, IN_ROW),
+            };
+            shelves.push(self.shelf(section, name, cards, shape, wider, window, cx));
+        }
+        let found = div()
+            .id("found")
+            .flex_1()
+            .overflow_y_scroll()
+            .restrict_scroll_to_axis()
+            .track_scroll(&self.level().page_scroll)
+            .flex()
+            .flex_col()
+            .children(shelves)
+            .child(div().flex_none().h(sized(EDGE)));
+        self.forget_old_pictures(window, cx);
+        found
     }
 
     /// The buttons of a page about `item`: what the keys do with the page's own item, to
@@ -4125,6 +4280,13 @@ impl Browse {
         // board's that types into it.
         if self.level().search.is_some() {
             let typing = self.in_box || self.keyboard.is_some();
+            // Something to click that empties it, while there is something in it.
+            let typed = !self.search_field.read(cx).text().is_empty();
+            let clear = typed.then(|| {
+                parts::sign("search-clear", Icon::Close, 32.)
+                    .debug_selector(|| "search-clear".to_owned())
+                    .on_click(cx.listener(|this, _, _, cx| this.search_clear(cx)))
+            });
             return head.child(back).child(
                 div()
                     .id("search-field")
@@ -4154,7 +4316,8 @@ impl Browse {
                         }),
                     )
                     .child(Icon::Search.sized(20., theme::TEXT_QUIET))
-                    .child(div().flex_1().min_w_0().child(self.search_field.clone())),
+                    .child(div().flex_1().min_w_0().child(self.search_field.clone()))
+                    .children(clear),
             );
         }
         // In a library: what it is narrowed down by, and its order. Two things to press,
@@ -4387,7 +4550,7 @@ impl Render for Browse {
         self.reveal_selected(window);
         let wide = width >= NARROW;
         // Home and a page begin under the bar with a picture; the rest with a name.
-        let in_rows = self.in_rows();
+        let in_rows = self.pictured();
         let nothing = self.nothing_yet();
         let head = (!in_rows).then(|| self.head(wide, cx));
         // Each with the bar that says how far it goes (`app::scrollbar`).
@@ -4400,6 +4563,10 @@ impl Render for Browse {
             let page = self.page(width, height, window, cx);
             let scroll = self.level().page_scroll.clone();
             app::scrollbar::beside(page, ("page-bar", depth), &scroll).into_any_element()
+        } else if self.level().search.is_some() {
+            let found = self.found(window, cx);
+            let scroll = self.level().page_scroll.clone();
+            app::scrollbar::beside(found, ("found-bar", depth), &scroll).into_any_element()
         } else {
             let rows = self.card_count().div_ceil(self.columns);
             // A list of its own per level: rows differ in height between levels, and each

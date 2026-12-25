@@ -125,7 +125,8 @@ Jellyfin client on GPUI (desktop + web).
   The form's fields and the search's are `app::field` (docs/decisions/0064): `left`,
   `right`, `home` and `end` move the caret in them, so in a search (`/`) they go over the
   cards only after `down` or `enter` took the keys out of the field (`up` from the first
-  row puts them back, and a run says `keys=field` while they are in it). Home's
+  row puts them back, and a run says `keys=field` while they are in it). What a search
+  found stands a kind to a row ("Movies", "Shows", "Episodes"), the first 24 of each. Home's
   sections, and an item's page's, are rows that go sideways: one `down` from each to the
   next, `left` and `right` along one and no further (docs/decisions/0068). A series' page
   (`i` on its card) has its seasons as the first of those rows, a season's its episodes,

@@ -114,8 +114,16 @@ an item's page, below.
   beside the words, which would stand on the bright part of the picture. No card is
   there, so one more `down` from the page's last row brings it into view. Blit's list of
   files says how big each file is at its row's end, and beside the folder's name how
-  many folders and files it holds. Open: a search in groups by kind, and a fade when the
-  selection moves.
+  many folders and files it holds. A search shows what it found a kind to a row, as home
+  has its rows: "Movies", "Shows", "Episodes", an episode by a picture of it and not cut
+  to a poster's shape. Each kind is asked for by itself and the first 24 of it are
+  shown, by name, which is what the server's own page does; who wants the rest types
+  more. Its field has something to click that empties it. The bar keeps neither the
+  sign for a search nor the face there: the first would do nothing, and the list under
+  the second takes keys that a search types. At home's top the picture and the words of
+  another card come in over a fifth of a second, the picture over the one before it,
+  which stays under it meanwhile, so that nothing goes dark between two cards. Nothing
+  of that list is open any more.
 
 ## How it was checked
 

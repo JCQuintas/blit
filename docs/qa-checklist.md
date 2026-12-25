@@ -236,6 +236,13 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   directed it, the studio, "4K" or "1080p" (and "HDR10" on such a file) and the
   languages of its sound and subtitles. Its people are round, with a picture where the
   server has one. At home, rest on a card: its rating and genres join the year. (0068)
+- [ ] Search for part of a name that movies, a series and episodes have: each kind is a
+  row under its name, episodes as wide pictures; `down` from the field goes to the first
+  row and `up` from it back. Click the cross in the field: it is empty, and typing goes
+  on. (0068)
+- [ ] At home, go along a row: the picture at the top changes into the next without a
+  dark moment between, and the words come in with it. Hold the key: nothing flickers.
+  (0068; a picture of one moment showed the two blended, which is all a script sees)
 - [ ] In Blit, open a folder: each file's row ends in its size, a folder's in an arrow,
   and beside the folder's name it says how many folders and files there are. (0068)
 - [ ] In the server's settings for your user, prefer an audio language other than a file's
