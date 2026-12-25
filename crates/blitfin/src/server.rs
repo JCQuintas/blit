@@ -114,6 +114,8 @@ pub(crate) struct About {
     pub next: Option<MediaItem>,
     /// What the server finds to be like it.
     pub alike: Vec<MediaItem>,
+    /// What the item is in, from the nearest out: the library that holds it among them.
+    pub within: Vec<ItemId>,
 }
 
 /// How the user got in.
@@ -647,7 +649,12 @@ impl Connection {
                 inside: Vec::new(),
                 next: None,
                 alike: Vec::new(),
+                within: Vec::new(),
             };
+            match client.within(&item).await {
+                Ok(within) => about.within = within,
+                Err(error) => log::warn!("what an item is in could not be asked: {error}"),
+            }
             if matches!(kind, ItemKind::Series | ItemKind::Season) {
                 let query = ItemQuery {
                     parent: Some(item.clone()),

@@ -24,6 +24,7 @@ UnmarkFavoriteItem
 ReportSessionEnded
 GetLatestMedia
 GetItem
+GetAncestors
 GetSimilarItems
 GetQueryFiltersLegacy
 InitiateQuickConnect

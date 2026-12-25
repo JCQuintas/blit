@@ -162,6 +162,11 @@ async fn sign_in_and_browse() {
         .await
         .unwrap();
     let show = &shows.items[0];
+    // It is in a library, by the id the library has among what is listed at the top.
+    let top = client.items(&ItemQuery::default()).await.unwrap();
+    let within = client.within(&show.id).await.unwrap();
+    let library = top.items.iter().find(|place| within.contains(&place.id));
+    assert_eq!(library.map(|library| library.name.as_str()), Some("Shows"));
     if let Some(next) = client.next_in(&show.id).await.unwrap() {
         assert_eq!(next.kind, ItemKind::Episode);
         assert_eq!(next.series.as_ref(), Some(&show.id));

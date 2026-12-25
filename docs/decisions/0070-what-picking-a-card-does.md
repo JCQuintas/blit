@@ -45,6 +45,13 @@ other opens the title's page, where the lit button plays.
   card at home and at the top of its page, where "Season 2" alone was anybody's.
 - **Rows stand apart.** 28 points after each row of cards, at home, on a page and in what
   a search found: a row's name was as near to the row above as to its own cards.
+- **The bar says which library a page is in** (asked for the same day: "when seeing a
+  movie detail, or a series detail, the correct \"header\" title should be selected, as
+  if in the \"movies\" page"). A page come to from home or from a search had no place lit
+  in the bar, and one come to from another library the wrong one. The server is asked
+  what the page's item is in (`GET /Items/{itemId}/Ancestors`, `Jellyfin::within`), and
+  the library among the answer is the place that is lit: by where the item is, not by
+  its kind, since a server can have several libraries of films.
 
 ## Not done
 
@@ -59,4 +66,6 @@ on the test server: `enter` on the card in "Continue watching" played from the m
 `enter` on a card under "Latest in Movies", in the Movies library and on an episode a
 search found opened its page; `enter` on the series in Shows opened its page, `down
 enter` a season's, and its episodes carry the corner's sign. `plays_when_picked` has a
-test. By hand: `docs/qa-checklist.md`.
+test. The bar: a film's page from home lit "Movies", a season's from home and an
+episode's from a search lit "Shows"; the live test asks what a series is in and finds
+its library there. By hand: `docs/qa-checklist.md`.

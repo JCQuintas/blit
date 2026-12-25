@@ -251,6 +251,8 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   same with `enter` and with a controller. (0070)
 - [ ] Scroll home and a page: a row's name stands nearer to its own cards than to the
   row above it. (0070)
+- [ ] Open a film's page and a show's page from home and from a search: the bar has the
+  library lit that the film or the show is in, also with two libraries of films. (0070)
 - [ ] In Blit, open a folder: each file's row ends in its size, a folder's in an arrow,
   and beside the folder's name it says how many folders and files there are. (0068)
 - [ ] In the server's settings for your user, prefer an audio language other than a file's

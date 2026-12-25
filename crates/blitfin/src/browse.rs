@@ -454,6 +454,9 @@ struct Level {
     inside: usize,
     /// The episode of the page's series that comes next for the user: what enter plays.
     next: Option<MediaItem>,
+    /// What the page's item is in, from the nearest out: the library that holds it among
+    /// them, which the bar shows the user to be in.
+    within: Vec<ItemId>,
     /// Where a page is scrolled to.
     page_scroll: ScrollHandle,
     /// Where each row that goes sideways is scrolled to, by the name of its section: at
@@ -487,6 +490,7 @@ impl Level {
             about: None,
             details: None,
             inside: 0,
+            within: Vec::new(),
             next: None,
             page_scroll: ScrollHandle::new(),
             rows: HashMap::new(),
@@ -2376,6 +2380,7 @@ impl Browse {
                         Ok(about) => {
                             level.inside = about.inside.len();
                             level.next = about.next;
+                            level.within = about.within;
                             level.items = page_cards(&about.details, about.inside, about.alike);
                             level.total = Some(level.items.len());
                             level.problem = None;
@@ -4188,7 +4193,12 @@ impl Browse {
     /// the libraries to go to, the search, and who is signed in, which opens the list of
     /// what else there is. `solid` where cards go under it, and not a picture.
     fn bar(&self, wide: bool, solid: bool, cx: &mut Context<Self>) -> Div {
-        let here = self.levels.get(1).and_then(|level| level.parent.as_ref());
+        // A page is in the library that holds its item, wherever it was come to from;
+        // anything else is in the library that was gone into.
+        let libraries = &self.levels[0].items;
+        let holds = |above: &&ItemId| libraries.iter().any(|library| library.id == **above);
+        let gone_into = self.levels.get(1).and_then(|level| level.parent.as_ref());
+        let here = self.level().within.iter().find(holds).or(gone_into);
         let place = |id: ElementId, name: String, on: bool| {
             div()
                 .id(id)

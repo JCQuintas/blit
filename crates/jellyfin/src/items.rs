@@ -282,6 +282,21 @@ impl Jellyfin {
         Ok(answer.into_iter().filter_map(media_item).collect())
     }
 
+    /// What `item` is in, from the nearest out: an episode's season and its series, then
+    /// the library that holds it, by the id the library is listed under.
+    pub async fn within(&self, item: &ItemId) -> Result<Vec<ItemId>> {
+        let answer = self
+            .api
+            .get_ancestors()
+            .item_id(parse_id(item)?)
+            .user_id(self.user_id()?)
+            .send()
+            .await?
+            .into_inner();
+        let ids = answer.into_iter().filter_map(|above| above.id);
+        Ok(ids.map(item_id).collect())
+    }
+
     /// For each series the user is part of the way through, the episode that comes next.
     pub async fn next_up(&self, limit: usize) -> Result<Vec<MediaItem>> {
         let answer = self
