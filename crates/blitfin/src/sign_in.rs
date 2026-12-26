@@ -28,6 +28,7 @@ actions!(
     [
         NextField,
         PreviousField,
+        Leave,
         Left,
         Right,
         Submit,
@@ -109,6 +110,10 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("padrb", Bigger, context),
         KeyBinding::new(REVEAL_KEY.0, Reveal, context),
         KeyBinding::new("padselect", Reveal, context),
+        // Back from the form, where nothing deeper takes it: an app is left
+        // (docs/decisions/0080), and nothing happens anywhere else.
+        KeyBinding::new("escape", Leave, context),
+        KeyBinding::new("padback", Leave, context),
     ]);
     // For while the keys are not in a field, which pastes by itself. A browser hands over
     // what is pasted only where nothing takes the key.
@@ -1156,6 +1161,7 @@ impl Render for SignInForm {
             .on_action(cx.listener(|_, _: &Bigger, _, cx| resize(true, cx)))
             .on_action(cx.listener(|this, _: &Code, _, cx| this.by_code(cx)))
             .on_action(cx.listener(|this, _: &Cancel, _, cx| this.cancel(cx)))
+            .on_action(|_: &Leave, _, _| platform::leave())
             .on_action(cx.listener(|this, _: &NextField, _, cx| this.step(true, cx)))
             .on_action(cx.listener(|this, _: &PreviousField, _, cx| this.step(false, cx)))
             .on_action(cx.listener(|this, _: &Left, _, cx| this.along(false, cx)))

@@ -1,0 +1,225 @@
+// Blitfin's page inside an Android app (docs/decisions/0080): the files `web/build.sh`
+// makes, out of the package, in the system's WebView. Everything on the screen is the
+// page's. What is here is what a browser would have done for it, or does differently:
+//
+// - the files, handed out under a name of their own, `.wasm` as what it is;
+// - a server over plain http, which a page from a safe address may not ask otherwise;
+// - Android's "back", which is the page's `escape`, and a remote's middle key, its `enter`;
+// - the display kept on while something plays (page.js), and leaving the app when
+//   somebody goes back from home: the page asks for both through `blitfinApp`.
+package dev.jcquintas.blitfin;
+
+import android.app.Activity;
+import android.content.pm.ApplicationInfo;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+
+public final class Main extends Activity {
+    // The name the files go by. Nothing on a network answers to it: Google keeps it for
+    // pages that come out of a package. Under https, so that the page counts as safe and
+    // is given what a browser gives only to such.
+    private static final String HOST = "appassets.androidplatform.net";
+
+    private WebView page;
+    private String additions = "";
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        additions = text("page.js");
+        // A package made for trying can be looked into from a computer (chrome://inspect).
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            WebView.setWebContentsDebuggingEnabled(true);
+        }
+        page = new WebView(this);
+        page.setBackgroundColor(Color.BLACK);
+        WebSettings settings = page.getSettings();
+        settings.setJavaScriptEnabled(true);
+        // Where the page keeps who is signed in and what was set.
+        settings.setDomStorageEnabled(true);
+        // What somebody picked plays without a second touch.
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        // The page is "https", the server at home is not.
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        page.addJavascriptInterface(new App(), "blitfinApp");
+        page.setWebViewClient(new Files());
+        setContentView(page);
+        page.requestFocus();
+        page.loadUrl("https://" + HOST + "/index.html");
+    }
+
+    /** The files of the page, and nothing else shown in its place. */
+    private final class Files extends WebViewClient {
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            Uri address = request.getUrl();
+            if (!HOST.equals(address.getHost())) {
+                // The server's: over the network, as asked.
+                return null;
+            }
+            String path = address.getPath();
+            if (path == null || path.equals("/")) {
+                path = "/index.html";
+            }
+            try {
+                InputStream file = getAssets().open("web" + path);
+                boolean words = path.endsWith(".html") || path.endsWith(".js") || path.endsWith(".svg");
+                return new WebResourceResponse(kind(path), words ? "utf-8" : null, file);
+            } catch (IOException missing) {
+                return new WebResourceResponse(
+                        "text/plain",
+                        "utf-8",
+                        404,
+                        "Not Found",
+                        Collections.<String, String>emptyMap(),
+                        new ByteArrayInputStream(new byte[0]));
+            }
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            return !HOST.equals(request.getUrl().getHost());
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String address) {
+            view.evaluateJavascript(additions, null);
+        }
+    }
+
+    /** A browser starts the program as it arrives only where it is called what it is. */
+    private static String kind(String path) {
+        if (path.endsWith(".html")) return "text/html";
+        if (path.endsWith(".js")) return "text/javascript";
+        if (path.endsWith(".wasm")) return "application/wasm";
+        if (path.endsWith(".png")) return "image/png";
+        if (path.endsWith(".svg")) return "image/svg+xml";
+        return "application/octet-stream";
+    }
+
+    /** What the page calls, as `blitfinApp`. Not on the thread the screen is on. */
+    private final class App {
+        @JavascriptInterface
+        public void awake(final boolean on) {
+            runOnUiThread(() -> {
+                if (on) {
+                    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } else {
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+            });
+        }
+
+        /** Back from home: to what was on the screen before, with the page left as it is. */
+        @JavascriptInterface
+        public void leave() {
+            runOnUiThread(() -> moveTaskToBack(true));
+        }
+    }
+
+    /** A remote's middle key under the name the page has for it. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() != KeyEvent.KEYCODE_DPAD_CENTER) {
+            return super.dispatchKeyEvent(event);
+        }
+        return super.dispatchKeyEvent(new KeyEvent(
+                event.getDownTime(),
+                event.getEventTime(),
+                event.getAction(),
+                KeyEvent.KEYCODE_ENTER,
+                event.getRepeatCount(),
+                event.getMetaState(),
+                event.getDeviceId(),
+                event.getScanCode(),
+                event.getFlags(),
+                event.getSource()));
+    }
+
+    /** Back is the page's to answer: it goes back, or says there is nowhere to (App.leave). */
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        page.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE));
+        page.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE));
+    }
+
+    /** The whole screen, on a phone too: the system's bars come back with a swipe. */
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) {
+            hideBars();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void hideBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController bars = getWindow().getInsetsController();
+            if (bars != null) {
+                bars.hide(WindowInsets.Type.systemBars());
+                bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        page.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        page.onResume();
+    }
+
+    @Override
+    protected void onDestroy() {
+        page.destroy();
+        super.onDestroy();
+    }
+
+    /** A file of the package as text; nothing where it is not there. */
+    private String text(String name) {
+        try (InputStream file = getAssets().open(name)) {
+            ByteArrayOutputStream read = new ByteArrayOutputStream();
+            byte[] some = new byte[8192];
+            for (int count = file.read(some); count != -1; count = file.read(some)) {
+                read.write(some, 0, count);
+            }
+            return new String(read.toByteArray(), StandardCharsets.UTF_8);
+        } catch (IOException missing) {
+            return "";
+        }
+    }
+}

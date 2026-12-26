@@ -164,6 +164,30 @@ cargo clippy --target wasm32-unknown-unknown -- -D warnings
 
 `spikes/web` holds what was tried in a browser before, as its own workspace.
 
+## Android
+
+Blitfin's page goes into an Android package, for phones and televisions
+(docs/decisions/0080), with the SDK's own tools:
+
+```sh
+web/build.sh
+JAVA_HOME=/opt/homebrew/opt/openjdk@21 tools/package/android.sh   # target/package/Blitfin-<version>.apk
+adb install -r target/package/Blitfin-<version>.apk               # onto a device that allows it
+```
+
+It needs a JDK, 17 or later (`brew install openjdk@21`), and an Android SDK (`brew install
+--cask android-commandlinetools`) with three parts, whose licence `sdkmanager` asks to be
+accepted:
+
+```sh
+JAVA_HOME=/opt/homebrew/opt/openjdk@21 sdkmanager "platform-tools" "build-tools;36.1.0" "platforms;android-36"
+```
+
+The package is one for trying: signed with a key the script makes at its first run
+(`target/package/android-debug.keystore`), so one from another machine does not install
+over it. `node web/look.mjs --touch --size=915x412` shows the page as a phone has it,
+without one.
+
 ## Before a commit
 
 From the repository root:

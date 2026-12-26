@@ -869,6 +869,28 @@ processors. Nobody has pulled and run what was sent.
 - [ ] After a later release: pull, start anew, open the page: it is the new one, with
   nothing cleared in the browser.
 
+## The page in an Android app (0080)
+
+The package builds, and the page's side was tried in a browser without a window. It was
+never installed or run.
+
+- [ ] `adb install -r target/package/Blitfin-<version>.apk` puts it on a phone (or the
+  file, opened there).
+- [ ] On a phone: the app starts on the form, the keyboard comes up for a field and does
+  not hide it, signing in to a server on `http://` works, home shows, a film plays, with
+  sound.
+- [ ] The display stays on while it plays, and goes off as usual on a page left alone.
+- [ ] "Back" goes back a level, closes a list, leaves the player, and from home leaves
+  the app. The app comes back where it was.
+- [ ] Turned tall and wide again: the page follows, and what plays plays on.
+- [ ] Watching together and another client's remote control work (they need the server's
+  socket, over `ws://` from a safe page).
+- [ ] On a television: the app is among the launcher's, with its banner. A remote's
+  arrows move, its middle key opens and pauses, "back" goes back and from home leaves.
+- [ ] On a television: the form to sign in can be filled in with the remote.
+- [ ] A game controller on either: the page takes it as a controller (its line of
+  buttons shows), and nothing moves twice for one press.
+
 ## The selection is where the pointer is (0074)
 
 Seen in pictures of the page in a browser without a window (home's cards, the list under

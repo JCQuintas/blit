@@ -5,8 +5,12 @@
 // usage: node look.mjs <shot directory> [--headed] [--engine=chromium|firefox|webkit]
 //            [--profile=<directory>] [--forget=<name>,<name>] [--pad[=<name>]]
 //            [--swap=<text>=<other text>] [--code=<file>] [--size=<wide>x<high>]
-//            [query=...] [step ...]
+//            [--touch] [query=...] [step ...]
 // --size is how big the page is, 1280x720 unless said: a narrow one shows what gives way.
+// --touch is the page as a phone's browser has it: fingers and no pointer, an Android's
+// name, more dots to a pixel. `tap:` steps touch it. With --size=915x412, a phone held wide.
+// (Chromium only. The browser itself runs at those dots: told only to say so, it gives the
+// page's canvas a pixel to a dot, and everything draws too big.)
 // --profile keeps the browser's storage there between runs, a sign-in included.
 // --forget takes kept values out of it before the page starts, e.g. series-tracks.
 // --pad plugs in a pretend game controller, for `pad:` steps to press the buttons of;
@@ -16,7 +20,8 @@
 // --code writes to that file the code the page shows for signing in with one, as the line
 // a scripted run of the program prints (`check: code=...`): for whoever is to let it in.
 // steps: key:<Key>   type:<text>   secret:<environment variable to type the value of>
-//        click:<x>,<y>   move:<x>,<y>   wait:<ms>   shot:<name>
+//        click:<x>,<y>   move:<x>,<y>   wait:<ms>   shot:<name>   tap:<x>,<y>
+//        swipe:<x>,<y>,<x>,<y>   a finger down at the first, drawn to the second, lifted
 //        down:<x>,<y>   holds the pointer's button down there, for `move:` to drag, and
 //        up:   lets it go
 //        js:<expression>   run in the page; what it gives is printed under "answers"
@@ -31,20 +36,30 @@ const option = (name) => rest.find((arg) => arg.startsWith(`--${name}=`))?.split
 const engine = option("engine") ?? "chromium";
 const headed = rest.includes("--headed");
 const query = rest.find((arg) => arg.startsWith("query="))?.slice(6) ?? "";
-const steps = rest.filter((arg) => /^(key|type|secret|click|move|down|up|wait|shot|pad|js):/.test(arg));
+const steps = rest.filter((arg) => /^(key|type|secret|click|tap|swipe|move|down|up|wait|shot|pad|js):/.test(arg));
 mkdirSync(shots, { recursive: true });
 
+const [width, height] = (option("size") ?? "1280x720").split("x").map(Number);
+const touch = rest.includes("--touch");
 const launch = {
   headless: !headed,
   // Headless Chromium has no WebGPU adapter unless asked.
-  args: engine === "chromium" ? ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-angle=metal"] : [],
+  args: [
+    ...(engine === "chromium" ? ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-angle=metal"] : []),
+    ...(touch ? ["--force-device-scale-factor=2.625", `--window-size=${width},${height}`] : []),
+  ],
 };
-const [width, height] = (option("size") ?? "1280x720").split("x").map(Number);
-const viewport = headed ? null : { width, height };
+// A phone's page is as big as the browser's window, which was made that size above.
+const viewport = headed || touch ? null : { width, height };
+const phone = touch && {
+  hasTouch: true,
+  userAgent:
+    "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36",
+};
 const browsers = { chromium, firefox, webkit }[engine];
 const context = option("profile")
-  ? await browsers.launchPersistentContext(option("profile"), { ...launch, viewport })
-  : await (await browsers.launch(launch)).newContext({ viewport });
+  ? await browsers.launchPersistentContext(option("profile"), { ...launch, viewport, ...phone })
+  : await (await browsers.launch(launch)).newContext({ viewport, ...phone });
 await context.addInitScript((names) => {
   for (const name of names) localStorage.removeItem(`blitfin.${name}`);
 }, (option("forget") ?? "").split(",").filter(Boolean));
@@ -126,6 +141,18 @@ try {
     if (what === "type") await page.keyboard.type(value, { delay: 30 });
     if (what === "secret") await page.keyboard.type(process.env[value] ?? "", { delay: 30 });
     if (what === "click") await page.mouse.click(...value.split(",").map(Number));
+    if (what === "tap") await page.touchscreen.tap(...value.split(",").map(Number));
+    if (what === "swipe") {
+      const [x, y, toX, toY] = value.split(",").map(Number);
+      const finger = await context.newCDPSession(page);
+      const touch = (type, touchPoints) => finger.send("Input.dispatchTouchEvent", { type, touchPoints });
+      await touch("touchStart", [{ x, y }]);
+      for (let step = 1; step <= 12; step += 1) {
+        await touch("touchMove", [{ x: x + ((toX - x) * step) / 12, y: y + ((toY - y) * step) / 12 }]);
+        await page.waitForTimeout(16);
+      }
+      await touch("touchEnd", []);
+    }
     if (what === "move") await page.mouse.move(...value.split(",").map(Number));
     if (what === "down") {
       await page.mouse.move(...value.split(",").map(Number));

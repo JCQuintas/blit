@@ -3598,7 +3598,7 @@ impl Browse {
         }
     }
 
-    /// Back up one level, unless this is home.
+    /// Back up one level. From home there is none: an app the page is shown in is told.
     fn back(&mut self, cx: &mut Context<Self>) {
         // A list that is open goes first.
         if self.choice.take().is_some() {
@@ -3610,6 +3610,8 @@ impl Browse {
             // What was watched down there may show up here.
             self.reload(cx);
             cx.notify();
+        } else {
+            platform::leave();
         }
     }
 

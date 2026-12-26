@@ -24,7 +24,8 @@ Jellyfin client on GPUI (desktop + web).
   `node web/look.mjs <folder for pictures> [steps]` does what it is told there and saves
   pictures of the page: `key:`, `type:`, `click:`, `down:` and `up:` (the pointer held, to
   drag), `pad:` and the rest are in its head
-  (`--size=760x600` for a narrow one).
+  (`--size=760x600` for a narrow one; `--touch --size=915x412` for a phone's browser, with
+  `tap:` and `swipe:` for a finger).
   `node web/together.mjs` signs two users in to two such browsers and has them watch
   together (docs/decisions/0071; `--trace` says where each is while it waits).
   `node web/bench.mjs` measures the page beside the server's own web client and prints a
@@ -53,6 +54,11 @@ Jellyfin client on GPUI (desktop + web).
   which says what a builder is sent). After `web/build.sh`, from the root:
   `podman build -f tools/package/web/Dockerfile -t blitfin .` A release sends it to
   `ghcr.io/jcquintas/blitfin` (the job `image` of the release workflow).
+- `tools/package/android.sh`: Blitfin's page as an Android package, for phones and
+  televisions (docs/decisions/0080): `target/web` inside an app that shows it in the
+  system's WebView (`tools/package/android/`: the manifest, `Main.java`, and `page.js`,
+  which the app runs in the page). With a JDK (`JAVA_HOME`) and the SDK's own tools, no
+  Gradle; `docs/building.md` says what to install. It is in no release.
 - `.changeset/`, `package.json`, `tools/release/version.mjs`, `.github/workflows/release.yml`:
   how a release is made (docs/decisions/0061). A change that somebody using the programs
   would notice comes with a file in `.changeset/` (`npx changeset` after `npm ci`, or by

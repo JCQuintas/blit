@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a television's launcher shows for the app, 16 by 9: the icon on its own ground. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <color android:color="#0b0f19" />
+    </item>
+    <item
+        android:drawable="@mipmap/icon"
+        android:gravity="center"
+        android:width="140dp"
+        android:height="140dp" />
+</layer-list>

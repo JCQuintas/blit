@@ -52,7 +52,8 @@ Jellyfin code.
 
 - **Where it runs**: macOS and Linux (Wayland and X11); Blitfin also as a page in a
   browser. Windows builds and runs, its controls not yet drawn over the picture
-  (`docs/decisions/0060`). No phone or tablet programs are planned.
+  (`docs/decisions/0060`). On Android phones and televisions that page goes inside an app
+  (`docs/decisions/0080`): made, not yet run on one.
 - **How it is drawn**: with GPUI, natively on a desktop and into one canvas in a browser.
   No web view, no HTML or CSS for the screens: a tool that inspects a page finds a canvas
   and a video element, nothing else. `web` above is the nearest of the values on offer; the

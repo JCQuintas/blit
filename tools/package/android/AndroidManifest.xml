@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Blitfin's page as an Android app, for phones and televisions (docs/decisions/0080).
+     Put together by tools/package/android.sh, which says the versions. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.jcquintas.blitfin">
+
+    <!-- To reach the Jellyfin server, and nothing else. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- A television has no screen to touch and a phone is no television: an app that
+         does not say so is offered to one of the two only. -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+
+    <!-- usesCleartextTraffic: a server at home is reached over plain http, as a rule.
+         allowBackup off: what the page keeps includes the token the server gave.
+         enableOnBackInvokedCallback off: going back is handed to the page (Main.java). -->
+    <application
+        android:label="Blitfin"
+        android:icon="@mipmap/icon"
+        android:banner="@drawable/banner"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+        android:usesCleartextTraffic="true"
+        android:allowBackup="false"
+        android:enableOnBackInvokedCallback="false">
+        <!-- configChanges: turning the device or plugging in a keyboard resizes the page,
+             as a browser's window does, and does not start it anew. -->
+        <activity
+            android:name=".Main"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
