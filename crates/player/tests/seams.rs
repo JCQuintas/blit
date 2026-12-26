@@ -472,6 +472,30 @@ fn an_item_handed_over_ahead_of_time_is_taken_back_when_it_stops_being_next() {
 }
 
 #[test]
+fn what_plays_stays_at_its_end_where_nothing_goes_on_by_itself() {
+    let mut f = Fixture::playing(2, Box::new(LocalAuthority));
+    assert!(f.player.calls().contains(&f.append_of(1)));
+
+    // Said while the next is with the player already: it is taken back.
+    let mark = f.mark();
+    f.session.set_waits(true);
+    assert_eq!(f.calls_since(mark), [Call::ClearAppended]);
+
+    f.finish_current();
+    assert_eq!(f.current(), Some(f.ids[0]));
+    assert_eq!(f.session.state().status, Status::Loaded);
+
+    // Asked for, the next plays.
+    f.press(PlaybackCommand::Next);
+    assert_eq!(f.current(), Some(f.ids[1]));
+    assert_eq!(f.player.loaded(), Some(f.urls[1].clone()));
+
+    // The last of them ends as it ever did.
+    f.finish_current();
+    assert_eq!(f.session.state().status, Status::Idle);
+}
+
+#[test]
 fn subtitle_files_are_added_to_an_item_once_the_player_has_it_open() {
     let (mut f, items) = Fixture::new(2, Box::new(LocalAuthority));
     let with_subtitles = |f: &Fixture, index: usize| {

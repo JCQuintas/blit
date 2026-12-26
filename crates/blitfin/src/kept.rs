@@ -62,6 +62,23 @@ pub(crate) fn pictures(cx: &App) -> Result<Box<dyn BlobCache>, String> {
     Ok(Box::new(FileBlobs::new(pictures)))
 }
 
+/// Takes away the pictures kept on disk. Those in memory stay for as long as the program
+/// runs.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn forget_pictures() {
+    let Ok(cache) = crate::paths::cache_dir() else {
+        return;
+    };
+    let kept = platform::storage::FileBlobs::new(cache.join("pictures"));
+    if let Err(problem) = kept.prune(0).await {
+        log::warn!("the picture cache could not be cleared: {problem}");
+    }
+}
+
+/// Those are the browser's own, and its to take away.
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn forget_pictures() {}
+
 /// A browser keeps what it fetched by itself, and gives it again when asked: nothing is kept
 /// a second time.
 #[cfg(target_arch = "wasm32")]

@@ -432,7 +432,7 @@ A word in a thin Strong Line frame (4px corners, Bold 12px, Soft Grey) beside a 
 - **Panel:** Panel Charcoal, a Hairline around it, 14px corners, 8px inside, the Panel shadow. A question is a panel 420px wide with 24px inside, in the middle of the window over the Veil, its answers side by side at the right.
 - **Sheet:** the player's lists come in at the right, 352px wide, top to bottom, in Over with a Hairline at the left, a Bold 18px heading at the top.
 - **Row:** 44px high at least, 12px to the sides, 8px corners, 12px between its parts. Row Lit where the selection or the pointer is, Row Pressed held. A row that takes something away has its words in Wrong Red.
-- **Row's end:** pushed to the right, Quiet Grey: what is set, a Volt Lime tick for what is picked, a switch, a way-on sign, a key's cap.
+- **Row's end:** pushed to the right, Quiet Grey: what is set, a Volt Lime tick for what is picked, a switch, a way-on sign, a key's cap. The list under the face has no switch and no steps: what is set is set in Settings.
 - **Group name:** Bold 12px, Quiet Grey, over a group of rows ("Quality", "Playback", "Look").
 - **Rule:** a Hairline with 12px to its sides between groups.
 - **Switch:** 40 by 24px, fully round, an 18px knob. Off: Lit Slate with a Soft Grey knob at the left. On: Volt Lime with an Ink knob at the right.
@@ -461,6 +461,10 @@ A band in Shelf Black along the bottom, a Hairline over it. Keys are 48 by 40px 
 ### Blit's start
 
 The mark at 104px, "Play a video" in Display at 46px, one soft line that says how, and one white button, "Open…", with the ring. While a file is held over the window, a dashed 2px Volt Lime frame with 14px corners shows 12px in, on Shelf Black, and the title turns Volt Lime.
+
+### Settings
+
+One screen for everything there is to set (docs/decisions/0073), reached from the list under the face: the way back and "Settings" in Display at 40px, then one column of rows at most 640px wide, a group name over each group ("Playback", "Sound", "Subtitles", "Display", "This device"). A row is 48px high, its name in SemiBold 16px, and how it is set at its end: a switch, the six steps, or the name of what is picked in Quiet Grey, White on the lit row. How every row is set ends at one line 32px in from the row's right edge; the ways to turn a row of several, a 14px sign back and a sign on in 28px circles, stand either side of the name on the lit row only, the one on in that 32px, each only where there is somewhere to go. Beside the rows, 400px wide, what the lit row does: its name in Bold 17px and a sentence or two in Quiet Grey 15px, and over them, for the subtitles' rows, a line of subtitles in the look picked on a 16:9 plate that goes from Pressed Slate at its top to Shelf Black, 12px corners. Under 960px wide the column goes, and the sentence stands under the lit row's name in 13px. No row leads to a second screen, and nothing asks to be saved: a change holds at once.
 
 ### Subtitles
 

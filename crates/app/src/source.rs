@@ -2,7 +2,7 @@
 
 use domain::{ItemId, PlayerCapabilities, QueueItem, Segment, Thumbnails};
 use player::{LoadRequest, Track, TrackId, TrackKind, reporting::Report};
-use std::{future::Future, pin::Pin, rc::Rc};
+use std::{future::Future, pin::Pin, rc::Rc, time::Duration};
 
 /// Something a source is still working on. It ends on the UI thread, so it may hold things that
 /// cannot leave it.
@@ -130,6 +130,17 @@ pub trait Source {
 
     /// The user chose that anew.
     fn set_passthrough(&mut self, _on: bool) {}
+
+    /// Whether what follows plays by itself when something ends. Where not, that stays at
+    /// its end, and what follows is offered and no more.
+    fn goes_on(&self) -> bool {
+        true
+    }
+
+    /// How far a step back or forward goes, for a source that keeps such a choice.
+    fn step(&self) -> Option<Duration> {
+        None
+    }
 
     /// What `number` is, where the source has numbers of its own for the tracks of `item`,
     /// as a server has for the streams of a file: for whoever asks for a track by one, as

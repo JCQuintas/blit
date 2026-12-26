@@ -13,6 +13,12 @@ pub(crate) use player_html::HtmlPlayer as Engine;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use player_mpv::MpvPlayer as Engine;
 
+/// Whether the player there is here hands surround sound on undecoded at all: for a screen
+/// that offers it with no player at hand to ask.
+pub fn passes_sound() -> bool {
+    cfg!(not(target_arch = "wasm32"))
+}
+
 /// Makes the player, which tells `says` what happens. `silent` is for a scripted run: no
 /// audio device is opened at all.
 #[cfg(not(target_arch = "wasm32"))]

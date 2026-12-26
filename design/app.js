@@ -125,8 +125,7 @@ const more = (here = "", card = "The Quiet Orbit") => el`<div class="pop panel" 
     <div class="sep"></div>
     ${row("users", "Watch together")}
     <div class="sep"></div>
-    ${row("skip", "Skip intros and credits", toggle(true))}
-    ${row("size", "Size", steps(3))}
+    ${row("options", "Settings")}
     ${row("keys", "Keyboard shortcuts", "<kbd>?</kbd>")}
     <div class="sep"></div>
     ${row("user", "Switch user")}
@@ -166,8 +165,7 @@ const HOME_OVER = {
     <div class="sep"></div>
     ${row("users", `Watching together: ${GROUP.name}`)}
     <div class="sep"></div>
-    ${row("skip", "Skip intros and credits", toggle(true))}
-    ${row("size", "Size", steps(3))}
+    ${row("options", "Settings")}
     ${row("keys", "Keyboard shortcuts", "<kbd>?</kbd>")}
     <div class="sep"></div>
     ${row("user", "Switch user")}
@@ -362,6 +360,52 @@ function player(_, state) {
 
 const BOARD = ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm._@"];
 
+// Everything there is to set, in one place: a row to each, how it is set now at its end.
+// Up and down go from row to row, left and right change the one the selection is on, as
+// in a game's settings; a switch flips when picked. Beside the rows, what the selected
+// one does, and for how subtitles look a line of them as they will be drawn. How each row
+// is set ends at one line: the ways to turn one stand outside it, on the selected row only.
+const turn = (value) => `<span class="turn">${sign("back", 0.875)}<b>${value}</b>${sign("forth", 0.875)}</span>`;
+const fixed = (end) => `<span class="fixed">${end}</span>`;
+const set = (label, end, on) => `<button class="row set" data-f ${on ? "data-first" : ""}><span>${label}</span><span class="end">${end}</span></button>`;
+
+function settings(_, state) {
+  const subs = state === "subtitles";
+  const says = subs
+    ? el`<div class="sample"><span class="line">Is anybody there?</span></div>
+        <b>Colour</b><p>What subtitles are written in.</p>`
+    : el`<b>Maximum quality</b><p>The most a video may take of the connection. The server converts what takes
+        more, which costs it work and some of the picture. Original quality plays every file as it is.</p>`;
+  return el`<main class="page settings">
+    <div class="page-head">
+      <a class="ib" href="#/home" data-f aria-label="Back">${sign("back", 1.375)}</a>
+      <h1>Settings</h1>
+    </div>
+    <div class="sets">
+      <div class="list">
+        <div class="group">Playback</div>
+        ${set("Maximum quality", turn("Original quality"), !subs)}
+        ${set("Skip intros and credits", fixed(toggle(true)))}
+        ${set("Play the next episode", fixed(toggle(true)))}
+        ${set("Jump back and forward", turn("10 seconds"))}
+        <div class="group">Sound</div>
+        ${set("Pass surround sound through", fixed(toggle(false)))}
+        <div class="group">Subtitles</div>
+        ${set("Size", fixed(steps(3)))}
+        ${set("Colour", turn("Yellow"), subs)}
+        ${set("Edge", turn("Shadow"))}
+        ${set("Background", turn("Dim"))}
+        <div class="group">Display</div>
+        ${set("Size of everything", fixed(steps(3)))}
+        <div class="group">This device</div>
+        ${set("Clear what is kept", `<span class="turn go">Pictures and answers${sign("forth", 0.875)}</span>`)}
+        <p class="quiet small about">Blitfin 0.2.0 · Marta on ${SERVER.address}</p>
+      </div>
+      <aside class="says">${says}</aside>
+    </div>
+  </main>`;
+}
+
 const wall = (over = "") => el`<div class="wall">
   <div class="posters">${LIBRARY.concat(LIBRARY).slice(0, 20).map((it) => `<div class="pic"><img src="${poster(it)}" alt=""></div>`)}</div>
   <div class="scrim-r"></div><div class="scrim-u"></div>
@@ -497,12 +541,12 @@ const brand = () =>
 
 // ---- Which screen, and the mock's own way between them ----
 
-const SCREENS = { home, library, item: about, search, player, server, signin, code, who, blit, files, brand };
+const SCREENS = { home, library, item: about, search, settings, player, server, signin, code, who, blit, files, brand };
 const INDEX = [
   ["Blitfin", null], ["home", "Home"], ["home?menu", "Home · the user's menu"], ["home?keys", "Home · keys, asked for"], ["home?pad", "Home · a controller's line"],
   ["home?leave", "Home · signing out"], ["home?loading", "Home · waiting"], ["home?together", "Home · watch together"], ["home?group", "Home · in a group"], ["home?add", "Home · adding to what a group plays"], ["library", "A library"], ["library?menu", "A library · more"], ["library?filter", "A library · filter"],
   ["library?genre", "A library · genres"], ["library?sort", "A library · sort"], ["library?letter", "A library · letters"], ["library?narrowed", "A library · narrowed"],
-  ["item/quiet-orbit", "A film's page"], ["item/harbor-lights", "A series' page"], ["search", "Search"], ["search?none", "Search · nothing found"],
+  ["item/quiet-orbit", "A film's page"], ["item/harbor-lights", "A series' page"], ["search", "Search"], ["search?none", "Search · nothing found"], ["settings", "Settings"], ["settings?subtitles", "Settings · how subtitles look"],
   ["server", "Choose a server"], ["who", "Who is watching"], ["signin", "Sign in"], ["signin?board", "Sign in · a controller types"], ["code", "Sign in · by a code"],
   ["The player", null], ["player", "Playing"], ["player?paused", "Paused"], ["player?peek", "Seeking"], ["player?audio", "Audio"],
   ["player?subtitles", "Subtitles"], ["player?options", "Options"], ["player?skip", "Skip intro"], ["player?next", "What is next"], ["player?group", "Watching together"],

@@ -140,7 +140,7 @@ const together = async (from) => {
   return [Math.min(one.at, other.at), `: both at ${one.at.toFixed(1)} s, ${Math.round(apart * 1000)} ms apart`];
 };
 // The list of more, and in it the row about watching together: the fifth from its end.
-const about = ["m", "End", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp", "Enter"];
+const about = ["m", "End", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp", "Enter"];
 
 let failed = false;
 const step = async (name, what) => {

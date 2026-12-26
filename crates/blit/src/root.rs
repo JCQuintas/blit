@@ -59,6 +59,7 @@ fn bind_keys(cx: &mut App) {
     // Where a program's commands are looked for on a Mac: the menu bar.
     app::menu_bar(
         "Blit",
+        Vec::new(),
         vec![Menu::new("File").items([MenuItem::action("Open…", OpenFile)])],
         cx,
     );

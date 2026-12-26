@@ -144,10 +144,10 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   play an episode with an intro. "Skip intro" shows while it plays, bottom right; click
   it, or `enter`, or accept on a controller: the episode goes on right after the intro.
   At the credits "Skip credits" shows, and skipping them starts the next episode. (0046)
-- [ ] At the grid, open the list of things to do (`m`, the face at the top right, start on a controller) and
-  pick "Skip intros and credits", its switch off. The switch goes on, the list still open. The next
+- [ ] At the grid, open the list of things to do (`m`, the face at the top right, start on a controller),
+  pick "Settings", and there "Skip intros and credits", its switch off. The switch goes on. The next
   episode leaves its intro behind unasked; go back into it: it plays, and the card offers.
-  Quit and start: still so. Pick the row again: off, and the card again. (0046, 0057)
+  Quit and start: still so. Pick the row again: off, and the card again. (0046, 0057, 0073)
 - [ ] Without such a server the stand-in does: `spikes/fixtures/segments_proxy.py`, as its
   first lines say. (0046)
 
@@ -651,7 +651,8 @@ where an icon shows.
 Seen in pictures of the page in three browsers, and on macOS of home at one step and of a
 line of subtitles at two. Not on Linux, and on no television.
 
-- [ ] On a television, from where one sits: the list of more (start), "Size", each of the six steps with a
+- [ ] On a television, from where one sits: the list of more (start), "Settings", "Size of everything",
+  each of the six steps with a
   controller (left, right, and the button that accepts for the next). Everything grows,
   nothing is cut off, the cards still fill the width. Which step reads well from there?
 - [ ] At a big step make the window small: nothing grows past what fits, down to a window
@@ -721,3 +722,44 @@ no Windows machine. All of this is for the first one:
   list, on the taskbar, pinned there.
 - [ ] A release build started by a double click opens no console window; started from a
   terminal with `--check 5`, it says there what happened (seen in a virtual machine).
+
+## Settings in one place (0073)
+
+Seen in pictures of the page in a browser without a window, by keys, by a click and by a
+pretend controller, and an episode played to its end there with "Play the next episode"
+off; "Clear what is kept" in a test against the test server. In no window of the programs
+themselves, on no television, with no real controller.
+
+- [ ] The face at the top right, "Settings": the screen shows, the first row lit, and
+  beside the rows what that row does. `cmd-,` (`ctrl-,` off macOS) from home, from a
+  library and from a page opens it too, and on a Mac "Settings…" under "Blitfin" in the
+  menu bar, which is grey on the form to sign in and in the player.
+- [ ] Up and down: every row in turn, the last one with the line under it that says the
+  version and who is signed in. Left and right on a row of several: one back, one on, and
+  no further than either end for the quality and the jump; round for the subtitles' looks.
+  `enter` and a click: the next, and round. The arrows beside what is lit, by click.
+- [ ] A switch: `enter`, `space`, a click flip it; right is on, left is off.
+- [ ] The subtitles' four rows: the line beside them changes with each, its size, its
+  colour, what is around the letters, what is behind them. Play something with subtitles:
+  they are as the line was.
+- [ ] "Size of everything" up to the last step: the screen grows and the lit row stays in
+  view. Narrow the window under 960 points: what a row does is said under its name
+  instead, on the lit row only.
+- [ ] "Maximum quality" at "Up to 1 Mbps", then play a film: the player's list of options
+  says the same, and the server converts. Set it back.
+- [ ] "Play the next episode" off, then an episode to its end: it stays on its last
+  picture with "Next" and the name of what follows, "Play now" and "Not now", and nothing
+  counts down. "Play now" (or `enter` on it, or the upper right button of a controller):
+  the next one plays. On again: the next one starts by itself after its countdown.
+- [ ] "Jump back and forward" at 30 seconds: left and right in the player go half a
+  minute, and a controller's ways to move. Quit and start: kept.
+- [ ] Outside a browser: "Pass surround sound through" is there, and is the switch of the
+  player's audio list. In a browser the "Sound" group is not there.
+- [ ] "Clear what is kept": "Cleared", with a tick. Home after it shows nothing until the
+  server answered, once, and pictures come anew; nobody is signed out and no setting is
+  lost. The folders `answers/` and `pictures/` under the cache are empty right after.
+- [ ] With a controller: start, down to "Settings", accept; the ways to move, accept for
+  the next, back to leave. The line at the bottom says so in the controller's own names.
+- [ ] `?` shows what the keys do here, and the lit row stays in view above the line.
+- [ ] While in Settings, another client sends something to play, or a group one is in
+  starts something: the player comes, and going back from it lands at the grid.

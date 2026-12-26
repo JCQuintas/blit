@@ -119,10 +119,19 @@ Jellyfin client on GPUI (desktop + web).
   grid's in `crates/blitfin/src/browse.rs`. There `m` opens
   the list of more (under the face at the top right, which is what to click for it), and `ctrl-shift-o` asks before it signs out, as `w` does on a series
   before it marks all of it: `down enter` after either (docs/decisions/0057). The list of
-  more has "Size" fourth from its end (`m end up up up`, then `left`, `right` or `enter`):
-  how big everything is drawn, in six steps (docs/decisions/0058); the form to sign in has
-  it as `cmd--` and `cmd-=` (`ctrl` off macOS), and `cmd-e` there shows the password.
-  "Watch together" is the row before "Skip intros and credits" (`m end up up up up up
+  more has "Settings" fourth from its end (`m end up up up enter`, or `cmd-,` from
+  anywhere at the grid, `ctrl-,` off macOS): everything there is to set, on a screen of
+  its own (docs/decisions/0073; `crates/blitfin/src/settings.rs`). `up` and `down` go from
+  row to row there, `left` and `right` set the row one back or one on, `enter` sets it to
+  its next and round, `escape` goes back, and a scripted run says `screen=settings
+  setting="<row>" set="<how>"`. Its rows from the top: "Maximum quality", "Skip intros and
+  credits", "Play the next episode", "Jump back and forward", outside a browser "Pass
+  surround sound through", the subtitles' "Size", "Colour", "Edge" and "Background" with a
+  line of them beside the rows, "Size of everything" (six steps, docs/decisions/0058) and
+  "Clear what is kept". A new setting is a row there, not a row of the list of more. The
+  form to sign in has the size as `cmd--` and `cmd-=` (`ctrl` off macOS), and `cmd-e`
+  there shows the password.
+  "Watch together" is the row before "Settings" (`m end up up up up
   enter`; docs/decisions/0071): the server's groups to join, after "Start a group". In a
   group it lists what to do about it ("Stay in the group", "Watch what the group plays"
   for who left its player, "Leave the group"), as the sign beside the face does, and a
@@ -204,6 +213,10 @@ Jellyfin client on GPUI (desktop + web).
   `k-max-bitrate` is the quality limit kept, in bits a second: one below what a file takes
   makes the server convert it (`100000` does for the second season's episodes;
   docs/decisions/0042).
+  `k-wait-at-end` is `1` where what plays stays at its end and what follows waits to be
+  asked for ("Play the next episode" off), and `k-step-seconds` how far a step back or
+  forward goes in what plays, 5, 10, 15 or 30 (docs/decisions/0073). Remove both before a
+  scripted run that plays on into the next episode or counts on steps of ten seconds.
 - While something plays, either program is among what plays on the system (Now Playing,
   MPRIS) and takes its media keys (docs/decisions/0048). A scripted run is not, unless
   `BLIT_MEDIA_CONTROLS=1` asks, and then says `listed=true`: the keys of the machine it

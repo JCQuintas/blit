@@ -90,6 +90,15 @@ const SERIES_TRACKS: &str = "series-tracks";
 const PASSTHROUGH: &str = "audio-passthrough";
 /// And the key for whether intros, credits and the like are skipped unasked: `1` if so.
 const SKIPS: &str = "skip-segments";
+/// And the key for whether what plays stays at its end, and what follows waits to be asked
+/// for: `1` if so.
+const WAITS: &str = "wait-at-end";
+/// And the key for how far a step back or forward goes in what plays, in seconds.
+const STEP: &str = "step-seconds";
+
+/// The steps there are to pick from, in seconds, and the one the player takes unasked.
+pub(crate) const STEPS: [u32; 4] = [5, 10, 15, 30];
+const STEP_UNASKED: u32 = 10;
 
 /// The limit an earlier run kept. Nothing kept, or nothing that is a limit, is no limit.
 fn kept_limit(kept: Option<String>) -> u32 {
@@ -258,6 +267,8 @@ struct Setup {
     series_tracks: String,
     passthrough: bool,
     skips: bool,
+    waits: bool,
+    step: u32,
     store: Store,
 }
 
@@ -288,6 +299,10 @@ impl Setup {
             log::warn!("what was chosen about skipping intros could not be read: {problem}");
             None
         });
+        // Neither is worth a word when it cannot be read: the player does as it does unasked.
+        let waits = values.get(WAITS).await.ok().flatten();
+        let step = values.get(STEP).await.ok().flatten();
+        let step = step.and_then(|kept| kept.trim().parse().ok());
         let store = Store::new(Box::new(values), secrets()?);
         Ok(Self {
             network,
@@ -296,6 +311,10 @@ impl Setup {
             series_tracks: series_tracks.unwrap_or_default(),
             passthrough: passthrough.is_some_and(|kept| kept.trim() == "1"),
             skips: skips.is_some_and(|kept| kept.trim() == "1"),
+            waits: waits.is_some_and(|kept| kept.trim() == "1"),
+            step: step
+                .filter(|step| STEPS.contains(step))
+                .unwrap_or(STEP_UNASKED),
             store,
         })
     }
@@ -319,6 +338,8 @@ impl Setup {
             series_tracks: Arc::new(Mutex::new(self.series_tracks)),
             passthrough: Arc::new(AtomicBool::new(self.passthrough)),
             skips: Arc::new(AtomicBool::new(self.skips)),
+            waits: Arc::new(AtomicBool::new(self.waits)),
+            step: Arc::new(AtomicU32::new(self.step)),
             settings: Arc::new(kept::values()?),
             clock: Arc::default(),
             answers,
@@ -483,6 +504,12 @@ pub(crate) struct Connection {
     /// Intros, credits and the like are skipped unasked. One for every handle too: chosen
     /// at the grid, it holds for what plays next.
     skips: Arc<AtomicBool>,
+    /// What plays stays at its end, and what follows waits to be asked for. One for every
+    /// handle too.
+    waits: Arc<AtomicBool>,
+    /// How far a step back or forward goes in what plays, in seconds. One for every handle
+    /// too.
+    step: Arc<AtomicU32>,
     /// Where what was picked is kept for the next run.
     settings: Arc<kept::Values>,
     /// The server's clock against this machine's, for what a group that watches together
@@ -649,6 +676,67 @@ impl Connection {
 
     fn max_bitrate(&self) -> Option<u32> {
         Some(self.max_bitrate.load(Ordering::Relaxed)).filter(|bits| *bits > 0)
+    }
+
+    /// The limits on quality there are to pick from, the highest first, each by the name
+    /// a list says, and which of them holds.
+    pub(crate) fn qualities(&self) -> (Vec<String>, usize) {
+        let (in_use, offered) = (self.max_bitrate(), qualities(self.max_bitrate()));
+        let at = offered.iter().position(|limit| *limit == in_use);
+        let names = offered.into_iter().map(quality_name).collect();
+        (names, at.unwrap_or(0))
+    }
+
+    /// Takes the limit at `index` of those for what plays from now on.
+    pub(crate) fn set_quality(&self, index: usize) {
+        if let Some(limit) = qualities(self.max_bitrate()).get(index) {
+            let bits = limit.unwrap_or(0);
+            self.max_bitrate.store(bits, Ordering::Relaxed);
+            self.keep(QUALITY, bits.to_string());
+        }
+    }
+
+    /// Whether surround sound is handed to the audio device undecoded.
+    pub(crate) fn passthrough(&self) -> bool {
+        self.passthrough.load(Ordering::Relaxed)
+    }
+
+    /// The user chose that anew.
+    pub(crate) fn set_passthrough(&self, on: bool) {
+        self.passthrough.store(on, Ordering::Relaxed);
+        self.keep(PASSTHROUGH, u8::from(on).to_string());
+    }
+
+    /// Whether what follows plays by itself when something ends.
+    pub(crate) fn goes_on(&self) -> bool {
+        !self.waits.load(Ordering::Relaxed)
+    }
+
+    /// The user chose that anew.
+    pub(crate) fn set_goes_on(&self, on: bool) {
+        self.waits.store(!on, Ordering::Relaxed);
+        self.keep(WAITS, u8::from(!on).to_string());
+    }
+
+    /// How far a step back or forward goes in what plays, in seconds: one of [`STEPS`].
+    pub(crate) fn step(&self) -> u32 {
+        self.step.load(Ordering::Relaxed)
+    }
+
+    /// The user chose that anew.
+    pub(crate) fn set_step(&self, seconds: u32) {
+        self.step.store(seconds, Ordering::Relaxed);
+        self.keep(STEP, seconds.to_string());
+    }
+
+    /// Takes away what is kept on this machine of the server's answers and its pictures.
+    /// Nothing that was picked, and nobody's sign-in.
+    pub(crate) fn clear_kept(&self) -> impl Future<Output = ()> + use<> {
+        let answers = self.answers.clone();
+        async move {
+            answers.forget().await;
+            kept::forget_pictures().await;
+        }
     }
 
     /// One page of what the server has.
@@ -1748,13 +1836,7 @@ impl Source for Playing {
     }
 
     fn set_quality(&mut self, index: usize) {
-        let offered = qualities(self.connection.max_bitrate());
-        let Some(limit) = offered.get(index) else {
-            return;
-        };
-        let bits = limit.unwrap_or(0);
-        self.connection.max_bitrate.store(bits, Ordering::Relaxed);
-        self.connection.keep(QUALITY, bits.to_string());
+        self.connection.set_quality(index);
     }
 
     fn skips_unasked(&self) -> bool {
@@ -1762,12 +1844,19 @@ impl Source for Playing {
     }
 
     fn passthrough(&self) -> bool {
-        self.connection.passthrough.load(Ordering::Relaxed)
+        self.connection.passthrough()
     }
 
     fn set_passthrough(&mut self, on: bool) {
-        self.connection.passthrough.store(on, Ordering::Relaxed);
-        self.connection.keep(PASSTHROUGH, u8::from(on).to_string());
+        self.connection.set_passthrough(on);
+    }
+
+    fn goes_on(&self) -> bool {
+        self.connection.goes_on()
+    }
+
+    fn step(&self) -> Option<Duration> {
+        Some(Duration::from_secs(self.connection.step().into()))
     }
 
     fn summary(&self) -> String {
@@ -2182,6 +2271,17 @@ mod tests {
             assert_eq!(second.kept(Asked::about(&series)).await, Some(about));
             let from_disk = asked.elapsed();
             eprintln!("a series' page: the server {server_took:?}, the disk {from_disk:?}");
+            assert_eq!(second.kept(Asked::home()).await, Some(home));
+
+            // Cleared from the settings (docs/decisions/0073): the answers go, and the
+            // pictures, and whoever is signed in stays so.
+            let pictures = crate::paths::cache_dir().unwrap().join("pictures");
+            std::fs::create_dir_all(&pictures).unwrap();
+            std::fs::write(pictures.join("a-picture"), b"kept").unwrap();
+            second.clear_kept().await;
+            assert_eq!(second.kept(Asked::home()).await, None);
+            assert_eq!(std::fs::read_dir(&pictures).unwrap().count(), 0);
+            let home = second.home().await.unwrap();
             assert_eq!(second.kept(Asked::home()).await, Some(home));
 
             // Signed out, nothing of it stays, in memory or for a run after.

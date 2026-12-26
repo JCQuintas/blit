@@ -26,7 +26,7 @@ mod wheel;
 mod window;
 
 pub use icons::{Icon, turning};
-pub use picture::toggle_fullscreen;
+pub use picture::{passes_sound, toggle_fullscreen};
 pub use shot::screenshot;
 pub use source::{Drawn, Located, Numbered, Opened, Pending, Previews, Quality, Source};
 pub use window::{

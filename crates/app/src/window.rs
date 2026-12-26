@@ -885,6 +885,7 @@ impl PlayerView {
         if self.passthrough {
             session.set_passthrough(true);
         }
+        session.set_waits(!self.source.goes_on());
         if self.sizes.subtitle_scale() != 1. {
             session.set_subtitle_scale(self.sizes.subtitle_scale());
         }
@@ -1149,7 +1150,9 @@ impl PlayerView {
             Pressed::To(to) => self.loaded().map(|state| {
                 PlaybackCommand::Seek(state.duration.map_or(to, |length| to.min(length)))
             }),
-            Pressed::Step { forward, by } => self.step_command(forward, by.unwrap_or(STEP)),
+            Pressed::Step { forward, by } => {
+                self.step_command(forward, by.unwrap_or(self.a_step()))
+            }
         };
         if let Some(command) = command {
             self.dispatch(command, CommandSource::MediaKeys, cx);
@@ -1266,8 +1269,8 @@ impl PlayerView {
             Request::VolumeUp => return self.change_volume(1., source, cx),
             Request::VolumeDown => return self.change_volume(-1., source, cx),
             Request::ToggleMute => return self.toggle_mute(source, cx),
-            Request::StepBack => self.step_command(false, STEP),
-            Request::StepForward => self.step_command(true, STEP),
+            Request::StepBack => self.step_command(false, self.a_step()),
+            Request::StepForward => self.step_command(true, self.a_step()),
         };
         if let Some(command) = command {
             self.dispatch(command, source, cx);
@@ -1307,9 +1310,14 @@ impl PlayerView {
         (state.status == Status::Loaded).then_some(state)
     }
 
-    /// Goes [`STEP`] forward or back, and no further than either end.
+    /// How far a step goes: what the source says was chosen, or [`STEP`].
+    fn a_step(&self) -> Duration {
+        self.source.step().unwrap_or(STEP)
+    }
+
+    /// Goes a step forward or back, and no further than either end.
     fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
-        if let Some(command) = self.step_command(forward, STEP) {
+        if let Some(command) = self.step_command(forward, self.a_step()) {
             self.press(command, cx);
         }
     }
@@ -1472,7 +1480,8 @@ impl PlayerView {
     fn next_up(&self) -> Option<(String, u64)> {
         let session = self.session.as_ref()?;
         let state = session.state();
-        let left = state.duration?.checked_sub(state.position)?;
+        // A player may say it is a moment past the end, where what plays stays at its end.
+        let left = state.duration?.saturating_sub(state.position);
         let next = session.queue().peek_next(Advance::Auto)?;
         // Not for something that is to play again by itself.
         let offered = state.status == Status::Loaded
@@ -1596,7 +1605,12 @@ impl PlayerView {
                 div()
                     .text_size(sized(13.))
                     .text_color(rgb(theme::TEXT_QUIET))
-                    .child(format!("Next in {seconds} s")),
+                    // Where it does not go on by itself, there is nothing to count.
+                    .child(if self.source.goes_on() {
+                        format!("Next in {seconds} s")
+                    } else {
+                        "Next".to_owned()
+                    }),
             )
             .child(
                 div()
@@ -1623,7 +1637,12 @@ impl PlayerView {
                     .child(
                         choice("next-stay", Fill::Plain)
                             .children(stay)
-                            .child("Stop after this")
+                            // It has stopped already where nothing goes on by itself.
+                            .child(if self.source.goes_on() {
+                                "Stop after this"
+                            } else {
+                                "Not now"
+                            })
                             .on_click(cx.listener(|this, _, _, cx| this.stay(cx))),
                     ),
             )
@@ -3236,11 +3255,14 @@ gpui::actions!(
 );
 
 /// The program's menu bar, where a Mac has one and its users look for what a program can
-/// do: under the program's `name` the way out of it, and after that the menus in `more`.
-/// The keys beside the entries are the ones bound to their actions.
-pub fn menu_bar(name: &'static str, more: Vec<gpui::Menu>, cx: &mut App) {
+/// do: under the program's `name` what is in `own`, where its settings are looked for, and
+/// the way out of it, and after that the menus in `more`. The keys beside the entries are
+/// the ones bound to their actions.
+pub fn menu_bar(name: &'static str, own: Vec<gpui::MenuItem>, more: Vec<gpui::Menu>, cx: &mut App) {
     use gpui::{Menu, MenuItem};
-    let program = Menu::new(name).items([MenuItem::action(format!("Quit {name}"), Quit)]);
+    let quit = MenuItem::action(format!("Quit {name}"), Quit);
+    let apart = (!own.is_empty()).then(MenuItem::separator);
+    let program = Menu::new(name).items(own.into_iter().chain(apart).chain([quit]));
     let window = Menu::new("Window").items([MenuItem::action("Close", CloseWindow)]);
     let help = Menu::new("Help").items([MenuItem::action(
         "Keyboard Shortcuts",
@@ -3301,7 +3323,7 @@ pub fn run<V: Render>(
                     .ok();
             }
         });
-        menu_bar(name, Vec::new(), cx);
+        menu_bar(name, Vec::new(), Vec::new(), cx);
         // A key of a keyboard ends what a controller began: the lines that say what to
         // press say it in keys again.
         cx.observe_keystrokes(|_, window, cx| pad::key_pressed(window, cx))
@@ -4942,6 +4964,54 @@ mod tests {
         handle.finish_current();
         hear(&view, &handle, cx);
         assert_eq!(finished.get(), 1);
+    }
+
+    /// Two videos of a source that keeps what was chosen: nothing goes on by itself, and a
+    /// step is half a minute.
+    struct Chosen;
+
+    impl Source for Chosen {
+        fn open(&mut self) -> Pending<Opened> {
+            Items(2).open()
+        }
+
+        fn locate(&mut self, item: &ItemId, can: &PlayerCapabilities) -> Pending<Located> {
+            Items(2).locate(item, can)
+        }
+
+        fn goes_on(&self) -> bool {
+            false
+        }
+
+        fn step(&self) -> Option<Duration> {
+            Some(Duration::from_secs(30))
+        }
+    }
+
+    #[gpui::test]
+    fn what_follows_waits_to_be_asked_for_where_nothing_goes_on_by_itself(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing_from(Box::new(Chosen), PlayerOptions::default(), cx);
+        let title = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.title.clone());
+
+        // A step is as long as the source says was chosen.
+        handle.clear_calls();
+        cx.simulate_keystrokes("right");
+        assert_eq!(handle.calls(), [Call::Seek(Duration::from_secs(30))]);
+
+        // At its end the first one stays, and the second is offered with nothing counted.
+        handle.advance_time(FAKE_DURATION, Instant::now());
+        hear(&view, &handle, cx);
+        handle.finish_current();
+        hear(&view, &handle, cx);
+        let offered = view.read_with(cx, |this, _| this.next_up());
+        assert_eq!(offered, Some(("Item 2".to_owned(), 0)));
+        assert_eq!(title(cx), "Item 1");
+
+        // Asked for, it plays.
+        let now = cx.debug_bounds("next-now").unwrap().center();
+        cx.simulate_click(now, Modifiers::none());
+        hear(&view, &handle, cx);
+        assert_eq!(title(cx), "Item 2");
     }
 
     #[gpui::test]

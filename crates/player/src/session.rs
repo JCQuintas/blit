@@ -121,6 +121,9 @@ pub struct PlaybackSession {
     /// follows: for a kind of track its language, or `None` for none of that kind. By
     /// language, since the tracks of the next file are others.
     wished: HashMap<TrackKind, Option<String>>,
+    /// What plays stays at its end until somebody says what next
+    /// ([`PlaybackSession::set_waits`]).
+    waits: bool,
 }
 
 fn in_language(language: Option<&str>, wanted: &str) -> bool {
@@ -181,7 +184,21 @@ impl PlaybackSession {
             appended: None,
             subtitle_files: HashMap::new(),
             wished: HashMap::new(),
+            waits: false,
         }
+    }
+
+    /// Whether what plays stays at its end while something follows it, until somebody
+    /// asks for that, and does not go on by itself. Not a playback command: it is about
+    /// who watches here, and a group they watch with goes on as the group does.
+    pub fn set_waits(&mut self, waits: bool) {
+        self.waits = waits;
+        self.refresh_prefetch();
+    }
+
+    /// Whether the queue goes on by itself when an item ends.
+    fn advances(&self) -> bool {
+        self.authority.advances() && !self.waits
     }
 
     /// Notes something chosen by hand that is no track of the player's to switch to, as
@@ -605,7 +622,7 @@ impl PlaybackSession {
     fn item_finished(&mut self) {
         // Somebody else says what plays next, and nothing is over while something is to
         // come: this stays as it is, at its end, until they do.
-        if !self.authority.advances() && self.queue.peek_next(Advance::Auto).is_some() {
+        if !self.advances() && self.queue.peek_next(Advance::Auto).is_some() {
             return;
         }
         let held = self.appended.take();
@@ -635,7 +652,7 @@ impl PlaybackSession {
         if self.state.status != Status::Loaded {
             return;
         }
-        if !self.authority.advances() {
+        if !self.advances() {
             // The player must not go on by itself at all.
             if self.appended.take().is_some() {
                 self.player.clear_appended();

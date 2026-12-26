@@ -23,6 +23,7 @@ mod paths;
 mod remote;
 mod root;
 mod server;
+mod settings;
 mod sign_in;
 mod together;
 mod tracks;

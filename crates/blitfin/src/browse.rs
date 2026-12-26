@@ -901,14 +901,8 @@ enum Opt {
     PlayLast,
     /// Watching with others: the way to the groups, or to the one this user is in.
     Together,
-    /// Intros, credits and the like are skipped unasked from here on.
-    // ponytail: one choice for every kind of them. A choice for each (credits of a movie
-    // can hide a scene) when somebody asks.
-    SkipUnasked,
-    /// Or offered to skip, as at first.
-    SkipAsked,
-    /// How big everything is drawn: a row of steps (docs/decisions/0058).
-    Size,
+    /// Everything there is to set, on a screen of its own (docs/decisions/0073).
+    Settings,
     /// What the keys do, said along the bottom from here on, or no longer: where that is
     /// found by somebody who does not know its key (docs/decisions/0067).
     Keys,
@@ -917,7 +911,7 @@ enum Opt {
 }
 
 impl Opt {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 12] = [
         Self::Search,
         Self::Letter,
         Self::Filter,
@@ -926,9 +920,7 @@ impl Opt {
         Self::PlayNext,
         Self::PlayLast,
         Self::Together,
-        Self::SkipUnasked,
-        Self::SkipAsked,
-        Self::Size,
+        Self::Settings,
         Self::Keys,
         Self::Switch,
         Self::SignOut,
@@ -944,11 +936,7 @@ impl Opt {
             Self::PlayNext => "Play next",
             Self::PlayLast => "Play last",
             Self::Together => "Watch together",
-            // Each says how it is now, and picking it makes it the other: the one that is
-            // so now is the one shown.
-            Self::SkipUnasked => "Skip intros automatically: off",
-            Self::SkipAsked => "Skip intros automatically: on",
-            Self::Size => "Size",
+            Self::Settings => "Settings",
             Self::Keys => "Keyboard shortcuts",
             Self::Switch => "Switch user",
             Self::SignOut => "Sign out",
@@ -962,7 +950,7 @@ impl Opt {
             Self::Letter | Self::Filter | Self::Order => 1,
             Self::FromStart | Self::PlayNext | Self::PlayLast => 2,
             Self::Together => 3,
-            Self::SkipUnasked | Self::SkipAsked | Self::Size | Self::Keys => 4,
+            Self::Settings | Self::Keys => 4,
             Self::Switch | Self::SignOut => 5,
         }
     }
@@ -1303,6 +1291,8 @@ impl EventEmitter<Play> for Browse {}
 pub(crate) enum Leave {
     SignOut,
     Switch,
+    /// To what there is to set, and back here from it.
+    Settings,
 }
 
 impl EventEmitter<Leave> for Browse {}
@@ -1718,7 +1708,7 @@ impl Browse {
             .filter(|option| match option {
                 Opt::Search
                 | Opt::Together
-                | Opt::Size
+                | Opt::Settings
                 | Opt::Keys
                 | Opt::Switch
                 | Opt::SignOut => true,
@@ -1730,8 +1720,6 @@ impl Browse {
                     self.watching.as_ref().is_some_and(plays)
                         && self.card_item(level.selected).is_some_and(playable)
                 }
-                Opt::SkipUnasked => !self.connection.skips(),
-                Opt::SkipAsked => self.connection.skips(),
             })
             .collect()
     }
@@ -1803,25 +1791,9 @@ impl Browse {
         }
     }
 
-    /// Does `picked`, which the row of the list of more that was picked said; `row` is
-    /// where that was.
-    fn option(&mut self, picked: Option<Opt>, row: usize, cx: &mut Context<Self>) {
+    /// Does `picked`, which the row of the list of more that was picked said.
+    fn option(&mut self, picked: Option<Opt>, cx: &mut Context<Self>) {
         cx.notify();
-        // Whether intros are skipped changes under the eyes: the list stays, on that row,
-        // and says how it is now.
-        // So does the size: picked as a row it goes on to the next step, and round.
-        if let Some(Opt::SkipUnasked | Opt::SkipAsked | Opt::Size) = picked {
-            if picked == Some(Opt::Size) {
-                size::pick_screen(size::after(size::picked(cx).screen()), cx);
-            } else {
-                self.connection.set_skips(picked == Some(Opt::SkipUnasked));
-            }
-            self.choose_option(cx);
-            if let Some(choice) = &mut self.choice {
-                choice.selected = row;
-            }
-            return;
-        }
         match picked.unwrap_or(Opt::Search) {
             Opt::Search => self.search(cx),
             Opt::Letter => self.choose(Pick::Letter, cx),
@@ -1838,8 +1810,7 @@ impl Browse {
                 }
             }
             Opt::Together => self.choose(Pick::Group, cx),
-            // Done above.
-            Opt::SkipUnasked | Opt::SkipAsked | Opt::Size => {}
+            Opt::Settings => cx.emit(Leave::Settings),
             Opt::Keys => legend::toggle_keys(cx),
             Opt::Switch => cx.emit(Leave::Switch),
             Opt::SignOut => self.choose(Pick::SignOut, cx),
@@ -1852,17 +1823,7 @@ impl Browse {
     fn says(&self) -> (PadSays, KeysSay) {
         use pad::Button as B;
         let level = self.level();
-        if let Some(choice) = &self.choice {
-            if Some(choice.selected) == self.steps_row() {
-                return (
-                    vec![(B::Left, "smaller"), (B::Right, "bigger")],
-                    vec![
-                        ("left right", "smaller, bigger"),
-                        ("enter", "next size"),
-                        ("esc", "close"),
-                    ],
-                );
-            }
+        if self.choice.is_some() {
             // To a controller nothing: that one button picks and one closes is known of
             // any (docs/decisions/0067).
             return (Vec::new(), vec![("enter", "pick"), ("esc", "close")]);
@@ -2028,21 +1989,6 @@ impl Browse {
         cx.notify();
     }
 
-    /// The row of the open list that is of steps to pick from, if it has one: the size.
-    fn steps_row(&self) -> Option<usize> {
-        let options = &self.choice.as_ref()?.options;
-        options.iter().position(|option| *option == Opt::Size)
-    }
-
-    /// One step smaller or bigger, where the open list is on that row.
-    fn choice_step(&mut self, up: bool, cx: &mut Context<Self>) {
-        let on = self.choice.as_ref().map(|choice| choice.selected);
-        if on.is_some() && on == self.steps_row() {
-            size::pick_screen(size::beside(size::picked(cx).screen(), up), cx);
-            cx.notify();
-        }
-    }
-
     /// Moves along the list that is open.
     fn choice_move(&mut self, down: bool, cx: &mut Context<Self>) {
         let Some(choice) = &mut self.choice else {
@@ -2092,7 +2038,7 @@ impl Browse {
             Pick::Letter => return self.jump(picked, cx),
             Pick::Options => {
                 let picked = choice.options.get(choice.selected).copied();
-                return self.option(picked, choice.selected, cx);
+                return self.option(picked, cx);
             }
             Pick::Shown => {
                 let only = picked.as_deref().and_then(shown_from);
@@ -2371,8 +2317,6 @@ impl Browse {
         let options = choice
             .map(|choice| choice.options.clone())
             .unwrap_or_default();
-        let step = size::picked(cx).screen();
-        let skips = self.connection.skips();
         // What "Play from the start" is of, which the list covers part of.
         let card = self.card_item(self.level().selected);
         let card = card.map(|item| item.name.clone()).unwrap_or_default();
@@ -2394,25 +2338,12 @@ impl Browse {
                         Opt::PlayNext => Icon::Next,
                         Opt::PlayLast => Icon::Plus,
                         Opt::Together => Icon::Users,
-                        Opt::SkipUnasked | Opt::SkipAsked => Icon::Skip,
-                        Opt::Size => Icon::Size,
+                        Opt::Settings => Icon::Options,
                         Opt::Keys => Icon::Keys,
                         Opt::Switch => Icon::User,
                         Opt::SignOut => Icon::Leave,
                     };
                     let name = match option {
-                        Opt::SkipUnasked | Opt::SkipAsked => {
-                            end.push(parts::switch(skips).into_any_element());
-                            "Skip intros and credits".to_owned()
-                        }
-                        Opt::Size => {
-                            let pick = cx.listener(|_, step: &usize, _, cx| {
-                                size::pick_screen(*step, cx);
-                                cx.notify();
-                            });
-                            end.push(size::steps("size-steps", step, pick).into_any_element());
-                            name
-                        }
                         Opt::Keys => {
                             end.push(legend::cap(legend::KEY).into_any_element());
                             name
@@ -3078,12 +3009,11 @@ impl Browse {
     /// Moves the selection one card left or right, staying where it is at either end.
     fn sideways(&mut self, by: isize, cx: &mut Context<Self>) {
         if let Some(choice) = &self.choice {
-            // A question's answers are side by side; in a list only a row of steps has a
-            // left and a right.
+            // A question's answers are side by side; a list has no left and no right.
             if choice.of.asks() {
-                return self.choice_move(by > 0, cx);
+                self.choice_move(by > 0, cx);
             }
-            return self.choice_step(by > 0, cx);
+            return;
         }
         let selected = self.level().selected;
         let target = selected.saturating_add_signed(by);
@@ -5778,9 +5708,10 @@ pub(crate) mod tests {
         let parts: Vec<u8> = Opt::ALL.into_iter().map(Opt::part).collect();
         assert!(parts.is_sorted(), "{parts:?}");
         assert_eq!(Opt::Search.part(), 0);
-        assert_eq!(Opt::SkipUnasked.part(), Opt::SkipAsked.part());
-        // The size is among what is set, not among what is done to a card.
-        assert_eq!(Opt::Size.part(), Opt::SkipAsked.part());
+        // What is set is apart from what is done to a card, and from the ways out.
+        assert_ne!(Opt::Settings.part(), Opt::FromStart.part());
+        assert_eq!(Opt::Settings.part(), Opt::Keys.part());
+        assert_ne!(Opt::Settings.part(), Opt::Switch.part());
     }
 
     #[test]

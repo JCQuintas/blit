@@ -7,6 +7,7 @@ use crate::{
     kept, nearby,
     remote::Heard,
     server::{self, ByCode, Connection, GroupCall, Listed, Playing, Refused},
+    settings::{self, Settings},
     sign_in::{self, Filled, SignInForm},
     together::{self, Watching},
 };
@@ -18,8 +19,8 @@ use app::{
 use domain::{ItemId, MediaItem, MediaKind, QueueItem};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
-    App, Context, Entity, FocusHandle, FontWeight, KeyBinding, Keystroke, Modifiers, Subscription,
-    Task, Window, actions, div, prelude::*, rgb,
+    App, Context, Entity, FocusHandle, FontWeight, KeyBinding, Keystroke, MenuItem, Modifiers,
+    Subscription, Task, Window, actions, div, prelude::*, rgb,
 };
 use jellyfin::{GroupMessage, ItemQuery, PlayOrder, Refusal, RemoteCommand, RemoteKey};
 use platform::storage::KvStore as _;
@@ -31,9 +32,19 @@ actions!(
     root,
     [
         /// From the screen that says what was asked for could not be played, on to home.
-        GoOn
+        GoOn,
+        /// To everything there is to set (docs/decisions/0073).
+        OpenSettings
     ]
 );
+
+/// The key for that, from anywhere at the grid: the one a Mac's programs have for their
+/// settings, and its like elsewhere.
+const SETTINGS_KEY: &str = if cfg!(target_os = "macos") {
+    "cmd-,"
+} else {
+    "ctrl-,"
+};
 
 /// The key context of that screen.
 const FAILED: &str = "Failed";
@@ -52,6 +63,11 @@ enum Screen {
     /// Nothing can go on; this says why.
     Failed(String),
     Browsing,
+    /// What there is to set, over the grid, which is come back to.
+    Settings {
+        view: Entity<Settings>,
+        _left: Subscription,
+    },
     Playing {
         player: Entity<PlayerView>,
         /// What its source knows of the items it plays, to add to.
@@ -160,6 +176,15 @@ impl Root {
         app::field::bind_keys(cx);
         browse::bind_keys(cx);
         sign_in::bind_keys(cx);
+        settings::bind_keys(cx);
+        cx.bind_keys([KeyBinding::new(SETTINGS_KEY, OpenSettings, None)]);
+        // Where a program's settings are looked for on a Mac: under its name in the menu bar.
+        app::menu_bar(
+            "Blitfin",
+            vec![MenuItem::action("Settings…", OpenSettings)],
+            Vec::new(),
+            cx,
+        );
         keep_sizes(cx);
         match kept::values() {
             Ok(values) => app::sound::keep(values, cx),
@@ -431,6 +456,7 @@ impl Root {
                     |this, _, how: &Leave, window, cx| match how {
                         Leave::SignOut => this.sign_out(window, cx),
                         Leave::Switch => this.switch(window, cx),
+                        Leave::Settings => this.settings(window, cx),
                     },
                 );
             let together =
@@ -443,6 +469,20 @@ impl Root {
         window.focus(&keyboard, cx);
         self.screen = Screen::Browsing;
         self.show_watching(cx);
+        cx.notify();
+    }
+
+    /// Shows what there is to set, from the grid, which leaving it goes back to.
+    fn settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Screen::Browsing, Some(connection)) = (&self.screen, self.connection.clone()) else {
+            return;
+        };
+        let view = cx.new(|cx| Settings::new(connection, cx));
+        let left = cx.subscribe_in(&view, window, |this, _, _: &settings::Left, window, cx| {
+            this.browse(window, cx);
+        });
+        window.focus(&view.read(cx).focus_handle(), cx);
+        self.screen = Screen::Settings { view, _left: left };
         cx.notify();
     }
 
@@ -971,7 +1011,7 @@ impl Root {
     /// nobody's to fill in from afar.
     fn remote_key(&mut self, key: RemoteKey, window: &mut Window, cx: &mut Context<Self>) {
         let playing = matches!(self.screen, Screen::Playing { .. });
-        if !playing && !matches!(self.screen, Screen::Browsing) {
+        if !playing && !matches!(self.screen, Screen::Browsing | Screen::Settings { .. }) {
             return;
         }
         let name = match key {
@@ -1139,6 +1179,10 @@ impl Root {
                 .browse
                 .as_ref()
                 .is_some_and(|(browse, _)| browse.read(cx).check()),
+            Screen::Settings { view, .. } => {
+                println!("check: screen=settings {}", view.read(cx).said(cx));
+                true
+            }
             Screen::Playing { player, .. } => player.update(cx, |player, cx| player.check(cx)),
         };
         // Nothing runs after this: what is on its way to the server is waited for here.
@@ -1224,6 +1268,7 @@ impl Render for Root {
                 Some((browse, _)) => browse.clone().into_any_element(),
                 None => line(String::new(), theme::TEXT_QUIET).into_any_element(),
             },
+            Screen::Settings { view, .. } => view.clone().into_any_element(),
             Screen::Playing { player, .. } => player.clone().into_any_element(),
         };
         let said = self.said.as_ref().map(|(header, text, _)| {
@@ -1256,10 +1301,17 @@ impl Render for Root {
                 .justify_center()
                 .child(plate)
         });
+        // Only from the grid: the entry in the menu bar is not to be picked elsewhere.
+        let at_grid = matches!(self.screen, Screen::Browsing);
         div()
             .size_full()
             .relative()
             .font_family(theme::FONT)
+            .when(at_grid, |root| {
+                root.on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+                    this.settings(window, cx);
+                }))
+            })
             .child(screen)
             .children(said)
     }
