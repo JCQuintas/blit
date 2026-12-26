@@ -227,6 +227,7 @@ mod tests {
             title: None,
             language: None,
             codec: None,
+            notes: Default::default(),
             selected,
         };
         run.state.tracks = vec![

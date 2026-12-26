@@ -178,11 +178,12 @@ components:
     backgroundColor: "{colors.surface}"
     rounded: "{rounded.panel}"
     padding: "8px"
-  sheet:
-    backgroundColor: "{colors.over}"
+  list:
+    backgroundColor: "{colors.surface}"
     textColor: "{colors.text}"
-    width: "352px"
-    padding: "20px 12px 12px"
+    rounded: "{rounded.panel}"
+    width: "340px"
+    padding: "8px"
   switch:
     backgroundColor: "{colors.lit}"
     rounded: "{rounded.full}"
@@ -290,7 +291,7 @@ Near-black neutrals in six steps, one loud yellow green used sparingly, and pure
 
 - **Glass** (`on-picture`, `on-picture-hover`, `on-picture-pressed`): a button on a picture, and a round sign under the pointer and held.
 - **Row Lit** and **Row Pressed** (`row-lit`, `row-pressed`): the row the selection or the pointer is on, and held.
-- **Over** and **Over Thin** (`over`, `over-thin`): a panel over a picture that has to be read (the player's list, the legend), and one that only says something (the plate behind the waiting mark).
+- **Over** and **Over Thin** (`over`, `over-thin`): a panel over a picture that has to be read (the legend, what a key just did), and one that only says something (the plate behind the waiting mark).
 - **Player Scrim** (`scrim-player`): black at 88%, fading to nothing, behind the player's heading and controls.
 - **Veil** (`veil`): what dims a screen behind a question.
 - **Shade** (`shade`): behind a small sign on a card's picture, to tell it from the picture.
@@ -321,7 +322,7 @@ The font files are in `crates/app/fonts/` and are built into the programs, so a 
 - **Wordmark** (SemiExpanded 800, 20px in the bar, line height 1): "blit", and "fin" after it in Volt Lime. 22px at the top of Blit's list, 28px on the wall beside the form. The mark beside it is 1.18 times as high.
 - **Display** (ExtraCondensed 800, 56px, line height 0.95, capitals): the name at home's top and on an item's page, two lines at most. Smaller where there is less room: 52px on the wall beside the form, 46px on Blit's start, 44px for a folder's name in Blit, 40px for a library's name and for home's top in a low window. Always through `parts::title`, which puts it in capitals.
 - **Headline** (Bold, 20px): a question in a dialog. 22px for the heading of the form to sign in.
-- **Title** (Bold, 18px): the name over a row of cards, the heading of the player's list, what plays in the player's heading. SemiBold at 18px for the line under a page's name. Regular at 18px in the search's field.
+- **Title** (Bold, 18px): the name over a row of cards, what plays in the player's heading. SemiBold at 18px for the line under a page's name. Regular at 18px in the search's field.
 - **Body** (Regular, 16px): descriptions, rows of a list, buttons (Bold). No size is set at a window's root, so this is the framework's own.
 - **Label** (SemiBold, 14px): a card's name, the line of facts under a name, a chip. 15px for the names in the bar: Medium, and SemiBold for where the user is.
 - **Small** (Regular, 13px): the line under a card's name, the legend, a message under a field, the status of the form. SemiBold for a field's label, a time on the seek bar, a crumb.
@@ -430,10 +431,10 @@ A word in a thin Strong Line frame (4px corners, Bold 12px, Soft Grey) beside a 
 ### Panels, rows and what stands in them
 
 - **Panel:** Panel Charcoal, a Hairline around it, 14px corners, 8px inside, the Panel shadow. A question is a panel 420px wide with 24px inside, in the middle of the window over the Veil, its answers side by side at the right.
-- **Sheet:** the player's lists come in at the right, 352px wide, top to bottom, in Over with a Hairline at the left, a Bold 18px heading at the top.
+- **The player's list:** a Panel 340px wide over the controls' right end, 16px from the window's edge, its lower edge on the controls' upper one, as high as its rows and no higher than the window has room for: the rows scroll under its name (Bold 16px), and a row under a Hairline at its foot stays ("Appearance"). Nothing else on the screen moves for it. A list got to from another has the way back before its name, a 32px sign. A row there is SemiBold 15px, with what tells it from another of its name Regular 13px in Quiet Grey under it ("English", "5.1 · Dolby Digital"). In a window too low for 200px of it over the controls it covers them.
 - **Row:** 44px high at least, 12px to the sides, 8px corners, 12px between its parts. Row Lit where the selection or the pointer is, Row Pressed held. A row that takes something away has its words in Wrong Red.
 - **Row's end:** pushed to the right, Quiet Grey: what is set, a Volt Lime tick for what is picked, a switch, a way-on sign, a key's cap. The list under the face has no switch and no steps: what is set is set in Settings.
-- **Group name:** Bold 12px, Quiet Grey, over a group of rows ("Quality", "Playback", "Look").
+- **Group name:** Bold 12px, Quiet Grey, over a group of rows. The player's lists have none: what was a group there is a list of its own, a row away.
 - **Rule:** a Hairline with 12px to its sides between groups.
 - **Switch:** 40 by 24px, fully round, an 18px knob. Off: Lit Slate with a Soft Grey knob at the left. On: Volt Lime with an Ink knob at the right.
 - **Steps:** blocks of 10px with 2px corners, 3px apart, Volt Lime up to the one picked and Pressed Slate after it: the six sizes.

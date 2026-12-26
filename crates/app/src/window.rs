@@ -56,8 +56,11 @@ const WHEEL_STEP: f32 = 24.;
 const CONTROLS_HEIGHT: f32 = 108.;
 /// How far in from the window's edges the player's own things are.
 const EDGE: f32 = 24.;
-/// How wide a list beside the picture is.
-const SHEET: f32 = 352.;
+/// How wide an open list is, how far it keeps from the window's edges, and how high it
+/// has to be able to get to stand over the controls: lower, it covers them.
+const LIST: f32 = 340.;
+const LIST_EDGE: f32 = 16.;
+const LIST_ROOM: f32 = 200.;
 /// How big a button of the controls is to hit, and the one that pauses.
 const SIGN: f32 = 44.;
 const SIGN_PAUSE: f32 = 52.;
@@ -405,19 +408,39 @@ impl Check {
 enum Menu {
     /// Audio tracks, or subtitles.
     Tracks(TrackKind),
+    /// How subtitles look, from the row for it under their list.
+    Look,
+    /// What else there is to set about what plays, a row to each thing.
     Quality,
+    /// The qualities to pick from, from the options' row for them.
+    Qualities,
+    /// How fast it plays, from the options' row for it.
+    Speeds,
     /// What there is to do about the group watched with ([`Company`]).
     Company,
 }
 
 impl Menu {
-    /// What the list is of, said above its rows.
+    /// What the list is of, said above its rows, and on the row that leads to it.
     fn title(self) -> &'static str {
         match self {
             Self::Tracks(TrackKind::Audio) => "Audio",
             Self::Tracks(_) => "Subtitles",
+            Self::Look => "Appearance",
             Self::Quality => "Options",
+            Self::Qualities => "Quality",
+            Self::Speeds => "Speed",
             Self::Company => "Watching together",
+        }
+    }
+
+    /// The list this one is got to from, and gone back to. The one about the group has
+    /// a key and a sign of its own, and closes.
+    fn from(self) -> Option<Self> {
+        match self {
+            Self::Look => Some(Self::Tracks(TrackKind::Subtitle)),
+            Self::Qualities | Self::Speeds => Some(Self::Quality),
+            Self::Tracks(_) | Self::Quality | Self::Company => None,
         }
     }
 }
@@ -482,8 +505,8 @@ enum MenuPick {
     Speed(usize),
     /// What the keys do, said on the screen from here on, or no longer.
     Keys,
-    /// On to the list about the group watched with.
-    Company,
+    /// On to another list: all a thing can be, or what there is to do about the group.
+    Open(Menu),
     /// Nothing: the group is stayed in, and the list about it closes.
     Stay,
     /// The group is left ([`GroupWish::Leave`]).
@@ -500,17 +523,40 @@ struct MenuEntry {
     key: usize,
     selector: String,
     name: String,
+    /// What tells it from another by that name, said small under it.
+    detail: Option<String>,
     /// It is what is on now.
     on: bool,
     /// What it stands at, said at the row's end, where it is no one thing to pick.
     stands: Option<String>,
+    /// It stays in view under the rows that scroll.
+    pinned: bool,
     pick: MenuPick,
 }
 
 impl MenuEntry {
+    /// A row with a name and what it does, and nothing more said of it.
+    fn new(
+        key: usize,
+        selector: impl Into<String>,
+        name: impl Into<String>,
+        pick: MenuPick,
+    ) -> Self {
+        Self {
+            key,
+            selector: selector.into(),
+            name: name.into(),
+            detail: None,
+            on: false,
+            stands: None,
+            pinned: false,
+            pick,
+        }
+    }
+
     /// A row of steps to pick from, not one thing to pick.
     fn is_steps(&self) -> bool {
-        matches!(self.pick, MenuPick::SubtitleSize(_) | MenuPick::Speed(_))
+        matches!(self.pick, MenuPick::SubtitleSize(_))
     }
 }
 
@@ -960,7 +1006,7 @@ impl PlayerView {
             let rows = self.menu_entries(menu);
             let steps = rows.iter().position(MenuEntry::is_steps);
             self.menu_row = steps.unwrap_or(0);
-            self.menu_scroll.scroll_to_item(self.menu_row);
+            self.menu_into_view(&rows);
         }
         self.wake(cx);
         cx.notify();
@@ -980,7 +1026,7 @@ impl PlayerView {
 
     /// Or on the one that says how fast it plays, where they pick too.
     fn on_speed(&self) -> bool {
-        matches!(self.on_row(), Some(MenuPick::Speed(_)))
+        self.on_row() == Some(MenuPick::Open(Menu::Speeds))
     }
 
     /// One step smaller or bigger, slower or faster, where the open list is on such a row.
@@ -990,7 +1036,7 @@ impl PlayerView {
                 let step = crate::size::beside(self.sizes.subtitles(), up);
                 self.size_subtitles(Some(step), cx);
             }
-            Some(MenuPick::Speed(_)) => self.speed_step(up, cx),
+            Some(MenuPick::Open(Menu::Speeds)) => self.speed_step(up, cx),
             Some(MenuPick::SubtitleLook(part)) => self.look_step(part, up, cx),
             _ => {}
         }
@@ -1448,15 +1494,8 @@ impl PlayerView {
         // their list: none, the player's, the source's.
         if kind == TrackKind::Subtitle && !self.source_drawn().is_empty() {
             let mut rows = self.menu_entries(Menu::Tracks(kind));
-            // Not the rows of how big they are and how they look.
-            rows.retain(|row| {
-                !matches!(
-                    row.pick,
-                    MenuPick::SubtitleSize(_)
-                        | MenuPick::SubtitleSizeFollows
-                        | MenuPick::SubtitleLook(_)
-                )
-            });
+            // Not the row that leads to how they look.
+            rows.retain(|row| matches!(row.pick, MenuPick::Track(..) | MenuPick::Drawn(_)));
             let on = rows.iter().position(|row| row.on).unwrap_or(0);
             return self.menu_pick(rows[(on + 1) % rows.len()].pick, window, cx);
         }
@@ -1737,8 +1776,10 @@ impl PlayerView {
                 tracks::of_kind(self.tracks(), kind).count() > 0
                     || (kind == TrackKind::Subtitle && !self.source_drawn().is_empty())
             }
+            Menu::Look => self.offers(Menu::Tracks(TrackKind::Subtitle)),
             // How fast it plays is always there to pick.
-            Menu::Quality => true,
+            Menu::Quality | Menu::Speeds => true,
+            Menu::Qualities => !self.source.qualities().is_empty(),
             Menu::Company => self.company.is_some(),
         }
     }
@@ -1789,9 +1830,34 @@ impl PlayerView {
         // nothing, whatever is on in it.
         let on = rows.iter().position(|row| row.on);
         self.menu_row = on.filter(|_| menu != Menu::Company).unwrap_or(0);
-        self.menu_scroll.scroll_to_item(self.menu_row);
+        self.menu_into_view(&rows);
         self.wake(cx);
         cx.notify();
+    }
+
+    /// Brings the row the keys are on into view, unless it is one that stays in view.
+    fn menu_into_view(&mut self, rows: &[MenuEntry]) {
+        if rows.get(self.menu_row).is_some_and(|row| !row.pinned) {
+            self.menu_scroll.scroll_to_item(self.menu_row);
+        }
+    }
+
+    /// Back from the open list: to the one it was got to from, on the row that led here,
+    /// or else it closes. False if none was open.
+    fn menu_back(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(menu) = self.menu else {
+            return false;
+        };
+        self.menu = menu.from();
+        if let Some(from) = self.menu {
+            let rows = self.menu_entries(from);
+            let led = rows.iter().position(|row| row.pick == MenuPick::Open(menu));
+            self.menu_row = led.unwrap_or(0);
+            self.menu_into_view(&rows);
+        }
+        self.wake(cx);
+        cx.notify();
+        true
     }
 
     /// Whether the player can hand sound on undecoded: nobody is offered it otherwise.
@@ -1800,80 +1866,213 @@ impl PlayerView {
         session.is_some_and(PlaybackSession::can_pass_through)
     }
 
-    /// The rows of a list: one a track, and for subtitles one for none first and those the
-    /// source draws into the picture last; or one a quality. The audio's ends with the
-    /// switch for handing sound on undecoded, where the player can, and the quality's with
-    /// the one for a small window above the others, where the platform can: no button of a
-    /// controller is left for a list of its own.
+    /// The switch for handing sound on undecoded, where the player can: the audio's last row.
+    fn passthrough_row(&self) -> Option<MenuEntry> {
+        self.can_pass_through().then(|| MenuEntry {
+            on: self.passthrough,
+            ..MenuEntry::new(
+                usize::MAX,
+                "passthrough",
+                "Pass through to a receiver",
+                MenuPick::Passthrough,
+            )
+        })
+    }
+
+    /// The rows of a list. Of tracks: one a track, for subtitles one for none first and
+    /// those the source draws into the picture last, and under them, where it stays in
+    /// view, the way to how they look. The options are a row to each thing, which says how
+    /// it is set and leads to the list of all it can be; the window small above the others
+    /// is there too, where the platform can, and the way to the group: no button of a
+    /// controller is left for lists of their own.
     fn menu_entries(&self, menu: Menu) -> Vec<MenuEntry> {
-        let mut rows: Vec<MenuEntry> = match menu {
+        match menu {
             // The source's audio, where the choice is its own.
-            Menu::Tracks(TrackKind::Audio) if !self.source_audio().is_empty() => self
-                .source_audio()
-                .into_iter()
-                .enumerate()
-                .map(|(index, audio)| MenuEntry {
-                    key: index,
-                    selector: format!("audio-{index}"),
-                    name: audio.name,
+            Menu::Tracks(TrackKind::Audio) if !self.source_audio().is_empty() => {
+                let offered = self.source_audio().into_iter().enumerate();
+                let rows = offered.map(|(index, audio)| MenuEntry {
+                    detail: audio.detail,
                     on: audio.on,
-                    stands: None,
-                    pick: MenuPick::Audio(index),
-                })
-                .collect(),
+                    ..MenuEntry::new(
+                        index,
+                        format!("audio-{index}"),
+                        audio.name,
+                        MenuPick::Audio(index),
+                    )
+                });
+                rows.chain(self.passthrough_row()).collect()
+            }
             Menu::Tracks(kind) => {
                 let mut offered: Vec<MenuEntry> = tracks::of_kind(self.tracks(), kind)
                     .enumerate()
                     .map(|(index, track)| {
                         let TrackId(id) = track.id;
+                        let (name, detail) = tracks::named(track, index + 1);
                         MenuEntry {
-                            key: id.unsigned_abs() as usize + 1,
-                            selector: format!("track-{id}"),
-                            name: tracks::label(track, index + 1),
+                            detail,
                             on: track.selected,
-                            stands: None,
-                            pick: MenuPick::Track(kind, Some(track.id)),
+                            ..MenuEntry::new(
+                                id.unsigned_abs() as usize + 1,
+                                format!("track-{id}"),
+                                name,
+                                MenuPick::Track(kind, Some(track.id)),
+                            )
                         }
                     })
                     .collect();
-                if kind == TrackKind::Subtitle {
-                    let drawn = self.source_drawn().into_iter().enumerate();
-                    offered.extend(drawn.map(|(index, drawn)| MenuEntry {
-                        key: usize::MAX - index,
-                        selector: format!("drawn-{index}"),
-                        name: drawn.name,
-                        on: drawn.on,
-                        stands: None,
-                        pick: MenuPick::Drawn(index),
-                    }));
+                if kind != TrackKind::Subtitle {
+                    offered.extend(self.passthrough_row());
+                    return offered;
                 }
-                let none = (kind == TrackKind::Subtitle).then(|| MenuEntry {
-                    key: 0,
-                    selector: "track-none".to_owned(),
-                    name: "None".to_owned(),
+                let drawn = self.source_drawn().into_iter().enumerate();
+                offered.extend(drawn.map(|(index, drawn)| MenuEntry {
+                    detail: drawn.detail,
+                    on: drawn.on,
+                    ..MenuEntry::new(
+                        usize::MAX - index,
+                        format!("drawn-{index}"),
+                        drawn.name,
+                        MenuPick::Drawn(index),
+                    )
+                }));
+                let none = MenuEntry {
                     on: offered.iter().all(|row| !row.on),
-                    stands: None,
-                    pick: MenuPick::Track(kind, None),
+                    ..MenuEntry::new(0, "track-none", "Off", MenuPick::Track(kind, None))
+                };
+                // How they look, after however many of them there are: in view always.
+                let look = MenuEntry {
+                    pinned: true,
+                    ..MenuEntry::new(
+                        usize::MAX / 2,
+                        "subtitle-look",
+                        Menu::Look.title(),
+                        MenuPick::Open(Menu::Look),
+                    )
+                };
+                [none].into_iter().chain(offered).chain([look]).collect()
+            }
+            // How big subtitles are, by itself the size of everything else, and how they
+            // look: each row goes on to the next when picked, and round.
+            Menu::Look => {
+                let size = crate::size::after(self.sizes.subtitles());
+                let mut rows = vec![MenuEntry::new(
+                    0,
+                    "subtitle-size",
+                    "Size",
+                    MenuPick::SubtitleSize(size),
+                )];
+                if self.sizes.subtitles_own() {
+                    rows.push(MenuEntry::new(
+                        1,
+                        "subtitle-size-follows",
+                        "Same size as everything else",
+                        MenuPick::SubtitleSizeFollows,
+                    ));
+                }
+                let parts = crate::subtitles::Part::ALL.into_iter().enumerate();
+                rows.extend(parts.map(|(at, part)| MenuEntry {
+                    stands: Some(part.stands(self.look).to_owned()),
+                    ..MenuEntry::new(
+                        2 + at,
+                        format!("subtitle-{}", part.name().to_lowercase()),
+                        part.name(),
+                        MenuPick::SubtitleLook(part),
+                    )
+                }));
+                rows
+            }
+            Menu::Quality => {
+                let mut rows = Vec::new();
+                let qualities = self.source.qualities();
+                if !qualities.is_empty() {
+                    let on = qualities.into_iter().find(|quality| quality.on);
+                    rows.push(MenuEntry {
+                        stands: on.map(|quality| quality.name),
+                        ..MenuEntry::new(
+                            0,
+                            "qualities",
+                            Menu::Qualities.title(),
+                            MenuPick::Open(Menu::Qualities),
+                        )
+                    });
+                }
+                rows.push(MenuEntry {
+                    stands: Some(format!("{}×", SPEEDS[self.speed()])),
+                    ..MenuEntry::new(
+                        1,
+                        "speed",
+                        Menu::Speeds.title(),
+                        MenuPick::Open(Menu::Speeds),
+                    )
                 });
-                none.into_iter().chain(offered).collect()
+                if self.offers_mini() {
+                    rows.push(MenuEntry {
+                        on: self.mini.is_some(),
+                        ..MenuEntry::new(2, "mini", "Picture in picture", MenuPick::Mini)
+                    });
+                }
+                // The way to the list about the group, for a controller, which has no
+                // button left for it.
+                if let Some(company) = &self.company {
+                    rows.push(MenuEntry {
+                        stands: Some(company.members.to_string()),
+                        ..MenuEntry::new(
+                            3,
+                            "company",
+                            Menu::Company.title(),
+                            MenuPick::Open(Menu::Company),
+                        )
+                    });
+                }
+                // Where what the keys do is to be found by somebody who does not know its
+                // key: it is said nowhere unasked (docs/decisions/0067).
+                rows.push(MenuEntry {
+                    stands: Some(crate::legend::KEY.to_owned()),
+                    ..MenuEntry::new(4, "keys", "Keyboard shortcuts", MenuPick::Keys)
+                });
+                rows
+            }
+            Menu::Qualities => {
+                let qualities = self.source.qualities().into_iter().enumerate();
+                let rows = qualities.map(|(index, quality)| MenuEntry {
+                    detail: quality.detail,
+                    on: quality.on,
+                    ..MenuEntry::new(
+                        index,
+                        format!("quality-{index}"),
+                        quality.name,
+                        MenuPick::Quality(index),
+                    )
+                });
+                rows.collect()
+            }
+            Menu::Speeds => {
+                let on = self.speed();
+                let rows = SPEEDS.iter().enumerate().map(|(index, speed)| MenuEntry {
+                    on: index == on,
+                    ..MenuEntry::new(
+                        index,
+                        format!("speed-{index}"),
+                        format!("{speed}×"),
+                        MenuPick::Speed(index),
+                    )
+                });
+                rows.collect()
             }
             Menu::Company => {
                 // Staying first, where nothing happens; leaving last. Between them, while
                 // the group plays something, the order it plays in and how it goes on.
                 let order = self.company.as_ref().and_then(|company| company.order);
-                let row = |selector: &str, name: &str, pick| MenuEntry {
-                    key: 0,
-                    selector: selector.to_owned(),
-                    name: name.to_owned(),
-                    on: false,
-                    stands: None,
-                    pick,
-                };
-                let mut rows = vec![row("stay", "Stay in the group", MenuPick::Stay)];
+                let mut rows = vec![MenuEntry::new(
+                    0,
+                    "stay",
+                    "Stay in the group",
+                    MenuPick::Stay,
+                )];
                 if let Some((shuffled, repeat)) = order {
                     rows.push(MenuEntry {
                         on: shuffled,
-                        ..row("group-shuffle", "Shuffle", MenuPick::GroupShuffle)
+                        ..MenuEntry::new(1, "group-shuffle", "Shuffle", MenuPick::GroupShuffle)
                     });
                     let stands = match repeat {
                         RepeatMode::Off => "Off",
@@ -1882,120 +2081,18 @@ impl PlayerView {
                     };
                     rows.push(MenuEntry {
                         stands: Some(stands.to_owned()),
-                        ..row("group-repeat", "Repeat", MenuPick::GroupRepeat)
+                        ..MenuEntry::new(2, "group-repeat", "Repeat", MenuPick::GroupRepeat)
                     });
                 }
-                rows.push(row("leave-group", "Leave the group", MenuPick::LeaveGroup));
-                for (key, row) in rows.iter_mut().enumerate() {
-                    row.key = key;
-                }
+                rows.push(MenuEntry::new(
+                    3,
+                    "leave-group",
+                    "Leave the group",
+                    MenuPick::LeaveGroup,
+                ));
                 rows
             }
-            Menu::Quality => self
-                .source
-                .qualities()
-                .into_iter()
-                .enumerate()
-                .map(|(index, quality)| MenuEntry {
-                    key: index,
-                    selector: format!("quality-{index}"),
-                    name: quality.name,
-                    on: quality.on,
-                    stands: None,
-                    pick: MenuPick::Quality(index),
-                })
-                .collect(),
-        };
-        if menu == Menu::Tracks(TrackKind::Audio) && self.can_pass_through() {
-            rows.push(MenuEntry {
-                key: usize::MAX,
-                selector: "passthrough".to_owned(),
-                name: "Pass through to a receiver".to_owned(),
-                on: self.passthrough,
-                stands: None,
-                pick: MenuPick::Passthrough,
-            });
         }
-        // How big subtitles are, after them: by itself the size of everything else.
-        if menu == Menu::Tracks(TrackKind::Subtitle) {
-            rows.push(MenuEntry {
-                key: usize::MAX / 2,
-                selector: "subtitle-size".to_owned(),
-                name: "Size".to_owned(),
-                on: false,
-                stands: None,
-                // Picked as a row it goes on to the next step, and round.
-                pick: MenuPick::SubtitleSize(crate::size::after(self.sizes.subtitles())),
-            });
-            if self.sizes.subtitles_own() {
-                rows.push(MenuEntry {
-                    key: usize::MAX / 2 + 1,
-                    selector: "subtitle-size-follows".to_owned(),
-                    name: "Same size as everything else".to_owned(),
-                    on: false,
-                    stands: None,
-                    pick: MenuPick::SubtitleSizeFollows,
-                });
-            }
-            // And how they look: each row goes on to the next when picked, and round.
-            for (at, part) in crate::subtitles::Part::ALL.into_iter().enumerate() {
-                rows.push(MenuEntry {
-                    key: usize::MAX / 2 + 2 + at,
-                    selector: format!("subtitle-{}", part.name().to_lowercase()),
-                    name: part.name().to_owned(),
-                    on: false,
-                    stands: Some(part.stands(self.look).to_owned()),
-                    pick: MenuPick::SubtitleLook(part),
-                });
-            }
-        }
-        if menu == Menu::Quality {
-            let speed = self.speed();
-            rows.push(MenuEntry {
-                key: usize::MAX - 1,
-                selector: "speed".to_owned(),
-                name: "Speed".to_owned(),
-                on: false,
-                stands: Some(format!("{}×", SPEEDS[speed])),
-                // Picked as a row it goes on to the next, and round.
-                pick: MenuPick::Speed((speed + 1) % SPEEDS.len()),
-            });
-        }
-        if menu == Menu::Quality && self.offers_mini() {
-            rows.push(MenuEntry {
-                key: usize::MAX,
-                selector: "mini".to_owned(),
-                name: "Small, above other windows".to_owned(),
-                on: self.mini.is_some(),
-                stands: None,
-                pick: MenuPick::Mini,
-            });
-        }
-        // The way to the list about the group, for a controller, which has no button left
-        // for it.
-        if let (Menu::Quality, Some(company)) = (menu, &self.company) {
-            rows.push(MenuEntry {
-                key: usize::MAX - 3,
-                selector: "company".to_owned(),
-                name: Menu::Company.title().to_owned(),
-                on: false,
-                stands: Some(company.members.to_string()),
-                pick: MenuPick::Company,
-            });
-        }
-        // Where what the keys do is to be found by somebody who does not know its key:
-        // it is said nowhere unasked (docs/decisions/0067).
-        if menu == Menu::Quality {
-            rows.push(MenuEntry {
-                key: usize::MAX - 2,
-                selector: "keys".to_owned(),
-                name: "Keyboard shortcuts".to_owned(),
-                on: false,
-                stands: Some(crate::legend::KEY.to_owned()),
-                pick: MenuPick::Keys,
-            });
-        }
-        rows
     }
 
     /// Up or down the open list, and no further than its ends.
@@ -2003,13 +2100,13 @@ impl PlayerView {
         let Some(menu) = self.menu else {
             return;
         };
-        let last = self.menu_entries(menu).len().saturating_sub(1);
+        let rows = self.menu_entries(menu);
         self.menu_row = if down {
-            (self.menu_row + 1).min(last)
+            (self.menu_row + 1).min(rows.len().saturating_sub(1))
         } else {
             self.menu_row.saturating_sub(1)
         };
-        self.menu_scroll.scroll_to_item(self.menu_row);
+        self.menu_into_view(&rows);
         self.wake(cx);
         cx.notify();
     }
@@ -2021,7 +2118,8 @@ impl PlayerView {
             MenuPick::SubtitleSizeFollows => return self.size_subtitles(None, cx),
             MenuPick::Speed(index) => return self.set_speed(index, cx),
             MenuPick::SubtitleLook(part) => return self.look_step(part, true, cx),
-            MenuPick::Company => return self.toggle_menu(Menu::Company, cx),
+            // On to that list, which is not the one open.
+            MenuPick::Open(menu) => return self.toggle_menu(menu, cx),
             // Asked of whoever holds the view, with the list staying: the row says what
             // came of it once the group has it.
             MenuPick::GroupShuffle | MenuPick::GroupRepeat => {
@@ -2058,7 +2156,7 @@ impl PlayerView {
                 self.source.set_passthrough(self.passthrough);
             }
             // Done above, or nothing to do but close the list.
-            MenuPick::Company
+            MenuPick::Open(_)
             | MenuPick::GroupShuffle
             | MenuPick::GroupRepeat
             | MenuPick::Stay
@@ -2078,12 +2176,19 @@ impl PlayerView {
         }
     }
 
-    /// The open list, beside the picture as high as the window: a check at the end of what
-    /// is on, a switch at the end of what goes on and off, the row the keys are on lit. What
-    /// has no room is scrolled to.
-    fn open_menu(&self, menu: Menu, cx: &mut Context<Self>) -> Stateful<Div> {
-        let rows = self.menu_entries(menu).into_iter().enumerate();
-        let rows = rows.map(|(index, row)| {
+    /// The open list, a panel over the picture's lower right: `wide` and `high` at most,
+    /// `bottom` over the window's lower edge. A check at the end of what is on, a switch at
+    /// the end of what goes on and off, a sign on at the end of what leads to another
+    /// list, the row the keys are on lit. What has no room is scrolled to, under the name
+    /// of the list and over the rows that stay in view.
+    fn open_menu(
+        &self,
+        menu: Menu,
+        (wide, high, bottom): (f32, f32, f32),
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let (mut rows, mut pinned) = (Vec::new(), Vec::new());
+        for (index, row) in self.menu_entries(menu).into_iter().enumerate() {
             let steps = matches!(row.pick, MenuPick::SubtitleSize(_)).then(|| {
                 let pick = cx.listener(|this, step: &usize, _, cx| {
                     this.size_subtitles(Some(*step), cx);
@@ -2099,43 +2204,54 @@ impl PlayerView {
                 }
             });
             // What goes on and off says so with a switch; of what there is one to pick,
-            // the one that is on has the check.
+            // the one that is on has the check; what leads on says so.
             let end = match row.pick {
                 MenuPick::Passthrough | MenuPick::Mini | MenuPick::GroupShuffle => {
                     Some(parts::switch(row.on))
                 }
-                _ if row.on => Some(div().child(Icon::Check.sized(20., theme::VOLT))),
+                MenuPick::Open(_) => Some(div().child(Icon::Forth.sized(14., theme::TEXT_QUIET))),
+                _ if row.on => Some(div().child(Icon::Check.sized(18., theme::VOLT))),
                 _ => None,
             };
-            // Over the first of a kind, what kind; a line over what is no track to pick.
+            // Over the first of a kind, what is said of all of it; a line over what is no
+            // track to pick.
             let group = match row.pick {
-                // And how it comes now, which a quality is what changes.
-                MenuPick::Quality(0) => Some(
-                    parts::group("Quality")
-                        .flex()
-                        .justify_between()
-                        .gap(sized(8.))
-                        .children(self.note().map(|note| {
-                            div()
-                                .debug_selector(|| "delivery".to_owned())
-                                .font_weight(gpui::FontWeight::NORMAL)
-                                .child(note)
-                        })),
-                ),
-                MenuPick::Speed(_) => Some(parts::group("Playback")),
+                // How it comes now, which a quality is what changes.
+                MenuPick::Quality(0) => self.note().map(|note| {
+                    parts::group(note)
+                        .debug_selector(|| "delivery".to_owned())
+                        .pt(sized(0.))
+                        .font_weight(gpui::FontWeight::NORMAL)
+                }),
                 // Which group, and with whom.
                 MenuPick::Stay => self.company.as_ref().map(|company| {
                     parts::group(format!("{} · {}", company.name, company.with))
                         .debug_selector(|| "company-named".to_owned())
+                        .pt(sized(0.))
                 }),
-                MenuPick::SubtitleSize(_) => Some(parts::group("Look")),
                 MenuPick::Passthrough | MenuPick::LeaveGroup => Some(parts::rule()),
                 _ => None,
             };
-            let (selector, pick) = (row.selector, row.pick);
+            let (selector, pick, stays) = (row.selector, row.pick, row.pinned);
+            let detail = row.detail.map(|detail| {
+                div()
+                    .truncate()
+                    .text_size(sized(13.))
+                    .font_weight(gpui::FontWeight::NORMAL)
+                    .text_color(rgb(theme::TEXT_QUIET))
+                    .child(detail)
+            });
             let line = parts::row(("menu-row", row.key), index == self.menu_row)
                 .debug_selector(move || selector)
-                .child(div().flex_1().min_w_0().child(row.name))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(div().truncate().child(row.name))
+                        .children(detail),
+                )
                 .child(
                     parts::row_end()
                         .children(stands)
@@ -2154,45 +2270,65 @@ impl PlayerView {
                 }));
             // One child for each row, whatever stands over it: the list is scrolled to a
             // row by its place among them.
-            div()
+            let whole = div()
                 .flex_none()
                 .flex()
                 .flex_col()
                 .children(group)
-                .child(line)
+                .child(line);
+            if stays {
+                pinned.push(whole);
+            } else {
+                rows.push(whole);
+            }
+        }
+        // What the list is of stays in place over the rows, which scroll under it; before
+        // it the way back, in a list that was got to from another.
+        let back = menu.from().map(|_| {
+            parts::sign("menu-back", Icon::Back, 32.)
+                .debug_selector(|| "menu-back".to_owned())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.menu_back(cx);
+                }))
         });
-        let rows: Vec<Div> = rows.collect();
-        div()
+        let named = div()
+            .flex_none()
+            .min_h(sized(40.))
+            .pl(sized(if back.is_some() { 2. } else { 12. }))
+            .pr(sized(12.))
+            .pb(sized(4.))
+            .flex()
+            .items_center()
+            .gap(sized(4.))
+            .text_size(sized(16.))
+            .font_weight(gpui::FontWeight::BOLD)
+            .children(back)
+            .child(menu.title());
+        let under = (!pinned.is_empty()).then(|| {
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .child(parts::rule())
+                .children(pinned)
+        });
+        parts::panel()
             .id("menu")
             .debug_selector(|| "menu".to_owned())
             .absolute()
-            .top_0()
-            .bottom_0()
-            .right_0()
-            .w(sized(SHEET))
-            .max_w_full()
+            .right(sized(LIST_EDGE))
+            .bottom(sized(bottom))
+            .w(sized(LIST.min(wide)))
+            .max_h(sized(high))
             .flex()
             .flex_col()
-            .pt(sized(20.))
-            .pb(sized(12.))
-            .px(sized(12.))
-            .bg(rgba(theme::OVER))
-            .border_l_1()
-            .border_color(rgb(theme::LINE))
             .text_color(rgb(theme::TEXT))
+            .text_size(sized(15.))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
             // A click here is for the list, not for what is behind it.
             .occlude()
             .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
-            // What the list is of stays in place over the rows, which scroll under it.
-            .child(
-                div()
-                    .flex_none()
-                    .px(sized(12.))
-                    .pb(sized(12.))
-                    .text_size(sized(18.))
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .child(menu.title()),
-            )
+            .child(named)
             .child(crate::scrollbar::beside(
                 div()
                     .id("menu-rows")
@@ -2206,6 +2342,7 @@ impl PlayerView {
                 "menu-bar",
                 &self.menu_scroll,
             ))
+            .children(under)
     }
 
     /// Answers what the session asks for until it asks for nothing more, then tells the source
@@ -2479,7 +2616,7 @@ impl PlayerView {
 
     /// The top of the window: the way back if there is one, what plays, and what went wrong if
     /// anything did.
-    fn heading(&self, beside: f32, cx: &mut Context<Self>) -> Div {
+    fn heading(&self, cx: &mut Context<Self>) -> Div {
         let status = self.status();
         let back = self.options.can_go_back.then(|| {
             parts::sign("back", Icon::Back, SIGN)
@@ -2533,7 +2670,7 @@ impl PlayerView {
             .absolute()
             .top_0()
             .left_0()
-            .right(sized(beside))
+            .right_0()
             // What is read here is read on the picture darkened towards the top.
             .bg(parts::scrim(
                 Edge::Top,
@@ -2611,14 +2748,14 @@ impl PlayerView {
     /// What a controller's buttons do, while one is in use, or the keys when they are
     /// asked for: over the controls, on as many lines as it takes, so that none of it is
     /// cut in a narrow window.
-    fn legend(&self, beside: f32, cx: &mut Context<Self>) -> Option<Div> {
+    fn legend(&self, cx: &mut Context<Self>) -> Option<Div> {
         let (says, keys) = self.said();
         let line = crate::legend::line(&says, &keys, cx)?;
         Some(
             div()
                 .absolute()
                 .left(sized(EDGE))
-                .right(sized(EDGE + beside))
+                .right(sized(EDGE))
                 .bottom(sized(CONTROLS_HEIGHT + 12.))
                 .flex()
                 .child(line.flex_shrink(1.).flex_wrap().gap_y(sized(6.))),
@@ -2652,7 +2789,7 @@ impl PlayerView {
 
     /// The bottom of the window: the seek bar across it, and under that the buttons, what
     /// plays and how loud to the left, what can be picked and the window to the right.
-    fn controls(&self, beside: f32, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn controls(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let state = self.session.as_ref().map(PlaybackSession::state);
         let playing = self.loaded().is_some_and(|state| !state.paused);
         let (volume, muted) = state.map_or((1., false), |state| (state.volume, state.muted));
@@ -2660,11 +2797,11 @@ impl PlayerView {
             .session
             .as_ref()
             .is_some_and(|session| session.queue().len() > 1);
-        let wide =
-            window.viewport_size().width >= px((NARROW + beside) * crate::size::times(window));
+        let wide = window.viewport_size().width >= px(NARROW * crate::size::times(window));
         // Each says what it is for and its key to the pointer that rests on it. The one
-        // whose list is open is lit.
-        let open = self.menu;
+        // whose list is open is lit, or a list got to from its list, and says nothing: its
+        // list stands right over it, and says what it is.
+        let open = self.menu.map(|menu| menu.from().unwrap_or(menu));
         let button = |name: &'static str, icon: Icon, says: &'static str, key: &'static str| {
             let lit = match name {
                 "audio" => open == Some(Menu::Tracks(TrackKind::Audio)),
@@ -2675,7 +2812,9 @@ impl PlayerView {
             parts::sign(name, icon, if name == "pause" { SIGN_PAUSE } else { SIGN })
                 .debug_selector(|| name.to_owned())
                 .when(lit, |button| button.bg(rgba(theme::ON_PICTURE)))
-                .tooltip(move |_, cx| cx.new(|_| Tip(says, key, true)).into())
+                .when(!lit, |button| {
+                    button.tooltip(move |_, cx| cx.new(|_| Tip(says, key, true)).into())
+                })
         };
         let buttons = div()
             .flex()
@@ -2767,7 +2906,7 @@ impl PlayerView {
             .id("controls")
             .absolute()
             .left(sized(EDGE - 8.))
-            .right(sized(EDGE - 8. + beside))
+            .right(sized(EDGE - 8.))
             .bottom(sized(12.))
             .flex()
             .flex_col()
@@ -2986,17 +3125,9 @@ impl Render for PlayerView {
                 session.set_covered_bottom(covered);
             }
         }
-        // A list open beside the picture takes that much of the window's width from
-        // what is over the picture, where there is that much to take.
-        let room = f32::from(window.viewport_size().width) / crate::size::times(window);
-        let beside = if self.menu.is_some() && room >= SHEET + SMALLEST.0 {
-            SHEET
-        } else {
-            0.
-        };
-        let heading = shown.then(|| self.heading(beside, cx));
-        let legend = shown.then(|| self.legend(beside, cx)).flatten();
-        let controls = shown.then(|| self.controls(beside, window, cx));
+        let heading = shown.then(|| self.heading(cx));
+        let legend = shown.then(|| self.legend(cx)).flatten();
+        let controls = shown.then(|| self.controls(window, cx));
         // What the controls are read on: the picture darkened towards the bottom.
         let foot = shown.then(|| {
             div()
@@ -3026,7 +3157,17 @@ impl Render for PlayerView {
                         )),
                 )
         });
-        let menu = self.menu.map(|menu| self.open_menu(menu, cx));
+        // An open list stands over the controls' right end, as high as the window lets it;
+        // in a window too low for that it covers them.
+        let times = crate::size::times(window);
+        let wide = f32::from(window.viewport_size().width) / times - 2. * LIST_EDGE;
+        let high = f32::from(window.viewport_size().height) / times;
+        let room = if high - CONTROLS_HEIGHT - LIST_EDGE >= LIST_ROOM {
+            (wide, high - CONTROLS_HEIGHT - LIST_EDGE, CONTROLS_HEIGHT)
+        } else {
+            (wide, high - 2. * LIST_EDGE, LIST_EDGE)
+        };
+        let menu = self.menu.map(|menu| self.open_menu(menu, room, cx));
         // An open list is in the same place and was asked for.
         let next = self.next_up().filter(|_| menu.is_none());
         let next = next.map(|(title, seconds)| self.next_card(title, seconds, cx));
@@ -3183,8 +3324,8 @@ impl Render for PlayerView {
                 this.wake(cx);
             }))
             .on_action(cx.listener(|this, _: &keys::Back, window, cx| {
-                if this.menu.take().is_some() {
-                    cx.notify();
+                if this.menu_back(cx) {
+                    // To the list it was got to from, or closed.
                 } else if this.next_up().is_some() {
                     this.stay(cx);
                 } else if picture::is_fullscreen(window) {
@@ -3564,6 +3705,7 @@ mod tests {
             (0..3)
                 .map(|index| Quality {
                     name: format!("Quality {index}"),
+                    detail: None,
                     on: index == self.picked.get(),
                 })
                 .collect()
@@ -3905,9 +4047,22 @@ mod tests {
         // How it comes is said with the qualities, not under the name.
         assert_eq!(view.read_with(cx, |this, _| this.status()), "");
         assert_eq!(cx.debug_bounds("delivery"), None);
+        // The options have a row for the quality, which says the one in use and leads to
+        // the list of them all.
         click("quality", cx);
+        assert_eq!(cx.debug_bounds("quality-0"), None);
+        click("qualities", cx);
         assert!(cx.debug_bounds("quality-0").is_some() && cx.debug_bounds("quality-2").is_some());
         assert!(cx.debug_bounds("delivery").is_some());
+        // Back from it is the options again, on that row; back from those closes.
+        cx.simulate_keystrokes("escape");
+        assert!(cx.debug_bounds("qualities").is_some() && cx.debug_bounds("quality-0").is_none());
+        assert_eq!(view.read_with(cx, |this, _| this.menu_row), 0);
+        click("qualities", cx);
+        let back = cx.debug_bounds("menu-back").unwrap().center();
+        cx.simulate_click(back, Modifiers::none());
+        assert!(cx.debug_bounds("qualities").is_some());
+        click("qualities", cx);
         click("quality-2", cx);
         hear(&view, &handle, cx);
         assert_eq!(picked.get(), 2);
@@ -3966,6 +4121,7 @@ mod tests {
             languages
                 .map(|(index, name)| Quality {
                     name: name.to_owned(),
+                    detail: None,
                     on: index == self.0.get(),
                 })
                 .collect()
@@ -4074,6 +4230,7 @@ mod tests {
         fn drawn(&self, _: &ItemId) -> Vec<Drawn> {
             vec![Drawn {
                 name: "Pictures".to_owned(),
+                detail: None,
                 language: Some("fra".to_owned()),
                 on: self.0.get(),
             }]
@@ -4499,6 +4656,7 @@ mod tests {
             title: Some(title.to_owned()),
             language: None,
             codec: None,
+            notes: Default::default(),
             selected,
         };
         PlayerEvent::TracksChanged(vec![
@@ -4519,6 +4677,7 @@ mod tests {
             title: Some(format!("Words {id}")),
             language: None,
             codec: None,
+            notes: Default::default(),
             selected: id == 60,
         };
         handle.emit(PlayerEvent::TracksChanged((1..=60).map(track).collect()));
@@ -4537,6 +4696,11 @@ mod tests {
         assert_eq!(view.read_with(cx, |this, _| this.menu_row), 60);
         assert!(seen("track-60", cx));
         assert!(!seen("track-none", cx));
+        // The way to how they look stays under the rows whichever of them are in view,
+        // and the list stands over the controls, which it takes nothing from.
+        assert!(seen("subtitle-look", cx));
+        let (list, pause) = (cx.debug_bounds("menu"), cx.debug_bounds("pause"));
+        assert!(list.unwrap().bottom() <= pause.unwrap().top());
         // And follows the keys to its first.
         for _ in 0..60 {
             cx.simulate_keystrokes("up");
@@ -4544,6 +4708,7 @@ mod tests {
         cx.run_until_parked();
         assert!(seen("track-none", cx));
         assert!(!seen("track-60", cx));
+        assert!(seen("subtitle-look", cx));
     }
 
     #[gpui::test]
@@ -4607,8 +4772,9 @@ mod tests {
         for _ in 0..10 {
             press(B::Down, cx);
         }
-        // After how big they are, seven rows of how they look: the last is the tenth.
-        assert_eq!(list(cx).1, 9);
+        // After the one track, the way to how they look: the last row is the third.
+        assert_eq!(list(cx).1, 2);
+        assert!(cx.debug_bounds("subtitle-look").is_some());
         for _ in 0..11 {
             press(B::Up, cx);
         }
@@ -4643,7 +4809,8 @@ mod tests {
         );
         assert_eq!(list(cx).0, None);
         // This source has no qualities to choose from: how fast it plays is what the list
-        // of options has, a row where left and right pick, and enter the next, and round.
+        // of options has first, a row where left and right pick, and which leads to the
+        // list of all the speeds, on the one it plays at.
         cx.simulate_keystrokes("shift-q");
         assert_eq!(list(cx), (Some(Menu::Quality), 0));
         let rate = |cx: &mut VisualTestContext| {
@@ -4655,11 +4822,18 @@ mod tests {
         press(B::Left, cx);
         assert_eq!(rate(cx), 0.75);
         press(B::Accept, cx);
+        assert_eq!(list(cx), (Some(Menu::Speeds), 1));
+        press(B::Down, cx);
+        press(B::Accept, cx);
         assert_eq!(rate(cx), 1.);
         // The list stays for more of it, and what was picked was said on the picture.
-        assert_eq!(list(cx), (Some(Menu::Quality), 0));
+        assert_eq!(list(cx), (Some(Menu::Speeds), 2));
         assert!(cx.debug_bounds("said").is_some());
+        // Back is the options, on the row that led here, and back again closes them.
+        press(B::Back, cx);
+        assert_eq!(list(cx), (Some(Menu::Quality), 0));
         cx.simulate_keystrokes("escape");
+        assert_eq!(list(cx).0, None);
         // And by the keys with no list open, no further than the fastest.
         cx.simulate_keystrokes("] ] ] ] ] ] ]");
         assert_eq!(rate(cx), 2.);
@@ -4759,11 +4933,14 @@ mod tests {
         hear(&view, &handle, cx);
         assert_eq!(handle.subtitle_look(), SubtitleLook::default());
 
-        // The last rows of their list: the colour, how much of the letters there is and
-        // how heavy they are, what is around them, what is behind them, how high they
-        // stand. Enter goes on to the next, and the list stays.
-        // Down stops at the last of them, and the one behind the letters is before that.
-        cx.simulate_keystrokes("shift-s down down down down down down down down down up");
+        // Under their list, the way to how they look: a list of its own, with how big
+        // they are first, then the colour, how much of the letters there is and how heavy
+        // they are, what is around them and in which colour, what is behind them, how
+        // high they stand. Enter goes on to the next, and the list stays.
+        cx.simulate_keystrokes("shift-s down enter");
+        assert_eq!(view.read_with(cx, |this, _| this.menu), Some(Menu::Look));
+        assert_eq!(cx.debug_bounds("track-none"), None);
+        cx.simulate_keystrokes("down down down down down down");
         assert!(cx.debug_bounds("subtitle-background").is_some());
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
@@ -4796,7 +4973,11 @@ mod tests {
         assert_eq!(handle.subtitle_look(), look);
         assert_eq!(cx.update(|_, cx| crate::subtitles::picked(cx)), look);
 
-        // The key that goes through the subtitles goes over none of these rows.
+        // Back is their list, on the row that led here; back again closes it. The key
+        // that goes through the subtitles goes over none of these rows.
+        cx.simulate_keystrokes("escape");
+        let list = view.read_with(cx, |this, _| (this.menu, this.menu_row));
+        assert_eq!(list, (Some(Menu::Tracks(TrackKind::Subtitle)), 2));
         cx.simulate_keystrokes("escape s s s");
         cx.run_until_parked();
         assert_eq!(handle.subtitle_look(), look);
@@ -4815,11 +4996,9 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(handle.subtitle_scale(), 1.3);
 
-        // After the subtitles their list has their size, and after that how they look in
-        // three rows. Right and left pick, the list stays, and from then on the screen's
-        // step is not theirs.
-        cx.simulate_keystrokes("shift-s end");
-        cx.simulate_keystrokes("down");
+        // How they look, from under their list, has their size first. Right and left
+        // pick, the list stays, and from then on the screen's step is not theirs.
+        cx.simulate_keystrokes("shift-s down enter");
         assert!(cx.debug_bounds("subtitle-size").is_some());
         assert_eq!(cx.debug_bounds("subtitle-size-follows"), None);
         cx.simulate_keystrokes("right");
@@ -5578,7 +5757,8 @@ mod tests {
         press(B::Select, cx);
         let row = view.read_with(cx, |this, _| {
             let rows = this.menu_entries(Menu::Quality);
-            rows.iter().position(|row| row.pick == MenuPick::Company)
+            rows.iter()
+                .position(|row| row.pick == MenuPick::Open(Menu::Company))
         });
         for _ in 0..row.unwrap() {
             press(B::Down, cx);

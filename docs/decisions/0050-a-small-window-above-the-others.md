@@ -1,6 +1,7 @@
 # 0050: A small window above the others, on macOS
 
-Status: accepted (2026-12-11), for macOS; not seen by anybody yet (see below). Plan §6.3:
+Status: accepted (2026-12-11), for macOS; not seen by anybody yet (see below). Its row in
+the options is called "Picture in picture" since 0078. Plan §6.3:
 "always-on-top/PiP-style mini window where the platform allows".
 
 ## What the platforms allow

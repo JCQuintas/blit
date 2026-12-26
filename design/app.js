@@ -294,28 +294,38 @@ function search(_, state) {
 function player(_, state) {
   const show = item("harbor-lights"), paused = state === "paused";
   const ib = (name, label, size = 1.375, more = "") => `<button class="ib ${more}" data-f aria-label="${label}">${sign(name, size)}</button>`;
+  // A list is a panel over the controls' right end, as high as it needs and no higher
+  // than the window has room for: the picture stays, and so do the controls. One that
+  // was got to from another has the way back before its name.
+  const list = (name, rows, from = "") => el`<aside class="list panel" data-scope>
+    <header>${from ? `<a class="ib" href="#/player?${from}" data-f aria-label="Back">${sign("back", 1.125)}</a>` : ""}<h2>${name}</h2></header>${rows}</aside>`;
+  const on = `<span class="tick">${tick}</span>`;
+  const leads = (to, label, stands = "") => `<a class="row" href="#/player?${to}" data-f><span>${label}</span><span class="end">${stands}${sign("forth", 0.875)}</span></a>`;
   const sheets = {
-    audio: el`<aside class="sheet" data-scope><header><h2>Audio</h2></header>
-      ${row("", "English<small>5.1 · AAC</small>", `<span class="tick">${tick}</span>`)}
-      ${row("", "Português<small>Stereo · AAC</small>")}
-      <div class="sep"></div>${row("audio", "Pass surround sound through", toggle(false))}</aside>`,
-    subtitles: el`<aside class="sheet" data-scope><header><h2>Subtitles</h2></header>
-      ${row("", "Off")}${row("", "English", `<span class="tick">${tick}</span>`)}${row("", "Português")}${row("", "English<small>Only what is not in English</small>")}
-      <div class="sep"></div>${row("size", "Size", steps(3))}
+    audio: list("Audio", el`<div class="rows">
+      ${row("", "English<small>5.1 · Dolby Digital</small>", on)}
+      ${row("", "English<small>Commentary · Stereo · AAC</small>")}
+      ${row("", "Portuguese<small>Stereo · AAC</small>")}</div>
+      <div class="sep"></div>${row("", "Pass through to a receiver", toggle(false))}`),
+    // A track goes by its language; what tells two of a language apart is said small
+    // under it. How they look is a list of its own, a row away and always in view.
+    subtitles: list("Subtitles", el`<div class="rows">
+      ${row("", "Off")}${row("", "English", on)}${row("", "English<small>SDH</small>")}${row("", "English<small>Forced</small>")}
+      ${row("", "Spanish")}${row("", "Portuguese")}${row("", "Chinese")}${row("", "Arabic<small>SRT · External</small>")}${row("", "Czech<small>SRT · External</small>")}</div>
+      <div class="sep"></div>${leads("look", "Appearance")}`),
+    look: list("Appearance", el`${row("", "Size", steps(3))}
       ${row("", "Colour", "Yellow")}${row("", "Opacity", "100%")}${row("", "Weight", "Regular")}
-      ${row("", "Edge", "Shadow")}${row("", "Edge colour", "Black")}${row("", "Background", "Dim")}${row("", "Position", "Bottom")}</aside>`,
-    options: el`<aside class="sheet" data-scope><header><h2>Options</h2></header>
-      <div class="group">Quality</div>
-      ${row("", "Original", `<span class="tick">${tick}</span>`)}
-      ${row("", "4K")}${row("", "1080p")}${row("", "720p")}${row("", "480p")}
-      <div class="group">Playback</div>
-      ${row("speed", "Speed", `1×&ensp;${steps(3, 7)}`)}
-      ${row("fullscreen", "Small window above the others", toggle(false))}
-      ${row("keys", "Keyboard shortcuts", "<kbd>?</kbd>")}</aside>`,
-    group: el`<aside class="sheet" data-scope><header><h2>Watching together</h2></header>
-      <div class="group">${GROUP.name} · ${GROUP.with}</div>
+      ${row("", "Edge", "Shadow")}${row("", "Edge colour", "Black")}${row("", "Background", "Dim")}${row("", "Position", "Bottom")}`, "subtitles"),
+    // A row to each thing: how it is set, and the way to all it can be.
+    options: list("Options", el`${leads("quality", "Quality", "1080p")}${leads("speed", "Speed", "1×")}
+      ${row("", "Picture in picture", toggle(false))}
+      ${row("", "Keyboard shortcuts", "<kbd>?</kbd>")}`),
+    quality: list("Quality", el`<div class="group plain">Converted to 1080p · 8 Mbps</div>
+      ${row("", "Original")}${row("", "4K")}${row("", "1080p", on)}${row("", "720p")}${row("", "480p")}`, "options"),
+    speed: list("Speed", el`${row("", "0.5×")}${row("", "0.75×")}${row("", "1×", on)}${row("", "1.25×")}${row("", "1.5×")}${row("", "1.75×")}${row("", "2×")}`, "options"),
+    group: list("Watching together", el`<div class="group">${GROUP.name} · ${GROUP.with}</div>
       ${row("", "Stay in the group")}${row("", "Shuffle", toggle(false))}${row("", "Repeat", "Off")}
-      <div class="sep"></div>${row("", "Leave the group")}</aside>`,
+      <div class="sep"></div>${row("", "Leave the group")}`),
   };
   const floats = {
     skip: `<div class="float"><button class="btn white" data-f data-first>${sign("skip")}Skip intro</button></div>`,
@@ -325,7 +335,7 @@ function player(_, state) {
         <div class="actions"><button class="btn white" data-f data-first>${sign("play", 1)}Play now</button><button class="btn plain" data-f>Stay</button></div></div>
     </div>`,
   };
-  return el`<div class="player ${sheets[state] ? "with-sheet" : ""}">
+  return el`<div class="player">
     <div class="frame"><img src="${still(show, 4)}" alt=""></div>
     ${paused ? `<div class="dim"></div><div class="paused"><div class="display mid">${show.title}</div><b>S2 · E4 · A Quiet Tide</b><p class="about">${EPISODES[3].about}</p></div>` : ""}
     <div class="top">
@@ -587,7 +597,7 @@ const INDEX = [
   ["item/quiet-orbit", "A film's page"], ["item/harbor-lights", "A series' page"], ["search", "Search"], ["search?none", "Search · nothing found"], ["settings", "Settings"], ["settings?list", "Settings · all a row can be"], ["settings?pad", "Settings · a controller"], ["settings?subtitles", "Settings · subtitles"], ["settings?general", "Settings · general"],
   ["server", "Choose a server"], ["who", "Who is watching"], ["signin", "Sign in"], ["signin?board", "Sign in · a controller types"], ["code", "Sign in · by a code"],
   ["The player", null], ["player", "Playing"], ["player?paused", "Paused"], ["player?peek", "Seeking"], ["player?audio", "Audio"],
-  ["player?subtitles", "Subtitles"], ["player?options", "Options"], ["player?skip", "Skip intro"], ["player?next", "What is next"], ["player?group", "Watching together"],
+  ["player?subtitles", "Subtitles"], ["player?look", "Subtitles · appearance"], ["player?options", "Options"], ["player?quality", "Options · quality"], ["player?speed", "Options · speed"], ["player?skip", "Skip intro"], ["player?next", "What is next"], ["player?group", "Watching together"],
   ["Blit", null], ["blit", "Start"], ["blit?held", "Start · a file held over it"], ["blit?pad", "Start · a controller"], ["files", "A folder"], ["blit-settings", "Settings"], ["blit-settings?general", "Settings · general"],
   ["The brand", null], ["brand", "Marks, colour, type, parts"],
 ];

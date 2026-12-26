@@ -100,8 +100,9 @@ pub struct StreamChoice {
 pub struct SubtitleFile {
     pub url: String,
     pub language: Option<String>,
-    /// The title the subtitles came with, or else what the server calls them: its words for
-    /// the language and the format.
+    /// The title the subtitles came with, or else what sets them apart from others in
+    /// their language: that they are forced, or for who does not hear. The language is
+    /// said by itself, and the format by what plays them.
     pub title: Option<String>,
     /// The server would have these on from the start: its choice for this user, from what
     /// the user set about subtitles.
@@ -175,10 +176,20 @@ fn subtitle_files(
                 // requirement in the spec and is answered without one, so the token is left out.
                 format!("{base}{}", url.split('?').next().unwrap_or_default())
             };
+            let marks = [
+                (stream.is_forced, "Forced"),
+                (stream.is_hearing_impaired, "SDH"),
+            ];
+            let marks: Vec<&str> = marks
+                .into_iter()
+                .filter_map(|(is, word)| (is == Some(true)).then_some(word))
+                .collect();
             Some(SubtitleFile {
                 url,
                 language: stream.language,
-                title: stream.title.or(stream.display_title),
+                title: stream
+                    .title
+                    .or_else(|| (!marks.is_empty()).then(|| marks.join(" · "))),
                 on: on == Some(number),
                 stream: number,
             })

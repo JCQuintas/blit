@@ -82,7 +82,22 @@ pub struct Track {
     pub title: Option<String>,
     pub language: Option<String>,
     pub codec: Option<String>,
+    pub notes: TrackNotes,
     pub selected: bool,
+}
+
+/// What else a player knows of a track, to tell it from another in the same language.
+/// None of it where a player does not know.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TrackNotes {
+    /// Subtitles for only what is said in another language than the rest.
+    pub forced: bool,
+    /// Subtitles for who does not hear: what sounds is written out too.
+    pub hearing_impaired: bool,
+    /// From a file of its own, not from inside what plays.
+    pub external: bool,
+    /// How many channels of sound it has.
+    pub channels: Option<u8>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

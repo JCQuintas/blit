@@ -88,7 +88,7 @@ pub(crate) const KEYS_SKIP_LEGEND: [(&str, &str); 2] = [("enter", "skip"), ("spa
 /// And on the row that says how fast it plays.
 pub(crate) const KEYS_SPEED_LEGEND: [(&str, &str); 3] = [
     ("left right", "slower, faster"),
-    ("enter", "next speed"),
+    ("enter", "all speeds"),
     ("esc", "close"),
 ];
 pub(crate) const PAD_SPEED_LEGEND: [(crate::pad::Button, &str); 2] = [
@@ -120,7 +120,8 @@ pub(crate) fn bind(cx: &mut App) {
         KeyBinding::new("]", Faster, context),
         KeyBinding::new("f", ToggleFullscreen, context),
         // Small and above the other windows, where the platform has a way. A controller
-        // gets to it as the last row of the quality list: its buttons are all taken.
+        // gets to it as a row of the options ("Picture in picture"): its buttons are all
+        // taken.
         KeyBinding::new("t", ToggleMini, context),
         KeyBinding::new("a", NextAudio, context),
         KeyBinding::new("s", NextSubtitles, context),

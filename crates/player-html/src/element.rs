@@ -150,6 +150,7 @@ impl Element {
             title,
             language,
             codec: None,
+            notes: Default::default(),
             selected,
         };
         let mut tracks = Vec::new();

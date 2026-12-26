@@ -34,11 +34,13 @@ for item in items:
     data = item["UserData"]
     if item["Type"] == "Episode":
         # Played for a moment with no subtitles on: marking it unwatched does not make the
-        # server forget the ones it was last played with.
+        # server forget the ones it was last played with. It is from a report of progress
+        # that the server keeps them, so one stands between the start and the stop.
         said = {"ItemId": item["Id"], "MediaSourceId": item["Id"], "AudioStreamIndex": 1,
                 "SubtitleStreamIndex": -1, "PositionTicks": 0, "PlayMethod": "DirectPlay",
                 "PlaySessionId": "reset-marks"}
         call("POST", "/Sessions/Playing", body=said)
+        call("POST", "/Sessions/Playing/Progress", body=said)
         call("POST", "/Sessions/Playing/Stopped", body=said)
     if item["Type"] == "Episode" or data.get("Played") or data.get("PlaybackPositionTicks"):
         call("DELETE", f"/UserPlayedItems/{item['Id']}", {"userId": USER})

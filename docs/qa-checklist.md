@@ -816,6 +816,37 @@ Blit's Settings in no window of its own, on no system; no real controller.
   is how a file's subtitles are drawn.
 - [ ] Blit while something plays: `cmd-,` does nothing, and the menu's entry is grey.
 
+## The player's lists (0078)
+
+Seen in tests of the player's lists, on the design page, and in pictures of Blitfin as a
+page in a browser without a window (an episode with two languages of sound and four of
+subtitles). In no window of the programs themselves, where mpv says more of a track than
+a browser does.
+
+- [ ] Play something and open each list (`shift-s`, `shift-a`, `shift-q`, their buttons,
+  west, north and select on a controller): a panel over the right end of the controls,
+  as high as its rows. The heading, the seek bar and the buttons stay where they were.
+- [ ] A file with a dozen subtitle tracks: the rows scroll under "Subtitles", "Appearance"
+  stays in view under them, and nothing is cut by the window's edge.
+- [ ] The rows of a track list: the language as the name ("English"), and small under it
+  what tells it from another: a title, "Forced", "SDH", "5.1", "Dolby Digital", "SRT",
+  "External". No language said twice, no "SUBRIP" in capitals, no number for a name
+  unless the file gives the track nothing but that.
+- [ ] Blitfin, a file of subtitles beside the video on the server: "Arabic" with
+  "SRT · External" under it. Subtitles the server draws: "In the picture" last.
+- [ ] "Appearance": the size and the seven rows of the look, each working as before.
+  `escape`, a controller's back and the sign before the name go back to the subtitles,
+  on "Appearance"; once more closes.
+- [ ] Options: "Quality" says the one in use, and leads to them all with how it is
+  delivered over them (Blitfin); "Speed" says how fast, `left` and `right` on it step,
+  `enter` leads to the seven with a tick. Back from either is the options, on that row.
+- [ ] "Picture in picture" in the options, and `t`: the window small above the others,
+  and back (macOS, Windows). On Linux no such row.
+- [ ] In that small window, open a list: it stays within the window, over the controls.
+- [ ] The pointer resting on the button of an open list: no tip over the list.
+- [ ] Blit's Settings, "Subtitles": the line stands on a picture, a road under a bright
+  sky. Blitfin's: that one for a moment at most, then one of the user's own.
+
 ## The selection is where the pointer is (0074)
 
 Seen in pictures of the page in a browser without a window (home's cards, the list under

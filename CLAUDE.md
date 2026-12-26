@@ -118,8 +118,15 @@ Jellyfin client on GPUI (desktop + web).
   `quit` can stand among them.
   The player's keys are in `crates/app/src/keys.rs`
   (docs/decisions/0018, 0032; `[` and `]` for slower and faster, and `shift-q` for the
-  list of options, which has "Speed" after the qualities: docs/decisions/0063), the
-  grid's in `crates/blitfin/src/browse.rs`. There `m` opens
+  list of options: docs/decisions/0063). Its lists (`shift-a` audio, `shift-s`
+  subtitles, `shift-q` options) are panels over the controls' right end
+  (docs/decisions/0078): a track is named by its language, with the rest small under
+  it, and a row with an arrow at its end leads to a list of its own, from which
+  `escape` goes back: "Appearance" last in the subtitles' (their size and how they
+  look), "Quality" and "Speed" first in the options', which also have "Picture in
+  picture" (`t`, the window small above the others) and "Keyboard shortcuts". A run
+  says `list=` with the row the keys are on. The
+  grid's keys are in `crates/blitfin/src/browse.rs`. There `m` opens
   the list of more (under the face at the top right, which is what to click for it), and `ctrl-shift-o` asks before it signs out, as `w` does on a series
   before it marks all of it: `down enter` after either (docs/decisions/0057). The list of
   more has "Settings" fourth from its end (`m end up up up enter`, or `cmd-,` from
@@ -205,17 +212,19 @@ Jellyfin client on GPUI (desktop + web).
   shown: the order, which items, and each library's genre and year
   (docs/decisions/0034). Remove them before a scripted run that counts what a library has.
   `k-audio-passthrough` is `1` where surround sound is handed to the audio device undecoded
-  (docs/decisions/0045; the switch is the last row of the player's audio list, and a
+  (docs/decisions/0045; the switch is the last row of the player's audio list, "Pass
+  through to a receiver", and a
   scripted run says `passed=true` when it happens, which takes a file with such sound).
   `k-sizes` is the step everything is drawn at, 0 to 5, and after a space the subtitles'
-  own if they have one (docs/decisions/0058; theirs is in the player's subtitle list,
-  after the subtitles). Nothing is drawn bigger than the window has room for, so a step
+  own if they have one (docs/decisions/0058; theirs is the first row of "Appearance",
+  from the player's subtitle list). Nothing is drawn bigger than the window has room for, so a step
   shows in a big window only: remove it before a scripted run that compares pictures.
   `k-subtitles` is how subtitles look, seven words: the colour, what is around the
   letters, what is behind them, their weight, how much of them there is, how high
   they stand and the colour of what is around them (docs/decisions/0069, 0076, 0077; the
-  last seven rows of that list, "Colour", "Opacity", "Weight", "Edge", "Edge colour",
-  "Background" and "Position", each going on to the next when picked).
+  seven rows after the size there, "Colour", "Opacity", "Weight", "Edge", "Edge colour",
+  "Background" and "Position", each going on to the next when picked; `down` stops at
+  a list's last row, which in the subtitles' is the way there).
   `k-sound` is how loud things play, in hundredths (docs/decisions/0062). Blit keeps that
   too, how subtitles look and `k-sizes`, and nothing else: under `dev.jcquintas.blit`, or where `BLIT_CONFIG_DIR` says. A
   scripted run plays at full volume and neither takes nor keeps it; in the player a wheel

@@ -257,8 +257,15 @@ label.over { display: block; font-size: 0.8125rem; font-weight: 600; color: var(
 .pop.left { right: auto; }
 .pop .who { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem; }
 .pop .who b { display: block; font-size: 1.0625rem; }
-.sheet { position: fixed; inset: 0 0 0 auto; width: 22rem; z-index: 40; background: rgba(18, 18, 21, 0.97); border-left: 1px solid var(--line); padding: 1.25rem 0.75rem; overflow-y: auto; }
-.sheet > header { display: flex; align-items: center; gap: 0.5rem; padding: 0 0.5rem 0.75rem; }
+/* A list of the player's: over the controls' right end, as high as its rows and no higher than the window has room for. Its name stays, and what is under the line; the rows between scroll. */
+.list { position: fixed; right: 1rem; bottom: 6.75rem; width: 21.25rem; max-width: calc(100vw - 2rem); max-height: calc(100vh - 7.75rem); z-index: 40; display: flex; flex-direction: column; }
+.list > header { flex: none; display: flex; align-items: center; gap: 0.25rem; min-height: 2.5rem; padding: 0 0.75rem 0.25rem; }
+.list > header h2 { font-size: 1rem; }
+.list > header .ib { width: 2rem; height: 2rem; margin-left: -0.625rem; }
+.list .rows { flex: 1; min-height: 0; overflow-y: auto; }
+.list .row { flex: none; font-size: 0.9375rem; }
+.list .row > span:first-of-type { min-width: 0; text-align: left; }
+.list .group.plain { font-weight: 400; padding-top: 0; }
 .veil { position: fixed; inset: 0; z-index: 50; background: var(--veil); display: grid; place-items: center; }
 .dialog { width: 27rem; padding: 1.5rem; }
 .dialog h2 { font-size: 1.25rem; }
@@ -317,8 +324,6 @@ label.over { display: block; font-size: 0.8125rem; font-weight: 600; color: var(
 .nextup .btn { height: 2.25rem; padding: 0 0.875rem; font-size: 0.875rem; }
 .paused { position: absolute; left: 1.5rem; bottom: 8rem; width: 30rem; display: grid; gap: 0.5rem; }
 .dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.5); }
-.player.with-sheet .top, .player.with-sheet .bottom { right: 22rem; }
-.player.with-sheet .vol .track { display: none; }
 
 /* ---- Signing in ---- */
 .gate { position: fixed; inset: 0; z-index: 30; display: grid; grid-template: 100% / 1fr 25rem; background: var(--ground); }

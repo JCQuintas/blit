@@ -22,7 +22,7 @@ pub use player::{
     EndReason, LateFrames, LoadRequest, Player, PlayerError, PlayerEvent, PlayerSnapshot, Result,
     SeekTarget, SubMeta, SubtitleBack, SubtitleColour, SubtitleEdge, SubtitleEdgeColour,
     SubtitleLook, SubtitleOpacity, SubtitlePosition, SubtitleStart, SubtitleWeight, Track, TrackId,
-    TrackKind, VideoParams, VideoSurface,
+    TrackKind, TrackNotes, VideoParams, VideoSurface,
 };
 pub use queue::{Advance, Queue, RepeatMode};
 pub use session::{PlaybackSession, PlaybackState, SessionEvent, SourcePurpose, Status};

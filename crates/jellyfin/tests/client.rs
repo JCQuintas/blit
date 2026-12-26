@@ -1062,6 +1062,11 @@ fn plays_any_video() -> PlayerCapabilities {
 async fn subtitles_that_are_files_of_their_own_come_with_where_to_get_them() {
     let recorded = fixture("playback_info_subtitles");
     let id = recorded["MediaSources"][0]["Id"].as_str().unwrap();
+    // As recorded, but for the second file, which here is said to be only what is not in
+    // the film's language, and for who does not hear.
+    let mut answered = recorded.clone();
+    let second = &mut answered["MediaSources"][0]["MediaStreams"][1];
+    (second["IsForced"], second["IsHearingImpaired"]) = (json!(true), json!(true));
     let server = MockServer::start().await;
     let client = signed_in(&server).await;
     Mock::given(method("POST"))
@@ -1070,7 +1075,7 @@ async fn subtitles_that_are_files_of_their_own_come_with_where_to_get_them() {
         .and(body_partial_json(json!({
             "DeviceProfile": { "SubtitleProfiles": [{ "Format": "srt", "Method": "External" }] },
         })))
-        .respond_with(ResponseTemplate::new(200).set_body_json(recorded.clone()))
+        .respond_with(ResponseTemplate::new(200).set_body_json(answered))
         .expect(1)
         .mount(&server)
         .await;
@@ -1091,10 +1096,13 @@ async fn subtitles_that_are_files_of_their_own_come_with_where_to_get_them() {
             hyphenated(id)
         )
     };
-    let file = |index: u8, language: &str, title: &str, on: bool| SubtitleFile {
+    // Neither has a title of its own: the language says which is which, and the server's
+    // line for each ("English - SUBRIP - External") is not taken for one. What the server
+    // marks a file as is.
+    let file = |index: u8, language: &str, title: Option<&str>, on: bool| SubtitleFile {
         url: at(index),
         language: Some(language.to_owned()),
-        title: Some(title.to_owned()),
+        title: title.map(str::to_owned),
         on,
         stream: index.into(),
     };
@@ -1109,8 +1117,8 @@ async fn subtitles_that_are_files_of_their_own_come_with_where_to_get_them() {
     assert_eq!(
         source.subtitles,
         [
-            file(0, "eng", "English - SUBRIP - External", true),
-            file(1, "por", "Portuguese - SUBRIP - External", false)
+            file(0, "eng", None, true),
+            file(1, "por", Some("Forced · SDH"), false)
         ]
     );
     // The files are numbered before what is inside the clip, whose one audio track is still

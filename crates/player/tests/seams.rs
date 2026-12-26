@@ -620,6 +620,7 @@ fn a_track_is_chosen_before_the_player_says_so() {
                 title: None,
                 language: None,
                 codec: None,
+                notes: Default::default(),
                 selected: on == Some(id),
             })
             .collect()
@@ -658,6 +659,7 @@ fn what_was_chosen_by_hand_is_chosen_again_in_what_follows_by_language() {
         title: None,
         language: Some(language.to_owned()),
         codec: None,
+        notes: Default::default(),
         selected,
     };
     // What a player says of a file once it is open: English audio on and no subtitles.

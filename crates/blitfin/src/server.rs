@@ -1505,9 +1505,13 @@ fn audio_offered(agreed: &Agreed, wanted: Option<i32>) -> Vec<Quality> {
         return Vec::new();
     }
     let on = wanted.or(agreed.audio.first().copied());
-    let offered = agreed.audio_choices.iter().map(|choice| Quality {
-        name: choice.name.clone(),
-        on: Some(choice.stream) == on,
+    let offered = agreed.audio_choices.iter().map(|choice| {
+        let (name, detail) = app::tracks::told(&choice.name, choice.language.as_deref());
+        Quality {
+            name,
+            detail,
+            on: Some(choice.stream) == on,
+        }
     });
     offered.collect()
 }
@@ -1516,10 +1520,17 @@ fn audio_offered(agreed: &Agreed, wanted: Option<i32>) -> Vec<Quality> {
 /// if others, or none, were asked for since.
 fn drawn_offered(agreed: &Agreed, wanted: Option<i32>) -> Vec<Drawn> {
     let on = wanted.or(agreed.drawn);
-    let offered = agreed.drawn_choices.iter().map(|choice| Drawn {
-        name: format!("{} (in the picture)", choice.name),
-        language: choice.language.clone(),
-        on: Some(choice.stream) == on,
+    let offered = agreed.drawn_choices.iter().map(|choice| {
+        // What tells them from the ones a player draws: the server draws these into the
+        // picture it sends.
+        let (name, rest) = app::tracks::told(&choice.name, choice.language.as_deref());
+        let rest = rest.into_iter().chain(["In the picture".to_owned()]);
+        Drawn {
+            name,
+            detail: Some(rest.collect::<Vec<_>>().join(" · ")),
+            language: choice.language.clone(),
+            on: Some(choice.stream) == on,
+        }
     });
     offered.collect()
 }
@@ -1853,6 +1864,7 @@ impl Source for Playing {
             .into_iter()
             .map(|limit| Quality {
                 name: quality_name(limit),
+                detail: None,
                 on: limit == in_use,
             })
             .collect()
@@ -2069,7 +2081,12 @@ mod tests {
         assert_eq!(audio(7), None);
         assert_eq!(on(&converted, None), [false, true, false]);
         assert_eq!(on(&converted, Some(3)), [false, false, true]);
-        assert_eq!(audio_offered(&converted, None)[2].name, "Audio in por");
+        // Named by its language, with the server's words for the rest beside it.
+        let third = &audio_offered(&converted, None)[2];
+        assert_eq!(
+            (third.name.as_str(), third.detail.as_deref()),
+            ("Portuguese", Some("Audio in por"))
+        );
         assert!(audio_offered(&agreed(PlayMethod::DirectPlay), Some(3)).is_empty());
         // A player that picks no tracks plays the first audio of a file as it is, and is
         // offered the others as of a conversion.
@@ -2146,7 +2163,11 @@ mod tests {
         assert_eq!(on(Some(3)), [false, false]);
         assert_eq!(on(Some(-1)), [false, false]);
         let first = &drawn_offered(&agreed, None)[0];
-        assert_eq!(first.name, "Pictures in fra (in the picture)");
+        assert_eq!(first.name, "French");
+        assert_eq!(
+            first.detail.as_deref(),
+            Some("Pictures in fra · In the picture")
+        );
         assert_eq!(first.language.as_deref(), Some("fra"));
         // By the server's number: the file is a track of the player's, the pictures are
         // the server's to draw.

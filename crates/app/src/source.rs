@@ -52,6 +52,8 @@ pub enum Numbered {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Drawn {
     pub name: String,
+    /// What tells them from others by that name, said small beside it.
+    pub detail: Option<String>,
     /// The language they say they are in: what is looked for in what plays next.
     pub language: Option<String>,
     /// They are in the picture now.
@@ -62,6 +64,8 @@ pub struct Drawn {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Quality {
     pub name: String,
+    /// What tells it from another by that name, said small beside it.
+    pub detail: Option<String>,
     /// The one in use.
     pub on: bool,
 }

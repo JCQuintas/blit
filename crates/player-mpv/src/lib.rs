@@ -23,7 +23,7 @@ use ffi::{Core, Event, Value, Watch};
 pub use macos::VideoView;
 use player::{
     EndReason, Instant, LateFrames, LoadRequest, Player, PlayerError, PlayerEvent, PlayerSnapshot,
-    Result, SeekTarget, SubMeta, SubtitleStart, Track, TrackId, TrackKind, VideoParams,
+    Result, SeekTarget, SubMeta, SubtitleStart, Track, TrackId, TrackKind, TrackNotes, VideoParams,
     VideoSurface,
 };
 use std::{
@@ -837,6 +837,7 @@ impl<'a> EventLoop<'a> {
         list.iter()
             .filter_map(|track| {
                 let text = |name: &str| track[name].as_str().map(str::to_owned);
+                let flag = |name: &str| track[name].as_bool() == Some(true);
                 let kind = match track["type"].as_str()? {
                     "video" => TrackKind::Video,
                     "audio" => TrackKind::Audio,
@@ -849,7 +850,15 @@ impl<'a> EventLoop<'a> {
                     title: text("title"),
                     language: text("lang"),
                     codec: text("codec"),
-                    selected: track["selected"].as_bool() == Some(true),
+                    notes: TrackNotes {
+                        forced: flag("forced"),
+                        hearing_impaired: flag("hearing-impaired"),
+                        external: flag("external"),
+                        channels: track["demux-channel-count"]
+                            .as_u64()
+                            .and_then(|count| u8::try_from(count).ok()),
+                    },
+                    selected: flag("selected"),
                 })
             })
             .collect()

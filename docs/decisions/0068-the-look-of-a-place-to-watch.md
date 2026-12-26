@@ -1,6 +1,7 @@
 # 0068: The look of a place to watch
 
-Status: accepted (2026-12-25). The owner, after ADR 0067's screens: "menus and design is
+Status: accepted (2026-12-25); the player's lists are no sheet beside the picture since
+0078, but a panel over the controls. The owner, after ADR 0067's screens: "menus and design is
 still terrible. Design everything like a webapp, with proper branding and all, then
 translate the visuals into our app". Asked what was wrong: "No identity, Flat and empty,
 Bare text rows, Parts don't match", and "no "wow" factor, like if we are scrolling a

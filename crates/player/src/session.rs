@@ -702,6 +702,7 @@ mod tests {
             title: None,
             language: language.map(str::to_owned),
             codec: None,
+            notes: Default::default(),
             selected,
         }
     }

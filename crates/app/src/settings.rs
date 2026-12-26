@@ -19,9 +19,9 @@ use crate::{
     theme,
 };
 use gpui::{
-    Anchor, AnyElement, App, Context, EventEmitter, FocusHandle, FontWeight, Image, KeyBinding,
-    MouseButton, NavigationDirection, ObjectFit, ScrollHandle, Window, actions, anchored, black,
-    deferred, div, img, prelude::*, px, relative, rgb, rgba,
+    Anchor, AnyElement, App, Context, EventEmitter, FocusHandle, FontWeight, Image, ImageFormat,
+    KeyBinding, MouseButton, NavigationDirection, ObjectFit, ScrollHandle, Window, actions,
+    anchored, black, deferred, div, img, prelude::*, px, relative, rgb, rgba,
 };
 use std::{rc::Rc, sync::Arc};
 
@@ -89,6 +89,10 @@ const SAMPLE_TIMES: f32 = 1.5;
 /// How wide the picture under that line is worth asking for, in pixels: twice the plate,
 /// for a display that has two to a point.
 pub const PLATE: u32 = (SIDE * 2.) as u32;
+/// The picture the line stands on until a program has one of the user's own, and where it
+/// has none to have: made up, as the design page's are (`design/art.js`, "Kilometer
+/// Zero"), a bright sky over a dark road with a white line down it, where the words stand.
+const SAMPLE_PICTURE: &[u8] = include_bytes!("../pictures/sample.jpg");
 
 type Is<T> = Rc<dyn Fn(&App) -> T>;
 type Sets<T> = Rc<dyn Fn(T, &mut App)>;
@@ -379,9 +383,9 @@ pub struct Settings {
     /// of them the selection is on.
     list: Option<(usize, usize)>,
     scroll: ScrollHandle,
-    /// A picture for the line of subtitles to stand on, once there is one: what subtitles
-    /// are for is to be read on a picture.
-    plate: Option<Arc<Image>>,
+    /// The picture the line of subtitles stands on: what subtitles are for is to be read
+    /// on a picture. The one the programs carry, until a program has a better.
+    plate: Arc<Image>,
 }
 
 impl Settings {
@@ -395,7 +399,10 @@ impl Settings {
             selected: Some(0),
             list: None,
             scroll: ScrollHandle::new(),
-            plate: None,
+            plate: Arc::new(Image::from_bytes(
+                ImageFormat::Jpeg,
+                SAMPLE_PICTURE.to_vec(),
+            )),
         }
     }
 
@@ -405,7 +412,7 @@ impl Settings {
 
     /// The line of subtitles stands on `picture` from now on.
     pub fn stand_on(&mut self, picture: Arc<Image>, cx: &mut Context<Self>) {
-        self.plate = Some(picture);
+        self.plate = picture;
         cx.notify();
     }
 
@@ -818,15 +825,15 @@ impl Settings {
                 rgb(theme::SHELF),
                 rgb(theme::PRESSED),
             ))
-            .children(self.plate.clone().map(|plate| {
-                img(plate)
+            .child(
+                img(self.plate.clone())
                     .absolute()
                     .top_0()
                     .left_0()
                     .size_full()
                     .rounded(sized(12.))
-                    .object_fit(ObjectFit::Cover)
-            }))
+                    .object_fit(ObjectFit::Cover),
+            )
             .child(words)
     }
 }

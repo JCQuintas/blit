@@ -1,6 +1,8 @@
 # 0063: What the player's bar and keys were missing
 
-Status: accepted (2026-12-24). The second change after the look through every screen that
+Status: accepted (2026-12-24); since 0078 the options' "Speed" row leads to a list of the
+seven speeds, and accepting it opens that instead of going on to the next. The second
+change after the look through every screen that
 ADR 0062 tells of: the parts a player is expected to have and this one had not.
 
 ## Decision

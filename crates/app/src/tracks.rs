@@ -66,15 +66,120 @@ pub fn language(code: &str) -> &str {
         .map_or(code, |(_, name)| name)
 }
 
-/// What a track goes by in a list: its title and its language, whichever it has, or else its
-/// place among its kind (`number`, from 1).
+/// The language's name for a code a file or a server gives, if it says which language.
+fn spoken(code: Option<&str>) -> Option<&str> {
+    let code = code.map(str::trim).filter(|code| !code.is_empty())?;
+    (!code.eq_ignore_ascii_case("und")).then(|| language(code))
+}
+
+/// What a kind of sound or of subtitles is called by people, for the name a file has for
+/// it. One this does not know is said as the file has it, in capitals.
+fn format(codec: &str) -> String {
+    known(codec).map_or_else(|| codec.trim().to_ascii_uppercase(), str::to_owned)
+}
+
+/// That, of the names this knows.
+fn known(codec: &str) -> Option<&'static str> {
+    let known = match codec.trim().to_ascii_lowercase().as_str() {
+        "subrip" | "srt" => "SRT",
+        "ass" => "ASS",
+        "ssa" => "SSA",
+        "webvtt" | "vtt" => "WebVTT",
+        "mov_text" => "Timed text",
+        "hdmv_pgs_subtitle" | "pgssub" | "pgs" => "PGS",
+        "dvd_subtitle" | "dvdsub" | "vobsub" => "VobSub",
+        "dvb_subtitle" | "dvbsub" => "DVB",
+        "aac" => "AAC",
+        "ac3" => "Dolby Digital",
+        "eac3" => "Dolby Digital Plus",
+        "truehd" => "Dolby TrueHD",
+        "dts" => "DTS",
+        "flac" => "FLAC",
+        "opus" => "Opus",
+        "vorbis" => "Vorbis",
+        "mp3" => "MP3",
+        "mp2" => "MP2",
+        other if other.starts_with("pcm") => "PCM",
+        _ => return None,
+    };
+    Some(known)
+}
+
+/// How many channels of sound are called.
+fn channels(count: u8) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("Mono".to_owned()),
+        2 => Some("Stereo".to_owned()),
+        6 => Some("5.1".to_owned()),
+        8 => Some("7.1".to_owned()),
+        count => Some(format!("{count} channels")),
+    }
+}
+
+/// What a track goes by in a list, and what tells it from another by that name. It goes
+/// by its language, as the lists of the programs people know have it; without one by its
+/// title, and without that by its place among its kind (`number`, from 1). The rest is
+/// what else is known: its title, whether it is forced or for who does not hear, how many
+/// channels, what kind it is, and that it is a file of its own.
+pub(crate) fn named(track: &Track, number: usize) -> (String, Option<String>) {
+    let title = track.title.as_deref().map(str::trim);
+    let title = title.filter(|title| !title.is_empty());
+    let (name, title) = match (spoken(track.language.as_deref()), title) {
+        // A title that only says the language again says nothing.
+        (Some(language), title) => (
+            language.to_owned(),
+            title.filter(|title| !title.eq_ignore_ascii_case(language)),
+        ),
+        (None, Some(title)) => (title.to_owned(), None),
+        (None, None) => (format!("Track {number}"), None),
+    };
+    let notes = track.notes;
+    let mut rest: Vec<String> = title.map(str::to_owned).into_iter().collect();
+    rest.extend(notes.forced.then(|| "Forced".to_owned()));
+    rest.extend(notes.hearing_impaired.then(|| "SDH".to_owned()));
+    rest.extend(notes.channels.and_then(channels));
+    let codec = track
+        .codec
+        .as_deref()
+        .filter(|codec| !codec.trim().is_empty());
+    rest.extend(codec.map(format));
+    rest.extend(notes.external.then(|| "External".to_owned()));
+    (name, (!rest.is_empty()).then(|| rest.join(" · ")))
+}
+
+/// The same of what a server calls a stream: its words for the language, the format and
+/// the rest, with a dash between them. The language goes out in front, by the name the
+/// lists here have for it, a format by what people call it, and that a file calls the
+/// stream its default is left out: which one plays is what the list shows.
+pub fn told(words: &str, code: Option<&str>) -> (String, Option<String>) {
+    let Some(language) = spoken(code) else {
+        return (words.to_owned(), None);
+    };
+    let rest = words.split(" - ").map(str::trim);
+    let rest: Vec<&str> = rest
+        .filter(|part| !part.is_empty())
+        .filter(|part| {
+            !["default", language]
+                .iter()
+                .any(|word| part.eq_ignore_ascii_case(word))
+        })
+        .map(|part| known(part).unwrap_or(part))
+        .collect();
+    (
+        language.to_owned(),
+        (!rest.is_empty()).then(|| rest.join(" · ")),
+    )
+}
+
+/// A track in one line, for saying which is on: its name, and its title where it has one
+/// of its own.
 pub(crate) fn label(track: &Track, number: usize) -> String {
-    let said = |text: &Option<String>| text.clone().filter(|text| !text.trim().is_empty());
-    let named = said(&track.language).map(|code| language(&code).to_owned());
-    match (said(&track.title), named) {
-        (Some(title), Some(language)) => format!("{title} ({language})"),
-        (Some(only), None) | (None, Some(only)) => only,
-        (None, None) => format!("Track {number}"),
+    let (name, _) = named(track, number);
+    let title = track.title.as_deref().map(str::trim);
+    match title.filter(|title| !title.is_empty() && !title.eq_ignore_ascii_case(&name)) {
+        Some(title) => format!("{name} ({title})"),
+        None => name,
     }
 }
 
@@ -116,6 +221,7 @@ mod tests {
             title: None,
             language: None,
             codec: None,
+            notes: Default::default(),
             selected,
         }
     }
@@ -138,7 +244,42 @@ mod tests {
         one.language = Some("por".to_owned());
         assert_eq!(label(&one, 2), "Portuguese");
         one.title = Some("Commentary".to_owned());
-        assert_eq!(label(&one, 2), "Commentary (Portuguese)");
+        assert_eq!(label(&one, 2), "Portuguese (Commentary)");
+        // In a list: the language, and beside it what tells it from another in it.
+        one.codec = Some("ac3".to_owned());
+        one.notes.channels = Some(6);
+        let (name, rest) = named(&one, 2);
+        assert_eq!(name, "Portuguese");
+        assert_eq!(rest.as_deref(), Some("Commentary · 5.1 · Dolby Digital"));
+        let mut words = track(3, TrackKind::Subtitle, false);
+        words.language = Some("eng".to_owned());
+        words.title = Some("English".to_owned());
+        words.codec = Some("subrip".to_owned());
+        words.notes.hearing_impaired = true;
+        words.notes.external = true;
+        let (name, rest) = named(&words, 1);
+        assert_eq!(name, "English");
+        assert_eq!(rest.as_deref(), Some("SDH · SRT · External"));
+        // A language nobody said is no name: the title is, or the place.
+        words.language = Some("und".to_owned());
+        words.title = None;
+        assert_eq!(named(&words, 4).0, "Track 4");
+        // What a server calls a stream, its language out in front.
+        assert_eq!(
+            told("Arabic - SUBRIP - External", Some("ara")),
+            ("Arabic".to_owned(), Some("SRT · External".to_owned()))
+        );
+        assert_eq!(
+            told("Director - English - AAC - Stereo - Default", Some("eng")),
+            (
+                "English".to_owned(),
+                Some("Director · AAC · Stereo".to_owned())
+            )
+        );
+        assert_eq!(
+            told("Whatever it is", None),
+            ("Whatever it is".to_owned(), None)
+        );
         // Either form of the three letters, the two, and whatever case; one nobody knows
         // stays as it is.
         assert_eq!(language("ger"), "German");
