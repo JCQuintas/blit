@@ -1,0 +1,5 @@
+# An image is made of the page as built and of what nginx is told
+# (tools/package/web/Dockerfile). Nothing else is sent to whatever builds it.
+*
+!target/web
+!tools/package/web/nginx.conf

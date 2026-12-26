@@ -52,6 +52,29 @@ Some of what a browser offers it offers only to pages that came over `https` or 
 `localhost`: keeping the display on while something plays is one. The page does without
 where that is refused.
 
+## As a container
+
+A release also sends the page as an image with nginx in it (docs/decisions/0079), for
+whoever has no web server and runs things in containers:
+
+```sh
+podman run -d --name blitfin -p 8080:80 ghcr.io/jcquintas/blitfin     # or docker
+# then open http://localhost:8080/
+```
+
+`latest` is the last release, and each has its version for a tag (`:<version>`). It is the page
+and nothing else: it knows of no Jellyfin server, keeps nothing, and needs no folder and
+no setting. The two points above hold for it as for any other place the page is handed
+out from: with the server behind `https`, put the container behind the same proxy. A newer
+image is taken by the browser at its next visit, with nothing to clear.
+
+To make the image from a checkout, from the repository's root:
+
+```sh
+web/build.sh
+podman build -f tools/package/web/Dockerfile -t blitfin .
+```
+
 ## What the address can say
 
 What the desktop program takes on its command line, the page takes in its address, without

@@ -48,6 +48,11 @@ Jellyfin client on GPUI (desktop + web).
 - `tools/package/windows.ps1 -Mpv <folder>`: on Windows, makes a folder and a zip of each
   program under `target\package\`, libmpv inside, from the folder mpv's own libmpv for
   Windows was unpacked into (docs/decisions/0060; `-Only blit`, `-DebugBuild`).
+- `tools/package/web/`: Blitfin's page as a container image, the files of `target/web` on
+  nginx (docs/decisions/0079; `Dockerfile`, `nginx.conf`, and `.dockerignore` at the root,
+  which says what a builder is sent). After `web/build.sh`, from the root:
+  `podman build -f tools/package/web/Dockerfile -t blitfin .` A release sends it to
+  `ghcr.io/jcquintas/blitfin` (the job `image` of the release workflow).
 - `.changeset/`, `package.json`, `tools/release/version.mjs`, `.github/workflows/release.yml`:
   how a release is made (docs/decisions/0061). A change that somebody using the programs
   would notice comes with a file in `.changeset/` (`npx changeset` after `npm ci`, or by

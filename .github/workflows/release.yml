@@ -218,3 +218,48 @@ jobs:
           cat SHA256SUMS
           gh release upload "v$(node -p "require('$GITHUB_WORKSPACE/package.json').version")" ./* \
             --repo "$GITHUB_REPOSITORY" --clobber
+
+  # Blitfin's page with something to hand it out (docs/decisions/0079): the files the job
+  # above built, on nginx. Nothing is built in the image, so it is made for two processors
+  # on this one, with nothing run for the other. It goes to the packages of whoever owns
+  # this repository, as `blitfin`, under the version and under `latest`. Only once the
+  # release is made, and nothing waits for it: failing here leaves the release whole, and
+  # run again it sends the same image anew.
+  #
+  # Docker's own tools as the runner has them, and no action: this job holds a token that
+  # may write packages.
+  image:
+    needs: [select-mode, publish]
+    if: github.event_name == 'push' && needs.select-mode.outputs.mode == 'publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-web
+          path: ${{ runner.temp }}/web
+      - run: |
+          mkdir -p target
+          tar -xzf "$RUNNER_TEMP"/web/*.tar.gz -C target
+          test -f target/web/index.html
+      - env:
+          TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          # A name there is in small letters, whatever the owner's are.
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/blitfin"
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # A builder that makes an image for more than this machine's processor.
+          docker buildx create --use
+          docker buildx build --file tools/package/web/Dockerfile \
+            --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.version=$version" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$image:$version" --tag "$image:latest" \
+            --push .

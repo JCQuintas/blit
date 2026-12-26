@@ -853,6 +853,22 @@ a browser does.
 - [ ] Blit's Settings, "Subtitles": the line stands on a picture, a road under a bright
   sky. Blitfin's: that one for a moment at most, then one of the user's own.
 
+## The page as a container image (0079)
+
+Made and tried with podman on one machine, from a page built for trying. The release's
+job has not run, and nothing was ever sent to ghcr.io.
+
+- [ ] After the first release with an image: the job `image` of the release's run is
+  green, and the account's packages have `blitfin` with the version and `latest`.
+- [ ] That package made public, once (its settings, "Change visibility"): it is private
+  when first sent, and cannot be made private again afterwards.
+- [ ] From another machine: `podman run -d -p 8080:80 ghcr.io/jcquintas/blitfin`, then
+  `http://localhost:8080/` shows the form to sign in, and signing in to a server on
+  `http://` works and plays.
+- [ ] The same on a machine with an ARM processor (a Raspberry Pi, a Mac).
+- [ ] After a later release: pull, start anew, open the page: it is the new one, with
+  nothing cleared in the browser.
+
 ## The selection is where the pointer is (0074)
 
 Seen in pictures of the page in a browser without a window (home's cards, the list under
