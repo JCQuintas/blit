@@ -199,7 +199,11 @@ of a television.
 
 The package is one for trying: signed with a key the script makes at its first run
 (`target/package/android-debug.keystore`), so one from another machine does not install
-over it. `node web/look.mjs --touch --size=915x412` shows the page as a phone has it,
+over it. A release's is made by `tools/package/android.sh --release`, signed with the key
+in the file `ANDROID_KEYSTORE` names (its password in `ANDROID_KEYSTORE_PASSWORD`), and
+cannot be looked into; `ANDROID_API=36` before either names the version of Android it is
+made for, where the SDK has several (docs/decisions/0082, which also says how the key is
+made). `node web/look.mjs --touch --size=915x412` shows the page as a phone has it,
 without one.
 
 ## Before a commit

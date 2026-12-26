@@ -186,12 +186,70 @@ jobs:
           path: target/package/*.tar.gz
           if-no-files-found: error
 
+  # Blitfin's page inside an app for Android (docs/decisions/0080, 0082): the page the job
+  # above built, put into a package with the SDK the runner has, and no Gradle. Signed with
+  # the key kept among this repository's secrets. Where there is none (a pull request from
+  # somewhere else, or before the key was made) it is signed with a key made on the spot:
+  # such a package is for trying, is kept under another name, and goes into no release.
+  android:
+    needs: [select-mode, web]
+    if: needs.select-mode.outputs.mode == 'publish' || github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # No runner has run this job yet. Until one has, failing here holds no release back:
+    # the release is made without this package, and the run says what went wrong. To be
+    # taken out after the first release that went through it.
+    continue-on-error: true
+    permissions:
+      contents: read
+    env:
+      # The version of Android the package is made for: raised here, on purpose, and
+      # not by a runner that comes with a newer one.
+      ANDROID_API: 36
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-web
+          path: ${{ runner.temp }}/web
+      - run: |
+          mkdir -p target
+          tar -xzf "$RUNNER_TEMP"/web/*.tar.gz -C target
+      # The runner has an SDK and a JDK. The newest of its tools will do; the version of
+      # Android is the one named above, fetched only where the runner has it not.
+      - run: |
+          [ -d "$ANDROID_HOME/platforms/android-$ANDROID_API" ] ||
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-$ANDROID_API" > /dev/null
+      - id: package
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            ANDROID_KEYSTORE="$RUNNER_TEMP/release.keystore" tools/package/android.sh --release
+            rm "$RUNNER_TEMP/release.keystore"
+            echo "kind=package" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No signing key among the secrets (ANDROID_KEYSTORE): this package is for trying and goes into no release."
+            tools/package/android.sh
+            echo "kind=trial" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          # `package-`, and the release takes it; `trial-`, and it does not.
+          name: ${{ steps.package.outputs.kind }}-android
+          path: target/package/*.apk
+          if-no-files-found: error
+
   # Only once every package is there. Changesets' action tags the version (`v<version>`:
   # the package is private, so that is all its `publish` does) and makes the release, with
   # what CHANGELOG.md says of the version. The files follow at once. Run again after a
   # failure, the action finds the tag and does nothing, and the files are sent anew.
   publish:
-    needs: [select-mode, macos, windows, flatpak, web]
+    needs: [select-mode, macos, windows, flatpak, web, android]
     if: github.event_name == 'push' && needs.select-mode.outputs.mode == 'publish'
     runs-on: ubuntu-24.04
     permissions:

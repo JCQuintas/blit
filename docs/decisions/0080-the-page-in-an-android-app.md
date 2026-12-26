@@ -52,7 +52,8 @@ android sdk here".
 - **What the page keeps is not backed up** by the system: the server's token is in it.
 - **A package for trying**: signed with a key made where it is built, and open to a
   computer's browser to look into (`chrome://inspect`). It is in no release and on no
-  store. A release wants a key that is kept, which is the owner's to make and to keep.
+  store. A release wants a key that is kept, which is the owner's to make and to keep
+  (since: 0082, which has a release make the package once that key is there).
 - `PRODUCT.md` says phones and televisions now, by this app.
 - **`node web/look.mjs --touch`** is the page as a phone's browser has it, with `tap:`
   and `swipe:` for a finger. The browser itself is run at a phone's dots to a pixel: only
