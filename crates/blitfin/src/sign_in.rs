@@ -251,6 +251,10 @@ pub(crate) struct SignInForm {
     /// Which of what is offered the keys are on, counted through both; `None` while they
     /// are on a field.
     picking: Option<usize>,
+    /// Which of the two buttons under the fields the keys are on, the one that sends the
+    /// form off or the one for a code: the ways to move go on to them from the last
+    /// field, for whoever has no key for the second (docs/decisions/0081).
+    button: Option<usize>,
     /// Listens for servers while they have time to answer.
     _looking: Option<Task<()>>,
     focus: FocusHandle,
@@ -268,7 +272,7 @@ impl SignInForm {
             // What is typed is for a field, wherever the keys were, and takes back what
             // was said to be wrong.
             cx.subscribe(&field, |this, _, _: &Changed, cx| {
-                (this.problem, this.picking) = (None, None);
+                (this.problem, this.picking, this.button) = (None, None, None);
                 cx.notify();
             })
             .detach();
@@ -293,6 +297,7 @@ impl SignInForm {
             kept: Vec::new(),
             nearby: Vec::new(),
             picking: None,
+            button: None,
             _looking: None,
             focus: cx.focus_handle(),
         }
@@ -430,6 +435,7 @@ impl SignInForm {
         let about = plainly(&problem, &self.text(ADDRESS, cx)).0;
         (self.busy, self.problem, self.code) = (false, Some(problem), None);
         (self.current, self.picking) = (about.unwrap_or(PASSWORD), None);
+        self.button = None;
         cx.notify();
     }
 
@@ -459,6 +465,8 @@ impl SignInForm {
             self.problem,
             if self.keyboard.is_some() {
                 format!(" keyboard=open field={}", self.current)
+            } else if let Some(button) = self.button {
+                format!(" button={}", ["submit", "with-code"][button.min(1)])
             } else if self.code.is_some() {
                 " code=shown".to_owned()
             } else {
@@ -505,16 +513,26 @@ impl SignInForm {
         }
     }
 
-    /// From field to field and round, by way of the row of what is offered if there is one:
-    /// it is above the first field.
+    /// From one stop to the next and round, as they stand from the top: the row of what is
+    /// offered, if there is one, as one stop; the fields; the two buttons. With the board
+    /// of keys on screen there are the fields only.
     fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let count = self.fields.len();
-        let row = self.offers() > 0 && self.keyboard.is_none();
-        let edge = if forward { count - 1 } else { ADDRESS };
-        match self.picking.take() {
-            Some(_) => self.current = if forward { ADDRESS } else { count - 1 },
-            None if row && self.current == edge => self.picking = Some(0),
-            None => self.current = (self.current + if forward { 1 } else { count - 1 }) % count,
+        let fields = self.fields.len();
+        let board = self.keyboard.is_some();
+        let row = usize::from(self.offers() > 0 && !board);
+        let count = row + fields + if board { 0 } else { 2 };
+        let at = match (self.picking.take(), self.button.take()) {
+            (Some(_), _) => 0,
+            (None, Some(button)) => row + fields + button,
+            (None, None) => row + self.current,
+        };
+        let to = (at + if forward { 1 } else { count - 1 }) % count;
+        if to < row {
+            self.picking = Some(0);
+        } else if to < row + fields {
+            self.current = to - row;
+        } else {
+            self.button = Some(to - row - fields);
         }
         cx.notify();
     }
@@ -526,7 +544,7 @@ impl SignInForm {
             return;
         }
         // What is typed is for a field, wherever the keys were.
-        (self.picking, self.problem) = (None, None);
+        (self.picking, self.button, self.problem) = (None, None, None);
         self.fields[self.current].update(cx, |field, cx| field.insert(text, cx));
         cx.notify();
     }
@@ -534,7 +552,7 @@ impl SignInForm {
     /// Whether the field the keys are on is to have them itself: nothing else here does.
     fn in_field(&self) -> bool {
         let elsewhere = self.picking.is_some() || self.keyboard.is_some() || self.code.is_some();
-        !self.busy && !elsewhere
+        !self.busy && !elsewhere && self.button.is_none()
     }
 
     /// Shows the password as it is, or hides it again.
@@ -604,14 +622,35 @@ impl SignInForm {
     /// Enter, and a controller's button for sending off: on something that is offered they
     /// take it.
     fn accept(&mut self, cx: &mut Context<Self>) {
-        match self.picking {
-            Some(index) => self.pick(index, cx),
-            None => self.submit(cx),
+        match (self.picking, self.button) {
+            (Some(index), _) => self.pick(index, cx),
+            // The button for a code, while the keys are on it.
+            (None, Some(1)) => self.by_code(cx),
+            (None, None) => {
+                // From a field with an empty one after it, on to that one, and nothing is
+                // said to be missing: a keyboard on screen has this for its key to go on
+                // (docs/decisions/0081). From the last, or with the rest filled in, in.
+                let after = (self.current + 1..=PASSWORD)
+                    .find(|field| self.text(*field, cx).is_empty())
+                    .filter(|_| !self.busy);
+                match after {
+                    Some(field) => {
+                        (self.current, self.problem) = (field, None);
+                        cx.notify();
+                    }
+                    None => self.submit(cx),
+                }
+            }
+            _ => self.submit(cx),
         }
     }
 
     /// A controller's button for typing: the board of keys, or what is offered there.
     fn keys(&mut self, cx: &mut Context<Self>) {
+        // On a button it presses that.
+        if self.button.is_some() {
+            return self.accept(cx);
+        }
         match self.picking {
             Some(index) => self.pick(index, cx),
             None if !self.busy => {
@@ -658,7 +697,7 @@ impl SignInForm {
         // Typing goes to this field, also while something offered is lit; enter does not
         // then, and the ring is the offer's.
         let current = index == self.current && !self.busy;
-        let ringed = current && self.picking.is_none();
+        let ringed = current && self.picking.is_none() && self.button.is_none();
         // What went wrong is said under the field it is about.
         let address = self.text(ADDRESS, cx);
         let said = self
@@ -805,6 +844,9 @@ impl SignInForm {
 
 /// A window at least this wide has, beside the form, what the program is for.
 const WALL_FROM: f32 = 760.;
+/// And one lower than this has room for one field only: what a keyboard on screen leaves
+/// of a television's 540, or of a phone held sideways.
+const ONE_FIELD_UNDER: f32 = 360.;
 
 impl Render for SignInForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -821,11 +863,12 @@ impl Render for SignInForm {
         }
         let (off, current) = (self.busy || self.code.is_some(), self.current);
         let picking = self.picking.is_some();
+        let on_a_field = !picking && self.button.is_none();
         for (index, field) in self.fields.iter().enumerate() {
             field.update(cx, |field, cx| {
                 field.turn_off(off, cx);
                 // Where the next character goes shows while the keys are elsewhere too.
-                field.hold_caret(index == current && !picking, cx);
+                field.hold_caret(index == current && on_a_field, cx);
             });
         }
         let fields: Vec<_> = (0..self.fields.len())
@@ -840,7 +883,23 @@ impl Render for SignInForm {
         // and the button says that the form was sent off.
         let wrong = unplaced.is_some();
         let note = unplaced.unwrap_or_default();
-        let typing = self.keyboard.is_some();
+        // What the system's keyboard leaves of the window. A browser on a phone keeps the
+        // page as high as it was and says which part of it still shows: the form is laid
+        // out in that part, or the field typed into is under the keyboard.
+        let all = window.viewport_size().height;
+        let seen = window.visual_viewport_bounds();
+        let (above, below) = if seen.size.height > px(0.) {
+            (seen.top().max(px(0.)), (all - seen.bottom()).max(px(0.)))
+        } else {
+            (px(0.), px(0.))
+        };
+        // The board of keys takes most of the window while it is there. So does the
+        // system's own keyboard on a screen no higher than a television's, or a phone's
+        // on its side: what is left over it has room for the one field that is typed
+        // into and for nothing else.
+        let height = f32::from(all - above - below) / size::times(window);
+        let board = self.keyboard.is_some();
+        let typing = board || height < ONE_FIELD_UNDER;
         let kind = cx
             .try_global::<pad::InUse>()
             .map_or(pad::Kind::default(), |in_use| in_use.0);
@@ -867,6 +926,8 @@ impl Render for SignInForm {
                     .flatten(),
             )
             .on_click(cx.listener(|this, _, _, cx| this.submit(cx)));
+        let on_button = |button| self.button == Some(button) && !self.busy;
+        let submit = parts::ringed(submit, on_button(0), 8.);
         let soft = rgb(theme::TEXT_SOFT);
         let quiet = rgb(theme::TEXT_QUIET);
         let with_code = parts::button("with-code", Fill::Plain)
@@ -876,6 +937,7 @@ impl Render for SignInForm {
             .child("Use a code from another device")
             .children(legend::press(pad::Button::North, cx))
             .on_click(cx.listener(|this, _, _, cx| this.by_code(cx)));
+        let with_code = parts::ringed(with_code, on_button(1), 8.);
         let rule = || div().flex_1().h(px(1.)).bg(rgb(theme::LINE));
         let or = div()
             .flex()
@@ -1043,7 +1105,6 @@ impl Render for SignInForm {
                 .child(div().flex_1().flex().justify_end().children(sizing))
         });
         // A window no higher than the least one has no room for all the form says.
-        let height = f32::from(window.viewport_size().height) / size::times(window);
         let low = height < 600.;
         let form = div()
             .w_full()
@@ -1144,6 +1205,8 @@ impl Render for SignInForm {
         });
         div()
             .size_full()
+            .pt(above)
+            .pb(below)
             .relative()
             .flex()
             .flex_col()
@@ -1152,7 +1215,7 @@ impl Render for SignInForm {
             .track_focus(&self.focus)
             .key_context(if coded {
                 WAITING
-            } else if typing {
+            } else if board {
                 TYPING
             } else {
                 CONTEXT
@@ -1535,6 +1598,59 @@ mod tests {
         cx.simulate_keystrokes("padaccept padaccept padback");
         assert!(cx.debug_bounds("keyboard").is_none());
         assert_eq!(fields(&view, cx), ["", "q", ""]);
+    }
+
+    #[gpui::test]
+    fn the_ways_to_move_go_on_to_the_two_buttons_and_enter_presses_them(cx: &mut TestAppContext) {
+        let (view, sent, cx) = form("http://a.b", "n", cx);
+        let asked: Rc<RefCell<Vec<String>>> = Rc::default();
+        let heard = asked.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&view, move |_, asked: &ByCode, _| {
+                heard.borrow_mut().push(asked.address.clone());
+            })
+            .detach();
+        });
+        let on = |cx: &mut VisualTestContext| view.read_with(cx, |form, _| form.button);
+
+        // From the last field to the button that sends off, to the one for a code, and
+        // round to the first field; and back the same way.
+        assert_eq!(on(cx), None);
+        cx.simulate_keystrokes("down");
+        assert_eq!(on(cx), Some(0));
+        cx.simulate_keystrokes("down");
+        assert_eq!(on(cx), Some(1));
+        cx.simulate_keystrokes("down");
+        assert_eq!(on(cx), None);
+        assert_eq!(view.read_with(cx, |form, _| form.current), ADDRESS);
+        cx.simulate_keystrokes("up up");
+        assert_eq!(on(cx), Some(0));
+        // What is typed is still for the field the keys were on last, and takes them
+        // back to it.
+        cx.simulate_keystrokes("x");
+        assert_eq!(on(cx), None);
+        assert_eq!(fields(&view, cx), ["http://a.bx", "n", ""]);
+        // Enter on the button for a code asks for one; nothing was sent off.
+        cx.simulate_keystrokes("up enter");
+        assert_eq!(*asked.borrow(), ["http://a.bx"]);
+        assert!(sent.borrow().is_empty());
+    }
+
+    #[gpui::test]
+    fn enter_goes_on_to_the_next_empty_field_before_it_sends_off(cx: &mut TestAppContext) {
+        let (view, sent, cx) = form("", "", cx);
+        let at = |cx: &mut VisualTestContext| {
+            view.read_with(cx, |form, _| (form.current, form.problem.clone()))
+        };
+        // On to the name, and nothing is said to be missing.
+        cx.simulate_keystrokes("a . b enter");
+        assert_eq!(at(cx), (USER, None));
+        cx.simulate_keystrokes("n enter");
+        assert_eq!(at(cx), (PASSWORD, None));
+        assert!(sent.borrow().is_empty());
+        // From the last field it is sent off, with no password too.
+        cx.simulate_keystrokes("enter");
+        assert_eq!(sent.borrow().len(), 1);
     }
 
     #[gpui::test]

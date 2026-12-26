@@ -30,7 +30,12 @@ actions!(
         ListMore,
         Skip,
         Slower,
-        Faster
+        Faster,
+        ToBar,
+        BarLeft,
+        BarRight,
+        BarPress,
+        BarLeave
     ]
 );
 
@@ -103,6 +108,9 @@ pub(crate) const CONTEXT: &str = "Player";
 pub(crate) const LIST_CONTEXT: &str = "PlayerList";
 /// And while a stretch of what plays can be skipped: the player's, and one thing more.
 pub(crate) const SKIP_CONTEXT: &str = "Player Skippable";
+/// And while the keys are on the bar's buttons (docs/decisions/0081): the player's, with
+/// the ways to move going along the bar.
+pub(crate) const BAR_CONTEXT: &str = "Player OnBar";
 
 pub(crate) fn bind(cx: &mut App) {
     let context = Some(CONTEXT);
@@ -130,6 +138,15 @@ pub(crate) fn bind(cx: &mut App) {
         KeyBinding::new("p", PreviousItem, context),
         // Closes a menu, leaves full screen, or goes back to where the player was opened from.
         KeyBinding::new("escape", Back, context),
+        // Onto the bar's buttons, for whoever has no key for what they do.
+        KeyBinding::new("tab", ToBar, context),
+        // The keys a remote control or a keyboard has for what plays, as a browser names
+        // them, where it hands them to the page and does not keep them for itself.
+        KeyBinding::new("mediaplaypause", TogglePause, context),
+        KeyBinding::new("mediarewind", StepBack, context),
+        KeyBinding::new("mediafastforward", StepForward, context),
+        KeyBinding::new("mediatracknext", NextItem, context),
+        KeyBinding::new("mediatrackprevious", PreviousItem, context),
         // A controller's buttons (`crate::pad`). Its ways to move are the arrow keys above:
         // left and right through what plays, up and down for the volume.
         KeyBinding::new("padaccept", TogglePause, context),
@@ -160,6 +177,20 @@ pub(crate) fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("enter", Skip, skippable),
         KeyBinding::new("padaccept", Skip, skippable),
+    ]);
+    // After those two: on the bar the ways to move go along it, and what accepts presses
+    // the button they are on.
+    let bar = Some("Player && OnBar");
+    cx.bind_keys([
+        KeyBinding::new("left", BarLeft, bar),
+        KeyBinding::new("right", BarRight, bar),
+        KeyBinding::new("enter", BarPress, bar),
+        KeyBinding::new("padaccept", BarPress, bar),
+        KeyBinding::new("up", BarLeave, bar),
+        KeyBinding::new("down", ToBar, bar),
+        KeyBinding::new("tab", BarLeave, bar),
+        KeyBinding::new("escape", BarLeave, bar),
+        KeyBinding::new("padback", BarLeave, bar),
     ]);
     let list = Some(LIST_CONTEXT);
     cx.bind_keys([

@@ -61,11 +61,8 @@ android sdk here".
 
 ## Known to be missing
 
-- **A remote with arrows, a middle key and "back" reaches the cards, a page, playing,
-  pausing, seeking and the volume, and nothing else.** The player's lists, the list of
-  more, the search and Settings are on letters or on a controller's other buttons
-  (0035), which such a remote has not. That is to be designed, not mapped: what a
-  television's apps do there is looked up first.
+- ~~A remote with arrows, a middle key and "back" reaches the cards, a page, playing,
+  pausing, seeking and the volume, and nothing else.~~ Done since: 0081.
 - A row of cards does not move under a finger drawn along it: its two arrows do.
 - The player is the browser's (0055): what the device's WebView decodes plays as it is,
   the server converts the rest, and no sound is passed through.

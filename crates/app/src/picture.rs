@@ -71,6 +71,19 @@ pub fn toggle_fullscreen(_: &mut Window) {
     }
 }
 
+/// Whether there is such a thing here as filling the screen, and not: a page inside an
+/// app that has the whole screen already is not given it by the app, nor a page on a phone
+/// of Apple's.
+pub(crate) fn can_fullscreen() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    let can = web_sys::window()
+        .and_then(|window| window.document())
+        .is_some_and(|document| document.fullscreen_enabled());
+    #[cfg(not(target_arch = "wasm32"))]
+    let can = true;
+    can
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn is_fullscreen(window: &Window) -> bool {
     window.is_fullscreen()

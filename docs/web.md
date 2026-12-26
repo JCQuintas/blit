@@ -81,7 +81,9 @@ The same files go inside an app for Android phones and televisions, which shows 
 the system's WebView (docs/decisions/0080; `docs/building.md` says how it is made). The
 app stands in for the browser where a WebView has none of its own: it hands out the
 files as `http://localhost/` (safe by its name, and plain `http` as a server at home is),
-takes "back" for `escape`, and keeps the display on while something plays. The page learns of the app by `blitfinApp` on its
+takes "back" for `escape`, keeps the display on while something plays, makes room for
+the system's keyboard, and brings it for a remote's middle key on a field
+(docs/decisions/0081). The page learns of the app by `blitfinApp` on its
 window, and asks it one thing: to be left, when somebody goes back from home.
 
 ## What the address can say

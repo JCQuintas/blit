@@ -58,7 +58,8 @@ Jellyfin client on GPUI (desktop + web).
   televisions (docs/decisions/0080): `target/web` inside an app that shows it in the
   system's WebView (`tools/package/android/`: the manifest, `Main.java`, and `page.js`,
   which the app runs in the page). With a JDK (`JAVA_HOME`) and the SDK's own tools, no
-  Gradle; `docs/building.md` says what to install. It is in no release. It is tried on
+  Gradle; `docs/building.md` says what to install. It is in no release. There a remote's middle
+  key on a field brings the system's keyboard (docs/decisions/0081). It is tried on
   the SDK's emulator with `-no-window` (no window here, then), steered with `adb shell
   input` and looked at with `adb exec-out screencap -p`; the test server is
   `http://10.0.2.2:8096` from in there.
@@ -133,7 +134,11 @@ Jellyfin client on GPUI (desktop + web).
   `quit` can stand among them.
   The player's keys are in `crates/app/src/keys.rs`
   (docs/decisions/0018, 0032; `[` and `]` for slower and faster, and `shift-q` for the
-  list of options: docs/decisions/0063). Its lists (`shift-a` audio, `shift-s`
+  list of options: docs/decisions/0063). `tab` puts the keys on the bar's buttons
+  (docs/decisions/0081): `left` and `right` along it, `enter` presses the one they are
+  on, `up`, `tab` or `escape` is the picture again, and a run says `bar=<button>`.
+  Inside the app for Android `up` and `down` do what `tab` does and are not the volume
+  (`platform::own_volume`): a remote has nothing else. Its lists (`shift-a` audio, `shift-s`
   subtitles, `shift-q` options) are panels over the controls' right end
   (docs/decisions/0078): a track is named by its language, with the rest small under
   it (a number for a title is left out, and two that read the same are counted:
@@ -144,7 +149,11 @@ Jellyfin client on GPUI (desktop + web).
   switches "Pass sound through to a receiver" and "Picture in picture" (`t`, the
   window small above the others), and "Keyboard shortcuts". A run
   says `list=` with the row the keys are on. The
-  grid's keys are in `crates/blitfin/src/browse.rs`. There `m` opens
+  grid's keys are in `crates/blitfin/src/browse.rs`. `up` from its first row is on the
+  bar along the top (docs/decisions/0081; a run says `bar=home`, `bar=library-<n>`,
+  `bar=search`, `bar=more`): `left` and `right` along it, `enter` as a click, `down` or
+  `escape` back to the cards. On an item's page `left` and `right` go along its buttons
+  from its own card (`button=Watched`). There `m` opens
   the list of more (under the face at the top right, which is what to click for it), and `ctrl-shift-o` asks before it signs out, as `w` does on a series
   before it marks all of it: `down enter` after either (docs/decisions/0057). The list of
   more has "Settings" fourth from its end (`m end up up up enter`, or `cmd-,` from
@@ -168,7 +177,9 @@ Jellyfin client on GPUI (desktop + web).
   steps, docs/decisions/0058) and "Clear what is kept". A new setting is a row there, not
   a row of the list of more. The
   form to sign in has the size as `cmd--` and `cmd-=` (`ctrl` off macOS), and `cmd-e`
-  there shows the password.
+  there shows the password; `down` from its last field goes on to its two buttons
+  (`button=submit`, `button=with-code`), which `enter` presses. `enter` in a field goes
+  on to the next empty one, and signs in from the last.
   "Watch together" is the row before "Settings" (`m end up up up up
   enter`; docs/decisions/0071): the server's groups to join, after "Start a group". In a
   group it lists what to do about it ("Stay in the group", "Watch what the group plays"

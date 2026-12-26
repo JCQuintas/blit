@@ -497,6 +497,9 @@ struct Level {
     inside: usize,
     /// The episode of the page's series that comes next for the user: what enter plays.
     next: Option<MediaItem>,
+    /// Which of the page's buttons the keys are on, while the selection is on the page's
+    /// own card: the one enter is for, until left and right went to another.
+    act: Act,
     /// What the page's item is in, from the nearest out: the library that holds it among
     /// them, which the bar shows the user to be in.
     within: Vec<ItemId>,
@@ -537,6 +540,7 @@ impl Level {
             inside: 0,
             within: Vec::new(),
             next: None,
+            act: Act::Go,
             page_scroll: ScrollHandle::new(),
             rows: HashMap::new(),
             selected: 0,
@@ -738,8 +742,35 @@ fn credits(people: &[Person]) -> Vec<String> {
     .collect()
 }
 
-/// One of the things to do with what a page is about: a button there, for a pointer, which
-/// has no keys.
+/// Something in the bar along the top that the keys can be on (docs/decisions/0081), in
+/// the order they stand there: up from the first row leads onto it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BarItem {
+    Home,
+    /// A library by its name: home's card at that place.
+    Library(usize),
+    /// The sign of the group watched with.
+    Together,
+    Search,
+    /// The face: the list of what else there is.
+    More,
+}
+
+impl BarItem {
+    /// What a run names it by.
+    fn name(self) -> String {
+        match self {
+            Self::Home => "home".to_owned(),
+            Self::Library(at) => format!("library-{at}"),
+            Self::Together => "together".to_owned(),
+            Self::Search => "search".to_owned(),
+            Self::More => "more".to_owned(),
+        }
+    }
+}
+
+/// One of the things to do with what a page is about: a button there. Left and right go
+/// from one to the next while the selection is on the page's own card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Act {
     /// What enter does on the page's own card: play, go on, or go in.
@@ -1365,6 +1396,10 @@ pub(crate) struct Browse {
     /// The keys are in that field, not on what was found: left and right go through its
     /// text, and no card is lit (docs/decisions/0064).
     in_box: bool,
+    /// The keys are on the bar along the top, on this: no card is lit then either.
+    on_bar: Option<BarItem>,
+    /// As of the last render: the window has room for the libraries' names in the bar.
+    wide: bool,
     /// Where home, which is longer than a window, is scrolled to.
     home_scroll: ScrollHandle,
     /// An episode was picked, and the episodes of its series are being asked for.
@@ -1443,6 +1478,8 @@ impl Browse {
             width: 960.,
             reveal: false,
             focus: cx.focus_handle(),
+            on_bar: None,
+            wide: true,
         };
         this.reload(cx);
         // How libraries were shown last time, read out of the way.
@@ -2947,6 +2984,12 @@ impl Browse {
             .search
             .as_ref()
             .map_or_else(String::new, |term| format!(" search={term:?}{board}"));
+        // Where the keys are, while they are not on a card: on the bar, or on a button of
+        // a page that is not its first.
+        let bar = self.on_bar.map(|on| format!(" bar={}", on.name()));
+        let act = Some(self.lit_act()).filter(|act| *act != Act::Go);
+        let keys = bar.or_else(|| act.map(|act| format!(" button={act:?}")));
+        let search = format!("{search}{}", keys.unwrap_or_default());
         // A list that is open: its rows once it has them, and the one the keys are on.
         let list = self.choice.as_ref().map_or_else(String::new, |choice| {
             format!(" list={:?} row={}", choice.names(), choice.selected)
@@ -2994,8 +3037,9 @@ impl Browse {
         let columns = self.columns;
         let last = self.card_count().saturating_sub(1);
         let selected = index.min(last);
+        self.on_bar = None;
         let level = self.level_mut();
-        (level.selected, level.moved) = (selected, true);
+        (level.selected, level.moved, level.act) = (selected, true, Act::Go);
         if self.in_rows() {
             // A picture with words across the top, and under it a row to a section: the
             // row with the selected card comes into view, and the card within its row. At
@@ -3028,6 +3072,23 @@ impl Browse {
             }
             return;
         }
+        // Along the bar, and no further than its ends.
+        if let Some(on) = self.on_bar {
+            let items = self.bar_items();
+            let at = items.iter().position(|item| *item == on).unwrap_or(0);
+            let to = at
+                .saturating_add_signed(by)
+                .min(items.len().saturating_sub(1));
+            self.on_bar = items.get(to).copied();
+            return cx.notify();
+        }
+        // And along a page's buttons, from its own card.
+        let acts = self.acts();
+        if let Some(at) = acts.iter().position(|act| *act == self.lit_act()) {
+            let to = at.saturating_add_signed(by).min(acts.len() - 1);
+            self.level_mut().act = acts[to];
+            return cx.notify();
+        }
         let selected = self.level().selected;
         let target = selected.saturating_add_signed(by);
         // A row that goes sideways ends where its section does.
@@ -3043,7 +3104,18 @@ impl Browse {
         if self.choice.is_some() {
             return self.choice_move(down, cx);
         }
-        // Out of the search's field there is only down, to what was found.
+        // From the bar there is only down, to where the keys were.
+        if self.on_bar.is_some() {
+            if down {
+                self.on_bar = None;
+                cx.notify();
+            }
+            return;
+        }
+        // Out of the search's field: up is the bar, down what was found.
+        if !down && self.level().search.is_some() && self.in_box {
+            return self.onto_bar(cx);
+        }
         if self.leave_field(cx) {
             return;
         }
@@ -3068,13 +3140,120 @@ impl Browse {
                 let scroll = &self.level().page_scroll;
                 if down {
                     scroll.scroll_to_bottom();
-                } else {
+                } else if scroll.offset().y < px(0.) {
                     scroll.scroll_to_item(0);
+                } else {
+                    // At its top already: the bar is what is above.
+                    return self.onto_bar(cx);
                 }
                 self.reveal = true;
                 cx.notify();
             }
+            // Above the first row is the bar.
+            None if !down => self.onto_bar(cx),
             None => {}
+        }
+    }
+
+    /// The library the user is in, as the bar shows it. A page is in the library that
+    /// holds its item, wherever it was come to from; anything else is in the library that
+    /// was gone into.
+    fn here(&self) -> Option<&ItemId> {
+        let libraries = &self.levels[0].items;
+        let holds = |above: &&ItemId| libraries.iter().any(|library| library.id == **above);
+        let gone_into = self.levels.get(1).and_then(|level| level.parent.as_ref());
+        self.level().within.iter().find(holds).or(gone_into)
+    }
+
+    /// What the keys can be on in the bar, from left to right: the places by their names
+    /// where the window has room for them, then the signs, which a search has none of.
+    fn bar_items(&self) -> Vec<BarItem> {
+        let mut items = Vec::new();
+        if self.wide {
+            items.push(BarItem::Home);
+            items.extend((0..self.levels[0].items.len()).map(BarItem::Library));
+        }
+        if self.level().search.is_none() {
+            items.extend(self.watching.as_ref().map(|_| BarItem::Together));
+            items.extend([BarItem::Search, BarItem::More]);
+        }
+        items
+    }
+
+    /// Puts the keys on the bar: on where the user is, if that is named there.
+    fn onto_bar(&mut self, cx: &mut Context<Self>) {
+        let items = self.bar_items();
+        let libraries = &self.levels[0].items;
+        let here = if self.at_home() {
+            Some(BarItem::Home)
+        } else {
+            let at = self
+                .here()
+                .and_then(|here| libraries.iter().position(|library| library.id == *here));
+            at.map(BarItem::Library)
+        };
+        let here = here.filter(|here| items.contains(here));
+        self.on_bar = here.or_else(|| items.first().copied());
+        cx.notify();
+    }
+
+    /// Does what a click on the thing in the bar the keys are on does.
+    fn bar_pick(&mut self, cx: &mut Context<Self>) {
+        match self.on_bar.take() {
+            Some(BarItem::Home) => self.back_to(0, cx),
+            Some(BarItem::Library(at)) => self.go_to_library(at, cx),
+            Some(BarItem::Together) => self.choose(Pick::Group, cx),
+            Some(BarItem::Search) => self.search(cx),
+            Some(BarItem::More) => self.choose(Pick::Options, cx),
+            None => {}
+        }
+        cx.notify();
+    }
+
+    /// The pointer came over something in the bar: while the keys are on the bar, they
+    /// are on what the pointer is on.
+    fn point_at_bar(&mut self, item: BarItem, over: bool, cx: &mut Context<Self>) {
+        if over && self.on_bar.is_some_and(|on| on != item) {
+            self.on_bar = Some(item);
+            cx.notify();
+        }
+    }
+
+    /// The buttons of the page the user is on, while the selection is on the page's own
+    /// card: what left and right go along. None anywhere else.
+    fn acts(&self) -> Vec<Act> {
+        let level = self.level();
+        let own = level.about.is_some() && level.selected == 0 && self.on_bar.is_none();
+        let item = level.items.first().filter(|_| own);
+        item.map_or_else(Vec::new, |item| {
+            let acts = page_acts(item, level.next.as_ref());
+            acts.into_iter().map(|(act, _)| act).collect()
+        })
+    }
+
+    /// Which of those the keys are on: the first, where the one they were on is gone.
+    fn lit_act(&self) -> Act {
+        let acts = self.acts();
+        let kept = acts.contains(&self.level().act);
+        let first = acts.first().copied().unwrap_or(Act::Go);
+        if kept { self.level().act } else { first }
+    }
+
+    /// Does what a page's button does.
+    fn page_act(&mut self, act: Act, cx: &mut Context<Self>) {
+        match act {
+            Act::Go => self.open(0, false, cx),
+            Act::FromStart => self.open(0, true, cx),
+            Act::Watched | Act::Favourite => {
+                // The page's own item, wherever the selection is.
+                self.level_mut().selected = 0;
+                let mark = if act == Act::Watched {
+                    Mark::Watched
+                } else {
+                    Mark::Favourite
+                };
+                self.toggle(mark, cx);
+            }
         }
     }
 
@@ -3237,9 +3416,11 @@ impl Browse {
         if over {
             self.pointing = (index, self.ask_ahead(index, cx));
             // Not under a list or a question, which has the selection while it is there.
-            if self.choice.is_none() && self.level().selected != index {
+            let elsewhere = self.level().selected != index || self.on_bar.is_some();
+            if self.choice.is_none() && elsewhere {
+                self.on_bar = None;
                 let level = self.level_mut();
-                (level.selected, level.moved) = (index, true);
+                (level.selected, level.moved, level.act) = (index, true, Act::Go);
                 self.ask_about_selected(cx);
                 cx.notify();
             }
@@ -3600,8 +3781,8 @@ impl Browse {
 
     /// Back up one level. From home there is none: an app the page is shown in is told.
     fn back(&mut self, cx: &mut Context<Self>) {
-        // A list that is open goes first.
-        if self.choice.take().is_some() {
+        // A list that is open goes first, then the keys from the bar to where they were.
+        if self.choice.take().is_some() || self.on_bar.take().is_some() {
             return cx.notify();
         }
         if self.levels.len() > 1 {
@@ -3764,7 +3945,7 @@ impl Browse {
         let pictureless = picture.is_none();
         // While the keys are in the search's field, no card has them.
         let in_box = self.level().search.is_some() && self.in_box && self.keyboard.is_none();
-        let selected = index == self.level().selected && !in_box;
+        let selected = index == self.level().selected && !in_box && self.on_bar.is_none();
         let (progress, played) = (progress(item), item.user_data.played);
         let favourite = item.user_data.favorite;
         // Away from its season, an episode says which series it is of.
@@ -4584,7 +4765,9 @@ impl Browse {
         let acts = page_acts(item, next);
         let goes = acts.first().is_some_and(|(act, _)| *act == Act::Go);
         let plays = next.is_some() || !item.is_folder;
-        let buttons = acts.into_iter().enumerate().map(|(at, (act, says))| {
+        // The one the keys are on, while they are on the page's own card.
+        let keys_on = (!self.acts().is_empty()).then(|| self.lit_act());
+        let buttons = acts.into_iter().map(|(act, says)| {
             // A key is not written on what it does: only a controller's button is,
             // while one is in use.
             let (_, button) = act.press();
@@ -4633,21 +4816,23 @@ impl Browse {
             };
             let button = button
                 .debug_selector(|| name.to_owned())
-                .on_click(cx.listener(move |this, _, _, cx| match act {
-                    Act::Go => this.open(0, false, cx),
-                    Act::FromStart => this.open(0, true, cx),
-                    Act::Watched | Act::Favourite => {
-                        // The page's own item, wherever the selection is.
-                        this.level_mut().selected = 0;
-                        let mark = if act == Act::Watched {
-                            Mark::Watched
-                        } else {
-                            Mark::Favourite
-                        };
-                        this.toggle(mark, cx);
+                // The keys are on what the pointer is on.
+                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                    if *over && this.choice.is_none() {
+                        this.on_bar = None;
+                        let level = this.level_mut();
+                        (level.selected, level.act) = (0, act);
+                        cx.notify();
                     }
-                }));
-            parts::ringed(button, on_own && at == 0 && self.choice.is_none(), 8.)
+                }))
+                .on_click(cx.listener(move |this, _, _, cx| this.page_act(act, cx)));
+            let round = matches!(act, Act::Watched | Act::Favourite);
+            let radius = if round { parts::BUTTON / 2. } else { 8. };
+            parts::ringed(
+                button,
+                Some(act) == keys_on && self.choice.is_none(),
+                radius,
+            )
         });
         div()
             .pt(sized(8.))
@@ -4694,33 +4879,43 @@ impl Browse {
     /// the libraries to go to, the search, and who is signed in, which opens the list of
     /// what else there is. `solid` where cards go under it, and not a picture.
     fn bar(&self, wide: bool, solid: bool, cx: &mut Context<Self>) -> Div {
-        // A page is in the library that holds its item, wherever it was come to from;
-        // anything else is in the library that was gone into.
-        let libraries = &self.levels[0].items;
-        let holds = |above: &&ItemId| libraries.iter().any(|library| library.id == **above);
-        let gone_into = self.levels.get(1).and_then(|level| level.parent.as_ref());
-        let here = self.level().within.iter().find(holds).or(gone_into);
+        let here = self.here();
+        // What the keys are on has the line around it, and takes them from what they
+        // were on when the pointer comes over it.
+        let on = self.on_bar.filter(|_| self.choice.is_none());
+        let keyed = |item: BarItem, thing: Stateful<Div>, radius: f32| {
+            let thing = thing.on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                this.point_at_bar(item, *over, cx);
+            }));
+            parts::ringed(thing, on == Some(item), radius)
+        };
         // The libraries by name, as home has them: not in a window with no room for them.
         let places = wide.then(|| {
             let home = parts::place("at-home", "Home", self.at_home())
                 .debug_selector(|| "at-home".to_owned())
                 .on_click(cx.listener(|this, _, _, cx| this.back_to(0, cx)));
+            let home = keyed(BarItem::Home, home, 8.);
             let libraries = self.levels[0]
                 .items
                 .iter()
                 .enumerate()
                 .map(|(at, library)| {
-                    parts::place(
+                    let place = parts::place(
                         ("library", at),
                         library.name.clone(),
                         here == Some(&library.id),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| this.go_to_library(at, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.go_to_library(at, cx)));
+                    keyed(BarItem::Library(at), place, 8.)
                 });
+            // What does not fit is cut off; the line around the one the keys are on is
+            // not, which takes room around them all.
             div()
                 .flex_1()
                 .min_w_0()
                 .overflow_hidden()
+                .p(sized(8.))
+                .mx(sized(-8.))
                 .flex()
                 .items_center()
                 .gap(sized(4.))
@@ -4729,15 +4924,16 @@ impl Browse {
         });
         let searching = self.level().search.is_some();
         let search = (!searching).then(|| {
-            parts::sign("search", Icon::Search, 40.)
+            let search = parts::sign("search", Icon::Search, 40.)
                 .debug_selector(|| "search".to_owned())
-                .on_click(cx.listener(|this, _, _, cx| this.search(cx)))
+                .on_click(cx.listener(|this, _, _, cx| this.search(cx)));
+            keyed(BarItem::Search, search, 20.)
         });
         // Who is signed in: the way to the list of what else there is, where the ways out
         // are, and a stray click does not find them.
         let who = (!searching).then(|| {
             let face = parts::face(&self.connection.who().1, 36.);
-            div()
+            let who = div()
                 .id("more")
                 .debug_selector(|| "more".to_owned())
                 .relative()
@@ -4747,13 +4943,14 @@ impl Browse {
                 .hover(|style| style.opacity(0.85))
                 .active(|style| style.opacity(0.7))
                 .child(face.debug_selector(|| "signed-in".to_owned()))
-                .on_click(cx.listener(|this, _, _, cx| this.choose(Pick::Options, cx)))
+                .on_click(cx.listener(|this, _, _, cx| this.choose(Pick::Options, cx)));
+            keyed(BarItem::More, who, 8.)
         });
         // The group this user watches with, where there is one: that it is on, how many
         // are in it, and the way to what there is to do about it.
         let together = self.watching.as_ref().filter(|_| !searching);
         let together = together.map(|watching| {
-            div()
+            let together = div()
                 .id("together")
                 .debug_selector(|| "together".to_owned())
                 .flex_none()
@@ -4773,7 +4970,8 @@ impl Browse {
                         .font_weight(FontWeight::BOLD)
                         .child(watching.members.len().to_string()),
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.choose(Pick::Group, cx)))
+                .on_click(cx.listener(|this, _, _, cx| this.choose(Pick::Group, cx)));
+            keyed(BarItem::Together, together, 20.)
         });
         div()
             .absolute()
@@ -4851,7 +5049,7 @@ impl Browse {
         // What is searched for, as it is typed. Lit while the keys are its own, or the
         // board's that types into it.
         if self.level().search.is_some() {
-            let typing = self.in_box || self.keyboard.is_some();
+            let typing = (self.in_box || self.keyboard.is_some()) && self.on_bar.is_none();
             // Something to click that empties it, while there is something in it.
             let typed = !self.search_field.read(cx).text().is_empty();
             let clear = typed.then(|| {
@@ -5089,7 +5287,8 @@ impl Render for Browse {
         }
         // The keys are the field's own, or the grid's: whichever, while they are here at all.
         let typing = searching && self.keyboard.is_some();
-        let in_box = searching && self.in_box && !typing && self.choice.is_none();
+        let elsewhere = self.choice.is_some() || self.on_bar.is_some();
+        let in_box = searching && self.in_box && !typing && !elsewhere;
         let wanted = if in_box {
             self.search_field.read(cx).focus_handle()
         } else {
@@ -5121,6 +5320,7 @@ impl Render for Browse {
         }
         self.reveal_selected(window);
         let wide = width >= NARROW;
+        self.wide = wide;
         // Home and a page begin under the bar with a picture; the rest with a name.
         let in_rows = self.pictured();
         let nothing = self.nothing_yet();
@@ -5236,13 +5436,22 @@ impl Render for Browse {
                 if this.choice.is_some() {
                     return this.choice_pick(cx);
                 }
+                if this.on_bar.is_some() {
+                    return this.bar_pick(cx);
+                }
                 // Nothing to open, and something went wrong: asked again.
                 if this.card_count() == 0 && this.level().problem.is_some() {
                     return this.retry(cx);
                 }
                 // Out of the search's field first: no card was lit to open.
-                if !this.leave_field(cx) {
+                if this.leave_field(cx) {
+                    return;
+                }
+                // On a page's own card, the button the keys are on.
+                if this.acts().is_empty() {
                     this.open(this.level().selected, false, cx);
+                } else {
+                    this.page_act(this.lit_act(), cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &OpenFromStart, _, cx| {

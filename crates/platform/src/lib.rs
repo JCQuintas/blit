@@ -20,3 +20,15 @@ pub fn leave() {
         js::call(&app, "leave", &[]);
     }
 }
+
+/// Whether how loud things are is the device's own to set, with keys of its own for it:
+/// in that app, on a phone or a television. What is steered there may be a remote
+/// control, which has its arrows, one button to accept and one to go back, and no other
+/// (docs/decisions/0081): its arrows are not spent on the volume.
+pub fn own_volume() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    let own = web_sys::window().is_some_and(|window| js::part(&window, "blitfinApp").is_some());
+    #[cfg(not(target_arch = "wasm32"))]
+    let own = false;
+    own
+}

@@ -68,7 +68,9 @@ Jellyfin code.
   between runs but how loud it plays.
 - **Both**: every screen, list and action is reachable with a game controller, with the
   keyboard and with a pointer, and each screen says what the keys or buttons do there
-  (`docs/decisions/0035`, `0057`). Everything can be drawn bigger in six steps, the
+  (`docs/decisions/0035`, `0057`). Blitfin's are reachable with four arrows, a key to
+  accept and one to go back as well, which is all a television's remote has
+  (`docs/decisions/0081`). Everything can be drawn bigger in six steps, the
   subtitles apart (`docs/decisions/0058`).
 - **Licence**: GPL-3.0-or-later.
 - **Not planned**: live television and recording, books, comics.

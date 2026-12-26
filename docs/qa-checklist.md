@@ -888,9 +888,39 @@ and the pretend ones ran without sound.
   socket, over `ws://` from a safe page).
 - [ ] On a television: the app is among the launcher's, with its banner. A remote's
   arrows move, its middle key opens and pauses, "back" goes back and from home leaves.
-- [ ] On a television: the form to sign in can be filled in with the remote.
+- [ ] On a television: the form to sign in can be filled in with the remote (0081, below).
 - [ ] A game controller on either: the page takes it as a controller (its line of
   buttons shows), and nothing moves twice for one press.
+
+## A remote control reaches everything (0081)
+
+Seen in a browser without a window and on the SDK's pretend television, with keys sent
+to it as a remote's. No real remote has been held.
+
+- [ ] On a television, the form: the middle key on a field brings the television's own
+  keyboard, which the remote works; what is typed arrives; the field typed into stands
+  alone over it; the keyboard's key for going on goes to the next field, and signs in
+  from the last; "back" puts it away.
+- [ ] On a phone: no field is under the keyboard, upright or held wide, on the form
+  and in the search. On a phone with Android before 15 too.
+- [ ] Down from the password: "Sign in" and "Use a code from another device" get the
+  white line in turn, and the middle key presses the one it is on.
+- [ ] Home: `up` from the first row puts the line on "Home" in the bar. Along it to a
+  library, the search and the face; the middle key opens each; `down` and "back" return
+  to the card.
+- [ ] From the face: Settings, watching together, switching user and signing out, all
+  with the arrows.
+- [ ] A page: `right` from its first button to the tick and the heart, and the middle
+  key sets and unsets them.
+- [ ] The player: `down` puts the line on the button to pause. Along the bar to
+  subtitles, audio and the options; their lists open, pick and close with the arrows,
+  and the line is on their button afterwards. `up` is the picture again, where `left`
+  and `right` seek.
+- [ ] A remote's keys for play, rewind and forward do that, once.
+- [ ] On a desk, in the player: `tab` puts the line on the bar, and `up` and `down` are
+  still the volume while it is not there.
+- [ ] A phone held upright, in the player: the options begin with "Subtitles" and
+  "Audio" where what plays has them.
 
 ## The selection is where the pointer is (0074)
 

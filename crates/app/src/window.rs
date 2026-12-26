@@ -444,6 +444,49 @@ impl Menu {
     }
 }
 
+/// A button of the bar along the bottom, in the order they stand there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum BarButton {
+    Previous,
+    Rewind,
+    Pause,
+    Forward,
+    Next,
+    Mute,
+    Subtitles,
+    Audio,
+    Options,
+    Fullscreen,
+}
+
+impl BarButton {
+    /// What a test finds it by, and a run names it by.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Previous => "previous",
+            Self::Rewind => "rewind",
+            Self::Pause => "pause",
+            Self::Forward => "forward",
+            Self::Next => "next",
+            Self::Mute => "mute",
+            Self::Subtitles => "subtitles",
+            Self::Audio => "audio",
+            Self::Options => "quality",
+            Self::Fullscreen => "fullscreen",
+        }
+    }
+
+    /// The list it opens, if it opens one.
+    fn list(self) -> Option<Menu> {
+        match self {
+            Self::Subtitles => Some(Menu::Tracks(TrackKind::Subtitle)),
+            Self::Audio => Some(Menu::Tracks(TrackKind::Audio)),
+            Self::Options => Some(Menu::Quality),
+            _ => None,
+        }
+    }
+}
+
 /// What a button that is only a picture is for, and its key: shown by the pointer that
 /// rests on it. The last says whether the button is in the bar along the bottom.
 struct Tip(&'static str, &'static str, bool);
@@ -669,6 +712,12 @@ pub struct PlayerView {
     /// The pointer is on the control bar, moving or not: what somebody is about to press
     /// is not taken away from under the pointer.
     on_bar: bool,
+    /// The button of the bar the keys are on, while they are on the bar and not on the
+    /// picture (docs/decisions/0081): for a remote control, which has arrows and no key
+    /// for a list.
+    bar_at: Option<BarButton>,
+    /// As of the last render: the window has room for all of the bar.
+    wide: bool,
     /// The pointer is on the picture.
     on_picture: bool,
     /// The volume to come back to from silence: the last one that was above nothing.
@@ -834,6 +883,8 @@ impl PlayerView {
             hide: None,
             pointer_away: false,
             on_bar: false,
+            bar_at: None,
+            wide: true,
             on_picture: false,
             loud: 1.,
             volume_drag: false,
@@ -1459,6 +1510,91 @@ impl PlayerView {
         }));
     }
 
+    /// The bar's buttons as they stand now, from left to right.
+    fn bar_buttons(&self) -> Vec<BarButton> {
+        use BarButton as B;
+        let several = self
+            .session
+            .as_ref()
+            .is_some_and(|session| session.queue().len() > 1);
+        // A step back and one forward, as the arrow keys do; the sound; and the lists of
+        // tracks: none of them in a narrow window, the small one above the others
+        // included. Their keys and a controller's buttons still work there.
+        let steps = self.wide && self.loaded().is_some();
+        let offered = |button: B| button.list().is_some_and(|list| self.offers(list));
+        [
+            // Offered when there is more than one thing to play.
+            (B::Previous, several),
+            (B::Rewind, steps),
+            (B::Pause, true),
+            (B::Forward, steps),
+            (B::Next, several),
+            (B::Mute, self.wide),
+            // Offered where there is a choice: any subtitles at all, a second audio track.
+            (B::Subtitles, self.wide && offered(B::Subtitles)),
+            (B::Audio, self.wide && offered(B::Audio)),
+            (B::Options, offered(B::Options)),
+            (B::Fullscreen, picture::can_fullscreen()),
+        ]
+        .into_iter()
+        .filter_map(|(button, there)| there.then_some(button))
+        .collect()
+    }
+
+    /// The button the keys are on, while they are on the bar: the one to pause, where the
+    /// one they were on is gone.
+    fn bar_on(&self) -> Option<BarButton> {
+        let at = self.bar_at?;
+        let there = self.bar_buttons().contains(&at);
+        Some(if there { at } else { BarButton::Pause })
+    }
+
+    /// Puts the keys on the bar, on the button to pause; they stay where they are if they
+    /// are on it.
+    fn onto_bar(&mut self, cx: &mut Context<Self>) {
+        self.bar_at.get_or_insert(BarButton::Pause);
+        self.wake(cx);
+        cx.notify();
+    }
+
+    /// One button along the bar, and no further than its ends.
+    fn bar_move(&mut self, forth: bool, cx: &mut Context<Self>) {
+        let buttons = self.bar_buttons();
+        let at = self
+            .bar_on()
+            .and_then(|on| buttons.iter().position(|b| *b == on));
+        if let Some(at) = at {
+            let last = buttons.len() - 1;
+            let to = if forth {
+                (at + 1).min(last)
+            } else {
+                at.saturating_sub(1)
+            };
+            self.bar_at = Some(buttons[to]);
+        }
+        self.wake(cx);
+        cx.notify();
+    }
+
+    /// What a click on a button of the bar does, and the key that accepts while it is on it.
+    fn bar_press(&mut self, button: BarButton, window: &mut Window, cx: &mut Context<Self>) {
+        match button {
+            BarButton::Previous => self.press(PlaybackCommand::Previous, cx),
+            BarButton::Rewind => self.step(false, cx),
+            BarButton::Pause => self.press(PlaybackCommand::TogglePause, cx),
+            BarButton::Forward => self.step(true, cx),
+            BarButton::Next => self.press(PlaybackCommand::Next, cx),
+            BarButton::Mute => self.toggle_mute(CommandSource::LocalUi, cx),
+            BarButton::Fullscreen => self.toggle_fullscreen(window, cx),
+            BarButton::Subtitles | BarButton::Audio | BarButton::Options => {
+                if let Some(list) = button.list() {
+                    self.toggle_menu(list, cx);
+                }
+            }
+        }
+        self.wake(cx);
+    }
+
     /// The controls go out of the way only while something plays undisturbed.
     fn controls_shown(&self, cx: &App) -> bool {
         let playing = self.loaded().is_some_and(|state| !state.paused);
@@ -1948,6 +2084,19 @@ impl PlayerView {
             }
             Menu::Quality => {
                 let mut rows = Vec::new();
+                // The lists of tracks, where the bar has no room for their buttons: a
+                // phone held upright has no key for them either.
+                for (key, kind) in [(7, TrackKind::Subtitle), (8, TrackKind::Audio)] {
+                    let list = Menu::Tracks(kind);
+                    if !self.wide && self.offers(list) {
+                        rows.push(MenuEntry::new(
+                            key,
+                            format!("to-{}", list.title().to_lowercase()),
+                            list.title(),
+                            MenuPick::Open(list),
+                        ));
+                    }
+                }
                 let qualities = self.source.qualities();
                 if !qualities.is_empty() {
                     let on = qualities.into_iter().find(|quality| quality.on);
@@ -2769,115 +2918,73 @@ impl PlayerView {
         let state = self.session.as_ref().map(PlaybackSession::state);
         let playing = self.loaded().is_some_and(|state| !state.paused);
         let (volume, muted) = state.map_or((1., false), |state| (state.volume, state.muted));
-        let several = self
-            .session
-            .as_ref()
-            .is_some_and(|session| session.queue().len() > 1);
-        let wide = window.viewport_size().width >= px(NARROW * crate::size::times(window));
         // Each says what it is for and its key to the pointer that rests on it. The one
         // whose list is open is lit, or a list got to from its list, and says nothing: its
         // list stands right over it, and says what it is.
         let open = self.menu.map(|menu| menu.from().unwrap_or(menu));
-        let button = |name: &'static str, icon: Icon, says: &'static str, key: &'static str| {
-            let lit = match name {
-                "audio" => open == Some(Menu::Tracks(TrackKind::Audio)),
-                "subtitles" => open == Some(Menu::Tracks(TrackKind::Subtitle)),
-                "quality" => open == Some(Menu::Quality),
-                _ => false,
+        // The button the keys are on has the line around it, while no list has them.
+        let on = self.bar_on().filter(|_| self.menu.is_none());
+        let full = picture::is_fullscreen(window);
+        let button = |button: BarButton| {
+            use BarButton as B;
+            let (icon, says, key) = match button {
+                B::Previous => (Icon::Previous, "Previous", "p"),
+                B::Rewind => (Icon::Rewind, "Back 10 seconds", "left"),
+                B::Pause if playing => (Icon::Pause, "Pause", "space"),
+                B::Pause if self.problem.is_some() && self.loaded().is_none() => {
+                    (Icon::Again, "Try again", "space")
+                }
+                B::Pause if self.over() => (Icon::Again, "Play again", "space"),
+                B::Pause => (Icon::Play, "Play", "space"),
+                B::Forward => (Icon::Forward, "Forward 10 seconds", "right"),
+                B::Next => (Icon::Next, "Next", "n"),
+                B::Mute if muted || volume <= 0. => (Icon::Muted, "Sound on", "m"),
+                B::Mute => (Icon::Volume, "Mute", "m"),
+                B::Subtitles => (Icon::Subtitles, "Subtitles", "shift-s"),
+                B::Audio => (Icon::Audio, "Audio", "shift-a"),
+                B::Options => (Icon::Options, "Options", "shift-q"),
+                B::Fullscreen if full => (Icon::Windowed, "Leave full screen", "f"),
+                B::Fullscreen => (Icon::Fullscreen, "Full screen", "f"),
             };
-            parts::sign(name, icon, if name == "pause" { SIGN_PAUSE } else { SIGN })
-                .debug_selector(|| name.to_owned())
-                .when(lit, |button| button.bg(rgba(theme::ON_PICTURE)))
-                .when(!lit, |button| {
-                    button.tooltip(move |_, cx| cx.new(|_| Tip(says, key, true)).into())
+            let lit = open.is_some() && open == button.list();
+            let points = if button == B::Pause { SIGN_PAUSE } else { SIGN };
+            let sign = parts::sign(button.name(), icon, points)
+                .debug_selector(|| button.name().to_owned())
+                .when(lit, |sign| sign.bg(rgba(theme::ON_PICTURE)))
+                .when(!lit, |sign| {
+                    sign.tooltip(move |_, cx| cx.new(|_| Tip(says, key, true)).into())
                 })
+                // While the keys are on the bar, they are on what the pointer is on.
+                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                    if *over && this.bar_at.is_some_and(|at| at != button) {
+                        this.bar_at = Some(button);
+                        cx.notify();
+                    }
+                }))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.bar_press(button, window, cx);
+                }));
+            parts::ringed(sign, on == Some(button), points / 2.)
         };
+        let (left, right): (Vec<_>, Vec<_>) = self
+            .bar_buttons()
+            .into_iter()
+            .partition(|button| *button <= BarButton::Mute);
+        let left: Vec<_> = left.into_iter().map(&button).collect();
+        let right: Vec<_> = right.into_iter().map(&button).collect();
         let buttons = div()
             .flex()
             .items_center()
             .gap(sized(2.))
-            // Offered when there is more than one thing to play.
-            .children(several.then(|| {
-                button("previous", Icon::Previous, "Previous", "p").on_click(
-                    cx.listener(|this, _, _, cx| this.press(PlaybackCommand::Previous, cx)),
-                )
-            }))
-            // A step back and one forward, as the arrow keys do. Not in a narrow window.
-            .children((wide && self.loaded().is_some()).then(|| {
-                button("rewind", Icon::Rewind, "Back 10 seconds", "left")
-                    .on_click(cx.listener(|this, _, _, cx| this.step(false, cx)))
-            }))
-            .child(
-                if playing {
-                    button("pause", Icon::Pause, "Pause", "space")
-                } else if self.problem.is_some() && self.loaded().is_none() {
-                    button("pause", Icon::Again, "Try again", "space")
-                } else if self.over() {
-                    button("pause", Icon::Again, "Play again", "space")
-                } else {
-                    button("pause", Icon::Play, "Play", "space")
-                }
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.press(PlaybackCommand::TogglePause, cx);
-                })),
+            .children(left)
+            // The sound's line after its button. With the sound off it is empty, whatever
+            // the volume waits at.
+            .children(
+                self.wide
+                    .then(|| Self::volume_bar(if muted { 0. } else { volume }, cx)),
             )
-            .children((wide && self.loaded().is_some()).then(|| {
-                button("forward", Icon::Forward, "Forward 10 seconds", "right")
-                    .on_click(cx.listener(|this, _, _, cx| this.step(true, cx)))
-            }))
-            .children(several.then(|| {
-                button("next", Icon::Next, "Next", "n")
-                    .on_click(cx.listener(|this, _, _, cx| this.press(PlaybackCommand::Next, cx)))
-            }))
-            // The sound, not in a narrow window, the small one above the others included:
-            // its keys and a controller's buttons still work.
-            .children(wide.then(|| {
-                if muted || volume <= 0. {
-                    button("mute", Icon::Muted, "Sound on", "m")
-                } else {
-                    button("mute", Icon::Volume, "Mute", "m")
-                }
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.toggle_mute(CommandSource::LocalUi, cx);
-                }))
-            }))
-            // With the sound off the line is empty, whatever the volume waits at.
-            .children(wide.then(|| Self::volume_bar(if muted { 0. } else { volume }, cx)))
             .child(div().flex_1())
-            // Offered where there is a choice: any subtitles at all, a second audio track.
-            // Not in a narrow window either.
-            .children(
-                (wide && self.offers(Menu::Tracks(TrackKind::Subtitle))).then(|| {
-                    button("subtitles", Icon::Subtitles, "Subtitles", "shift-s").on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.toggle_menu(Menu::Tracks(TrackKind::Subtitle), cx);
-                        }),
-                    )
-                }),
-            )
-            .children(
-                (wide && self.offers(Menu::Tracks(TrackKind::Audio))).then(|| {
-                    button("audio", Icon::Audio, "Audio", "shift-a").on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.toggle_menu(Menu::Tracks(TrackKind::Audio), cx);
-                        },
-                    ))
-                }),
-            )
-            .children(self.offers(Menu::Quality).then(|| {
-                button("quality", Icon::Options, "Options", "shift-q")
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Quality, cx)))
-            }))
-            .child(
-                if picture::is_fullscreen(window) {
-                    button("fullscreen", Icon::Windowed, "Leave full screen", "f")
-                } else {
-                    button("fullscreen", Icon::Fullscreen, "Full screen", "f")
-                }
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.toggle_fullscreen(window, cx);
-                })),
-            );
+            .children(right);
         div()
             .id("controls")
             .absolute()
@@ -2962,6 +3069,9 @@ impl PlayerView {
             )
         });
         let list = list.map_or_else(String::new, |list| format!(" list={list:?}"));
+        // And the button of the bar the keys are on, while they are on it.
+        let bar = self.bar_on().map(BarButton::name);
+        let bar = bar.map_or_else(String::new, |bar| format!(" bar={bar}"));
         let company = self.company.as_ref().map_or_else(String::new, |company| {
             format!(" together={:?} members={}", company.name, company.members)
         });
@@ -2980,7 +3090,7 @@ impl PlayerView {
             format!(" dropped={} delayed={}", late.dropped, late.delayed)
         });
         println!(
-            "check: status={status} item={place:?} audio={audio:?} passed={passed} subtitles={subtitles:?}{list}{company}{skip}{listed} next={next:?} pointed={pointed:?} position={:.2}s frames={drawn}{late} title={:?}{from_the_source} problem={:?}",
+            "check: status={status} item={place:?} audio={audio:?} passed={passed} subtitles={subtitles:?}{list}{bar}{company}{skip}{listed} next={next:?} pointed={pointed:?} position={:.2}s frames={drawn}{late} title={:?}{from_the_source} problem={:?}",
             position.as_secs_f64(),
             self.title_line(),
             self.problem
@@ -3079,7 +3189,12 @@ impl Render for PlayerView {
             self.on_bar = false;
             self.on_picture = false;
         }
+        self.wide = window.viewport_size().width >= px(NARROW * crate::size::times(window));
         let shown = self.controls_shown(cx);
+        // The keys are on the bar only while it is there to see.
+        if !shown {
+            self.bar_at = None;
+        }
         // With the controls out of the way the pointer is too, until it moves: it would
         // lie on the picture. Only where it is on the picture: elsewhere it is not ours.
         if shown {
@@ -3232,6 +3347,8 @@ impl Render for PlayerView {
             .track_focus(&self.focus)
             .key_context(if self.menu.is_some() {
                 keys::LIST_CONTEXT
+            } else if self.bar_at.is_some() {
+                keys::BAR_CONTEXT
             } else if skip.is_some() {
                 keys::SKIP_CONTEXT
             } else {
@@ -3262,11 +3379,34 @@ impl Render for PlayerView {
             }))
             .on_action(cx.listener(|this, _: &keys::StepBack, _, cx| this.step(false, cx)))
             .on_action(cx.listener(|this, _: &keys::StepForward, _, cx| this.step(true, cx)))
+            // Where the device has keys of its own for how loud it is, up and down are
+            // the way onto the bar: a remote control has no other.
             .on_action(cx.listener(|this, _: &keys::VolumeUp, _, cx| {
-                this.change_volume(1., CommandSource::LocalUi, cx);
+                if platform::own_volume() {
+                    this.onto_bar(cx);
+                } else {
+                    this.change_volume(1., CommandSource::LocalUi, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &keys::VolumeDown, _, cx| {
-                this.change_volume(-1., CommandSource::LocalUi, cx);
+                if platform::own_volume() {
+                    this.onto_bar(cx);
+                } else {
+                    this.change_volume(-1., CommandSource::LocalUi, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &keys::ToBar, _, cx| this.onto_bar(cx)))
+            .on_action(cx.listener(|this, _: &keys::BarLeft, _, cx| this.bar_move(false, cx)))
+            .on_action(cx.listener(|this, _: &keys::BarRight, _, cx| this.bar_move(true, cx)))
+            .on_action(cx.listener(|this, _: &keys::BarPress, window, cx| {
+                if let Some(button) = this.bar_on() {
+                    this.bar_press(button, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &keys::BarLeave, _, cx| {
+                this.bar_at = None;
+                this.wake(cx);
+                cx.notify();
             }))
             .on_action(cx.listener(|this, _: &keys::ToggleMute, _, cx| {
                 this.toggle_mute(CommandSource::LocalUi, cx);
@@ -4522,6 +4662,69 @@ mod tests {
                 Call::SetMuted(false)
             ]
         );
+    }
+
+    #[gpui::test]
+    fn the_keys_go_onto_the_bar_and_along_it_and_press_its_buttons(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+        handle.emit(offers(1, Some(1)));
+        hear(&view, &handle, cx);
+        handle.clear_calls();
+        let on = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.bar_on());
+        let menu = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.menu);
+
+        // On the picture the ways to move are for what plays.
+        assert_eq!(on(cx), None);
+        // Onto the bar: on the button to pause, which what accepts presses.
+        cx.simulate_keystrokes("tab");
+        assert_eq!(on(cx), Some(BarButton::Pause));
+        cx.simulate_keystrokes("enter");
+        assert_eq!(handle.calls(), [Call::SetPaused(true)]);
+        handle.clear_calls();
+        // Along it and no further than its ends, and nothing is sought meanwhile.
+        cx.simulate_keystrokes("left left left left");
+        assert_eq!(on(cx), Some(BarButton::Rewind));
+        for _ in 0..12 {
+            cx.simulate_keystrokes("right");
+        }
+        assert_eq!(on(cx), Some(BarButton::Fullscreen));
+        assert_eq!(handle.calls(), []);
+        // A button with a list opens it, and the list has the keys until it is closed;
+        // then they are on its button again.
+        cx.simulate_keystrokes("left left left enter");
+        assert_eq!(on(cx), Some(BarButton::Subtitles));
+        assert_eq!(menu(cx), Some(Menu::Tracks(TrackKind::Subtitle)));
+        cx.simulate_keystrokes("down escape");
+        assert_eq!(menu(cx), None);
+        assert_eq!(on(cx), Some(BarButton::Subtitles));
+        // Down stays on the bar; up and what goes back leave it for the picture, and going
+        // back from there leaves the player as before.
+        cx.simulate_keystrokes("down");
+        assert_eq!(on(cx), Some(BarButton::Subtitles));
+        cx.simulate_keystrokes("up");
+        assert_eq!(on(cx), None);
+        cx.simulate_keystrokes("tab escape");
+        assert_eq!(on(cx), None);
+        cx.simulate_keystrokes("right");
+        assert_eq!(handle.calls(), [Call::Seek(Duration::from_secs(10))]);
+    }
+
+    #[gpui::test]
+    fn a_narrow_window_has_the_lists_of_tracks_among_the_options(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+        handle.emit(offers(2, Some(1)));
+        hear(&view, &handle, cx);
+        let rows = |cx: &mut VisualTestContext| {
+            view.read_with(cx, |this, _| {
+                let rows = this.menu_entries(Menu::Quality);
+                rows.into_iter().map(|row| row.selector).collect::<Vec<_>>()
+            })
+        };
+        assert!(!rows(cx).iter().any(|row| row.starts_with("to-")));
+        // With no room for their buttons, the options lead to them.
+        view.update(cx, |this, _| this.wide = false);
+        assert_eq!(rows(cx)[..2], ["to-subtitles", "to-audio"]);
+        assert!(!view.read_with(cx, |this, _| this.bar_buttons().contains(&BarButton::Audio)));
     }
 
     #[gpui::test]

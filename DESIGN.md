@@ -405,7 +405,7 @@ Every button has the pointing cursor and answers the pointer: one fill under it,
 
 ### Signs
 
-A sign is an `app::Icon`: a drawing in `crates/app/icons/`, 24 by 24, drawn in the colour it is given. Most are lines 2 wide with round ends, a few are filled (play). A sign to click (`parts::sign`) is a circle with no fill until the pointer is on it (Glass hover, Glass pressed), the drawing half its size. In the player the sign whose list is open keeps a Glass fill.
+A sign is an `app::Icon`: a drawing in `crates/app/icons/`, 24 by 24, drawn in the colour it is given. Most are lines 2 wide with round ends, a few are filled (play). A sign to click (`parts::sign`) is a circle with no fill until the pointer is on it (Glass hover, Glass pressed), the drawing half its size. In the player the sign whose list is open keeps a Glass fill, and the one the keys are on has the ring (docs/decisions/0081).
 
 ### Cards
 
@@ -418,7 +418,7 @@ A picture with 8px corners on Raised Slate, and under it the name (SemiBold 14px
 
 ### The bar
 
-The wordmark at the left (to home), then "Home" and the libraries, then at the right the group's sign where there is one, the search, and the face of who is signed in. A name is 15px with 8px corners behind it under the pointer. Where the user is has three 4px Volt Lime blocks under it and is SemiBold.
+The wordmark at the left (to home), then "Home" and the libraries, then at the right the group's sign where there is one, the search, and the face of who is signed in. A name is 15px with 8px corners behind it under the pointer. Where the user is has three 4px Volt Lime blocks under it and is SemiBold. The keys get onto the bar by `up` from the first row (docs/decisions/0081): the name or the sign they are on has the ring, and no card has it meanwhile.
 
 ### Chips
 

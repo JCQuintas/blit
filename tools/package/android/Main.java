@@ -10,8 +10,10 @@ package dev.jcquintas.blitfin;
 
 import android.app.Activity;
 import android.content.pm.ApplicationInfo;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,6 +22,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -27,6 +30,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -70,7 +74,25 @@ public final class Main extends Activity {
                 return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
             }
         });
-        setContentView(page);
+        // The system's keyboard lies over a window that has the whole screen, and the page
+        // is told nothing. So the page is given what the keyboard leaves, as a browser
+        // gives it: it lays itself out again in that (docs/decisions/0081).
+        FrameLayout around = new FrameLayout(this);
+        around.addView(page);
+        around.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            Rect seen = new Rect();
+            around.getWindowVisibleDisplayFrame(seen);
+            int[] at = new int[2];
+            around.getLocationOnScreen(at);
+            // Nothing, where the system made the window smaller itself (before Android 15).
+            int covered = at[1] + around.getHeight() - seen.bottom;
+            // A bar along the bottom is not a keyboard: a sixth of the screen or more is.
+            int keyboard = covered >= around.getRootView().getHeight() / 6 ? covered : 0;
+            if (around.getPaddingBottom() != keyboard) {
+                around.setPadding(0, 0, 0, keyboard);
+            }
+        });
+        setContentView(around);
         page.requestFocus();
         page.loadUrl(HOME + "index.html");
     }
@@ -150,11 +172,25 @@ public final class Main extends Activity {
         }
     }
 
-    /** A remote's middle key under the name the page has for it. */
+    /**
+     * A remote's middle key under the name the page has for it. On a field to type into,
+     * where nothing can be touched, it brings the system's keyboard instead: the page asks
+     * for that only where a finger did, and a television has none (docs/decisions/0081).
+     * While the keyboard is up the key is the keyboard's, and does not come here.
+     */
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (event.getKeyCode() != KeyEvent.KEYCODE_DPAD_CENTER) {
             return super.dispatchKeyEvent(event);
+        }
+        boolean untouched = getResources().getConfiguration().touchscreen
+                == Configuration.TOUCHSCREEN_NOTOUCH;
+        // The page keeps what it types into read-only until one of its fields has the keys.
+        if (untouched && page.onCheckIsTextEditor()) {
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                getSystemService(InputMethodManager.class).showSoftInput(page, 0);
+            }
+            return true;
         }
         return super.dispatchKeyEvent(new KeyEvent(
                 event.getDownTime(),
