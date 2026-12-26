@@ -25,6 +25,9 @@ jellyfin = { path = "../jellyfin" }
 log.workspace = true
 platform = { path = "../platform" }
 player = { path = "../player" }
+# What is kept of a server's answers is kept as text (docs/decisions/0072).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 store = { path = "../store" }
 uuid.workspace = true
 web-time.workspace = true

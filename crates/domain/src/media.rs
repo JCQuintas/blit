@@ -1,6 +1,7 @@
 //! What the app knows about libraries and the things in them.
 
 use crate::{ItemId, MediaKind};
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 /// What a library holds. Views are registered per kind; anything else falls back to a generic grid.
@@ -21,7 +22,7 @@ pub struct Library {
     pub kind: LibraryKind,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ItemKind {
     Movie,
     Series,
@@ -39,7 +40,7 @@ pub enum ItemKind {
 }
 
 /// A user's relationship with an item.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UserData {
     pub played: bool,
     pub favorite: bool,
@@ -48,7 +49,7 @@ pub struct UserData {
 }
 
 /// Which of an item's pictures.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ImageKind {
     /// The poster or cover.
     Primary,
@@ -57,7 +58,7 @@ pub enum ImageKind {
 }
 
 /// A picture to show for an item, as the server describes it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemImage {
     /// The item the picture belongs to and is asked for by. Usually the item itself; a season
     /// without a picture of its own shows its series'.
@@ -68,7 +69,7 @@ pub struct ItemImage {
     pub blurhash: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaItem {
     pub id: ItemId,
     pub name: String,
@@ -96,7 +97,7 @@ pub struct MediaItem {
 }
 
 /// What someone did for an item, as far as a page about it tells them apart.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PersonKind {
     Actor,
     Director,
@@ -105,7 +106,7 @@ pub enum PersonKind {
 }
 
 /// Someone who had a part in an item.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Person {
     /// Who it is to the server: what else they are in is asked for by it.
     pub id: Option<ItemId>,
@@ -118,7 +119,7 @@ pub struct Person {
 }
 
 /// One item with what a listing leaves out.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Details {
     pub item: MediaItem,
     pub tagline: Option<String>,
@@ -140,7 +141,7 @@ pub struct Details {
 
 /// How big a video's picture is, and what its range of light is called where that is
 /// wider than the ordinary ("HDR10", "Dolby Vision").
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PictureFacts {
     pub width: u32,
     pub height: u32,
@@ -148,7 +149,7 @@ pub struct PictureFacts {
 }
 
 /// One page of a larger result.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Page<T> {
     pub items: Vec<T>,
     /// Index of the first item within the whole result.

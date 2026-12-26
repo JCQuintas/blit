@@ -166,7 +166,12 @@ Jellyfin client on GPUI (desktop + web).
 - `BLIT_LOG=info` or `BLITFIN_LOG=info` makes a program say more on standard error (default
   `warn`), including what mpv itself reports, such as the decoder it picked. `debug` adds a
   great deal from the graphics stack. Blitfin's settings live under the identifier `dev.jcquintas.blitfin`;
-  `BLITFIN_CONFIG_DIR` moves them, `BLITFIN_CACHE_DIR` its cached pictures. Among them is
+  `BLITFIN_CONFIG_DIR` moves them, `BLITFIN_CACHE_DIR` its cached pictures and what it
+  keeps of the server's answers (`answers/`, a folder to a user; docs/decisions/0072): home,
+  a library's first page and an item's page show from there at once while the server is
+  asked again, so a scripted run that looks at what shows first has a `BLITFIN_CACHE_DIR`
+  of its own. What the selection or the pointer rests on for half a second is asked for
+  ahead, and the server's word of a change asks again for what is shown. Among the settings is
   what was picked for each series, its audio and its subtitles (`k-series-tracks`,
   docs/decisions/0041): remove it before a scripted run that looks at which tracks are on.
   The server too goes back to the subtitles an item was last played with, and marking the

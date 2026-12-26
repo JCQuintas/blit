@@ -2,6 +2,7 @@
 //! what is asked of it, and one of its items as something the player can play.
 
 use crate::{
+    answers::{Answers, Asked},
     args::ServerArgs,
     kept::{self, secrets},
     network::{self, Network},
@@ -107,6 +108,7 @@ fn identity(device_id: String) -> ClientIdentity {
 }
 
 /// What a page about one item shows.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct About {
     pub details: Details,
     /// A series' seasons, a season's episodes.
@@ -305,6 +307,8 @@ impl Setup {
         entry: Entry,
         server_id: String,
     ) -> Result<Connection, String> {
+        let user = client.session().map(|session| session.user_id.as_str());
+        let answers = Arc::new(Answers::new(&server_id, user.unwrap_or_default()));
         Ok(Connection {
             network: self.network,
             client: Arc::new(client),
@@ -317,6 +321,7 @@ impl Setup {
             skips: Arc::new(AtomicBool::new(self.skips)),
             settings: Arc::new(kept::values()?),
             clock: Arc::default(),
+            answers,
         })
     }
 }
@@ -483,6 +488,41 @@ pub(crate) struct Connection {
     /// The server's clock against this machine's, for what a group that watches together
     /// does at a moment (docs/decisions/0071). One for every handle.
     clock: Arc<Mutex<ServerClock>>,
+    /// What the server answered to what the screens ask over and over, to show at once
+    /// while it is asked again (docs/decisions/0072). One for every handle.
+    answers: Arc<Answers>,
+}
+
+/// How long what was asked ahead holds: resting on the same card again within it asks
+/// the server nothing.
+const AHEAD_HOLDS: Duration = Duration::from_secs(60);
+
+/// What home starts with: named rows, in the order they are shown.
+pub(crate) type Shelves = Vec<(String, Vec<MediaItem>)>;
+
+impl Asked<Shelves> {
+    pub(crate) fn home() -> Self {
+        Self::new("home".to_owned())
+    }
+}
+
+impl Asked<About> {
+    pub(crate) fn about(item: &ItemId) -> Self {
+        Self::new(format!("about {}", item.0))
+    }
+}
+
+impl Asked<Page<MediaItem>> {
+    /// A page of what the server has, by all that was asked of it.
+    pub(crate) fn listed(query: &ItemQuery) -> Self {
+        Self::new(format!("listed {query:?}"))
+    }
+}
+
+impl Asked<Option<ItemId>> {
+    pub(crate) fn empty_playlists() -> Self {
+        Self::new("the folder for playlists, if empty".to_owned())
+    }
 }
 
 /// What is asked of the server about watching together (docs/decisions/0071).
@@ -620,6 +660,7 @@ impl Connection {
             let empty = client.empty_playlists_folder().await;
             empty.map_err(|error| error.to_string())
         });
+        let asking = self.keeping(Asked::empty_playlists(), asking);
         async move {
             asking.await.unwrap_or_else(|problem| {
                 log::warn!("the folder for playlists could not be asked about: {problem}");
@@ -641,18 +682,67 @@ impl Connection {
         })
     }
 
+    /// The same, of the kind a screen starts with: the answer is kept, for
+    /// [`Connection::kept`] to have the next time.
+    pub(crate) fn listed(
+        &self,
+        query: ItemQuery,
+    ) -> impl Future<Output = Result<Page<MediaItem>, String>> + use<> {
+        self.keeping(Asked::listed(&query), self.items(query))
+    }
+
+    /// What the server said to `asked` the last time, if that is kept: there at once, to
+    /// show while the server is asked again (docs/decisions/0072). To be awaited on the
+    /// UI's executor.
+    pub(crate) fn kept<T: serde::de::DeserializeOwned>(
+        &self,
+        asked: Asked<T>,
+    ) -> impl Future<Output = Option<T>> + use<T> {
+        let answers = self.answers.clone();
+        async move { answers.kept(&asked).await }
+    }
+
+    /// Whether `asked` was answered so lately that asking ahead once more brings nothing.
+    pub(crate) fn asked_lately<T>(&self, asked: &Asked<T>) -> bool {
+        self.answers.newer_than(asked, AHEAD_HOLDS)
+    }
+
+    /// `asking`, with what it answers kept as the answer to `asked`. To be awaited on the
+    /// UI's executor, as all of these are.
+    fn keeping<T: serde::Serialize, F: Future<Output = Result<T, String>>>(
+        &self,
+        asked: Asked<T>,
+        asking: F,
+    ) -> impl Future<Output = Result<T, String>> + use<T, F> {
+        let answers = self.answers.clone();
+        async move {
+            let answer = asking.await?;
+            answers.keep(&asked, &answer).await;
+            Ok(answer)
+        }
+    }
+
+    /// Cuts what earlier runs kept of the server's answers back to size.
+    pub(crate) fn tidy(&self) -> impl Future<Output = ()> + use<> {
+        let answers = self.answers.clone();
+        async move { answers.tidy().await }
+    }
+
     /// What a home screen starts with, as named rows in the order they are shown: what the
     /// user left in the middle, the episodes that come next in the series they are watching,
     /// and what is newest in each library. A row may be empty.
-    pub(crate) fn home(
-        &self,
-    ) -> impl Future<Output = Result<Vec<(String, Vec<MediaItem>)>, String>> + use<> {
+    pub(crate) fn home(&self) -> impl Future<Output = Result<Shelves, String>> + use<> {
         /// As many as fit in a row or two.
         const SHELF: usize = 12;
         let client = self.client.clone();
-        self.network.run(async move {
-            let resume = client.resume_items(SHELF).await;
-            let next_up = client.next_up(SHELF).await;
+        let asking = self.network.run(async move {
+            // Side by side: none waits for another's answer.
+            let top = ItemQuery::default();
+            let (resume, next_up, top) = futures::join!(
+                client.resume_items(SHELF),
+                client.next_up(SHELF),
+                client.items(&top),
+            );
             let mut shelves = vec![
                 (
                     crate::browse::GOING_ON[0].to_owned(),
@@ -665,13 +755,14 @@ impl Connection {
             ];
             // The libraries are what the server lists at the top that is a plain folder; its
             // own folder for playlists is not one of them.
-            let top = client.items(&ItemQuery::default()).await;
-            let libraries = top.map_err(|error| error.to_string())?.items;
-            for library in libraries {
-                if library.kind != ItemKind::Folder {
-                    continue;
-                }
-                match client.latest(&library.id, SHELF).await {
+            let mut libraries = top.map_err(|error| error.to_string())?.items;
+            libraries.retain(|library| library.kind == ItemKind::Folder);
+            let latest = libraries
+                .iter()
+                .map(|library| client.latest(&library.id, SHELF));
+            let latest = futures::future::join_all(latest).await;
+            for (library, latest) in libraries.iter().zip(latest) {
+                match latest {
                     Ok(latest) => shelves.push((format!("Latest in {}", library.name), latest)),
                     // Home does without it.
                     Err(error) => {
@@ -680,7 +771,8 @@ impl Connection {
                 }
             }
             Ok(shelves)
-        })
+        });
+        self.keeping(Asked::home(), asking)
     }
 
     /// One item in full, and no more: what home's top says of the card the selection
@@ -708,11 +800,15 @@ impl Connection {
         /// As many as fit in a row or two.
         const ALIKE: usize = 12;
         let client = self.client.clone();
-        self.network.run(async move {
-            let details = client
-                .details(&item)
-                .await
-                .map_err(|error| error.to_string())?;
+        let asked = Asked::about(&item);
+        let asking = self.network.run(async move {
+            // Side by side, what does not hang on what kind of thing it is.
+            let (details, within, alike) = futures::join!(
+                client.details(&item),
+                client.within(&item),
+                client.similar(&item, ALIKE),
+            );
+            let details = details.map_err(|error| error.to_string())?;
             let kind = details.item.kind;
             let mut about = About {
                 details,
@@ -721,19 +817,36 @@ impl Connection {
                 alike: Vec::new(),
                 within: Vec::new(),
             };
-            match client.within(&item).await {
+            match within {
                 Ok(within) => about.within = within,
                 Err(error) => log::warn!("what an item is in could not be asked: {error}"),
             }
-            if matches!(kind, ItemKind::Series | ItemKind::Season) {
+            match alike {
+                Ok(alike) => about.alike = alike,
+                Err(error) => log::warn!("what is like an item could not be listed: {error}"),
+            }
+            // And then what does, side by side too.
+            let inside = async {
                 let query = ItemQuery {
                     parent: Some(item.clone()),
                     ..ItemQuery::default()
                 };
-                match client.items(&query).await {
-                    Ok(inside) => about.inside = inside.items,
-                    Err(error) => log::warn!("what is in an item could not be listed: {error}"),
+                match kind {
+                    ItemKind::Series | ItemKind::Season => Some(client.items(&query).await),
+                    _ => None,
                 }
+            };
+            let next = async {
+                match kind {
+                    ItemKind::Series => Some(client.next_in(&item).await),
+                    _ => None,
+                }
+            };
+            let (inside, next) = futures::join!(inside, next);
+            match inside {
+                Some(Ok(inside)) => about.inside = inside.items,
+                Some(Err(error)) => log::warn!("what is in an item could not be listed: {error}"),
+                None => {}
             }
             // A season goes on with the first of its episodes not seen yet; one seen whole
             // begins again.
@@ -742,34 +855,30 @@ impl Connection {
                 let episodes = &about.inside;
                 about.next = episodes.iter().find(unseen).or(episodes.first()).cloned();
             }
-            if kind == ItemKind::Series {
-                match client.next_in(&item).await {
-                    Ok(next) => about.next = next,
-                    Err(error) => log::warn!("what comes next of a series is not known: {error}"),
-                }
-                // The server names nothing after the last episode: the series begins again.
-                if about.next.is_none() {
-                    let first = ItemQuery {
-                        parent: Some(item.clone()),
-                        recursive: true,
-                        kinds: vec![ItemKind::Episode],
-                        // An episode's sort name starts with both its numbers.
-                        sort: Some(SortBy::Name),
-                        limit: Some(1),
-                        ..ItemQuery::default()
-                    };
-                    match client.items(&first).await {
-                        Ok(first) => about.next = first.items.into_iter().next(),
-                        Err(error) => log::warn!("a series' first episode is not known: {error}"),
-                    }
-                }
+            match next {
+                Some(Ok(next)) => about.next = next,
+                Some(Err(error)) => log::warn!("what comes next of a series is not known: {error}"),
+                None => {}
             }
-            match client.similar(&item, ALIKE).await {
-                Ok(alike) => about.alike = alike,
-                Err(error) => log::warn!("what is like an item could not be listed: {error}"),
+            // The server names nothing after the last episode: the series begins again.
+            if kind == ItemKind::Series && about.next.is_none() {
+                let first = ItemQuery {
+                    parent: Some(item.clone()),
+                    recursive: true,
+                    kinds: vec![ItemKind::Episode],
+                    // An episode's sort name starts with both its numbers.
+                    sort: Some(SortBy::Name),
+                    limit: Some(1),
+                    ..ItemQuery::default()
+                };
+                match client.items(&first).await {
+                    Ok(first) => about.next = first.items.into_iter().next(),
+                    Err(error) => log::warn!("a series' first episode is not known: {error}"),
+                }
             }
             Ok(about)
-        })
+        });
+        self.keeping(asked, asking)
     }
 
     /// The genres and the years that occur in a library or folder.
@@ -868,6 +977,8 @@ impl Connection {
         if let Err(problem) = forgotten.await {
             log::warn!("the kept sign-in could not be removed: {problem}");
         }
+        // Nor does what the server said to them stay behind.
+        self.answers.forget().await;
         self.who()
     }
 
@@ -1998,6 +2109,92 @@ mod tests {
         assert_eq!(kept_limit(Some("0".to_owned())), 0);
         assert_eq!(kept_limit(Some("fast".to_owned())), 0);
         assert_eq!(kept_limit(None), 0);
+    }
+
+    /// Against the disposable server from `spikes/fixtures`: what it answers is kept, is
+    /// there for the next run, and is gone once the user signs out (docs/decisions/0072).
+    /// Says how long the server took to answer and how long what was kept did.
+    ///
+    /// Skipped unless the run names the server and a user of it, and has settings and a
+    /// cache of its own, in two new folders:
+    ///
+    ///   BLITFIN_TEST_SERVER=http://127.0.0.1:8096 BLITFIN_TEST_USER=<name> \
+    ///   BLITFIN_TEST_PASSWORD=<password> BLITFIN_SECRETS=file BLITFIN_CONFIG_DIR=<folder> \
+    ///   BLITFIN_CACHE_DIR=<folder> cargo test -p blitfin answers_are_kept -- --nocapture
+    #[test]
+    fn answers_are_kept_for_the_next_run_and_forgotten_at_signing_out() {
+        let said = |name: &str| std::env::var(name).ok();
+        let needed = [
+            "BLITFIN_TEST_SERVER",
+            "BLITFIN_TEST_USER",
+            "BLITFIN_TEST_PASSWORD",
+            "BLITFIN_CONFIG_DIR",
+            "BLITFIN_CACHE_DIR",
+        ];
+        let own = said("BLITFIN_SECRETS").as_deref() == Some("file");
+        let [Some(server), Some(user), Some(password), Some(_), Some(_)] = needed.map(said) else {
+            return eprintln!("skipped: not all of {needed:?} are set");
+        };
+        if !own {
+            return eprintln!("skipped: BLITFIN_SECRETS is not \"file\"");
+        }
+        let open = |password: Option<String>| {
+            let args = ServerArgs {
+                who: Some((server.clone(), user.clone())),
+                password,
+                ..ServerArgs::default()
+            };
+            async move {
+                let opened = Connection::open(&args).await;
+                opened.unwrap_or_else(|refused| panic!("not let in: {:?}", refused.problem))
+            }
+        };
+        futures::executor::block_on(async {
+            let first = open(Some(password)).await;
+            let asked = web_time::Instant::now();
+            let home = first.home().await.unwrap();
+            let server_took = asked.elapsed();
+            let asked = web_time::Instant::now();
+            assert_eq!(first.kept(Asked::home()).await, Some(home.clone()));
+            eprintln!(
+                "home: the server {server_took:?}, kept {:?}",
+                asked.elapsed()
+            );
+
+            let a_series = ItemQuery {
+                recursive: true,
+                kinds: vec![ItemKind::Series],
+                limit: Some(1),
+                ..ItemQuery::default()
+            };
+            let series = first.items(a_series).await.unwrap().items.remove(0).id;
+            assert!(!first.asked_lately(&Asked::about(&series)));
+            let asked = web_time::Instant::now();
+            let about = first.about(series.clone()).await.unwrap();
+            let server_took = asked.elapsed();
+            assert!(!about.inside.is_empty(), "a series has seasons");
+            assert!(first.asked_lately(&Asked::about(&series)));
+
+            // The next run: by the sign-in the first one kept, and from the disk.
+            let second = open(None).await;
+            assert!(!second.asked_lately(&Asked::about(&series)));
+            let asked = web_time::Instant::now();
+            assert_eq!(second.kept(Asked::about(&series)).await, Some(about));
+            let from_disk = asked.elapsed();
+            eprintln!("a series' page: the server {server_took:?}, the disk {from_disk:?}");
+            assert_eq!(second.kept(Asked::home()).await, Some(home));
+
+            // Signed out, nothing of it stays, in memory or for a run after.
+            let user = second
+                .client
+                .session()
+                .map(|session| session.user_id.clone());
+            second.sign_out().await;
+            assert_eq!(second.kept(Asked::home()).await, None);
+            let later = Answers::new(&second.server_id, &user.unwrap());
+            assert_eq!(later.kept(&Asked::home()).await, None);
+            assert_eq!(later.kept(&Asked::about(&series)).await, None);
+        });
     }
 
     #[test]

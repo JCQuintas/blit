@@ -95,6 +95,10 @@ asked for without it.
 Pictures are not kept by the page itself: the server says of each that it may be kept for a
 year, and the browser does.
 
+What the server answered about home, a library or an item is kept in the page's memory, to
+show at once the next time while it is asked again (docs/decisions/0072): for as long as
+the page is open, and not between two openings of it.
+
 ## What is different from the desktop
 
 - **What plays as it is depends on the browser**, which is asked format by format. A

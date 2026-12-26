@@ -11,12 +11,13 @@ pub use media::{
     Details, ImageKind, ItemImage, ItemKind, Library, LibraryKind, MediaItem, Page, Person,
     PersonKind, PictureFacts, Segment, SegmentKind, Thumbnails, UserData,
 };
+use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
 use uuid::Uuid;
 
 /// Identifies a media item on the server. Only the `jellyfin` crate looks inside; everything else
 /// hands it back unchanged.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ItemId(pub String);
 
 impl From<&str> for ItemId {
@@ -25,7 +26,7 @@ impl From<&str> for ItemId {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum MediaKind {
     Video,
     Audio,

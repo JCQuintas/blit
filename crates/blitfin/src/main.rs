@@ -11,6 +11,7 @@
     windows_subsystem = "windows"
 )]
 
+mod answers;
 mod args;
 mod browse;
 mod kept;

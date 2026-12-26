@@ -390,6 +390,24 @@ Nothing here was tried by a script: a media key pressed by one is heard by the w
 - [ ] Linux: `playerctl -l` lists `blitfin.instance<number>`; `playerctl play-pause`,
   `next`, `position 30` do that; two of Blit at once are two entries.
 
+## Answers kept, and asked for ahead (0072)
+
+Scripted runs were of the page in a browser without a window, and of the connection
+against the disposable server. Nothing of it was seen in the programs' own windows.
+
+- [ ] Start Blitfin a second time: home's rows, a library and a film's page each show at
+  once what they showed before, and nothing jumps when the server's answer comes.
+- [ ] Rest the pointer on a card for a moment, then click: the page is there whole. The
+  same with the selection moved by keys, and by a controller.
+- [ ] With the grid open, watch part of something on another device: "Continue watching"
+  has it a few seconds later. Add a film to the server: it shows without leaving the
+  library.
+- [ ] In a library of more than a hundred, go to a card far down, open it, come back: the
+  selection is on that card.
+- [ ] Sign out, and look into the cache directory: `answers/` holds nothing of that user.
+- [ ] A server far away, or a slow one: a page opened for the first time shows its card,
+  then the rest; nothing asked ahead gets in the way of what is picked.
+
 ## In a browser (0055)
 
 Build the page and hand it out as `docs/web.md` says. Scripted runs were in the browsers

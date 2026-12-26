@@ -25,10 +25,19 @@ pub(crate) enum Heard {
     Asked(RemoteCommand),
     /// The server says something to a member of a group that watches together.
     Group(GroupMessage),
+    /// The server says that what it has is no longer what it was, or what this user has
+    /// seen of it: what was asked of it before may be answered otherwise now
+    /// (docs/decisions/0072).
+    Changed,
 }
 
 impl Heard {
     fn read(message: &Incoming) -> Option<Self> {
+        // To every session of the user whose marks changed, and to everybody's when the
+        // library did. What changed is not read: whatever is shown is asked for again.
+        if matches!(message.kind.as_str(), "UserDataChanged" | "LibraryChanged") {
+            return Some(Self::Changed);
+        }
         let asked = RemoteCommand::read(message).map(Self::Asked);
         asked.or_else(|| GroupMessage::read(message).map(Self::Group))
     }
@@ -248,7 +257,23 @@ mod in_a_page {
 
 #[cfg(test)]
 mod tests {
+    use super::Heard;
+    use jellyfin::Incoming;
     use tokio::{io::AsyncWriteExt as _, net::TcpListener};
+
+    #[test]
+    fn word_of_a_change_is_heard_whatever_it_says_changed() {
+        let said = |kind: &str| {
+            Heard::read(&Incoming {
+                kind: kind.to_owned(),
+                data: serde_json::json!({ "ItemsAdded": ["a"] }),
+            })
+        };
+        assert!(matches!(said("LibraryChanged"), Some(Heard::Changed)));
+        assert!(matches!(said("UserDataChanged"), Some(Heard::Changed)));
+        // What the server says to whoever looks after it is nothing to the screens.
+        assert!(said("ScheduledTaskEnded").is_none());
+    }
 
     /// A server that does not speak TLS, asked over `wss`. The answer has to be an error and
     /// not a panic: TLS for the socket is set up apart from TLS for everything else, and a

@@ -3,17 +3,18 @@
 //! season) to what plays.
 
 use crate::{
+    answers::Asked,
     kept,
     keyboard::{Keyboard, Typed},
-    server::{Connection, Mark},
+    server::{self, Connection, Mark, Shelves},
 };
 use app::field::{Changed, TextField};
 use app::parts::{self, Edge, Fill};
 use app::theme;
 use app::{Icon, legend, pad, size, size::sized};
 use domain::{
-    Details, ImageKind, ItemId, ItemImage, ItemKind, MediaItem, MediaKind, Person, PersonKind,
-    PictureFacts, UserData,
+    Details, ImageKind, ItemId, ItemImage, ItemKind, MediaItem, MediaKind, Page, Person,
+    PersonKind, PictureFacts, UserData,
 };
 use gpui::{
     Animation, AnimationExt, AnyElement, App, Context, Div, ElementId, Entity, EventEmitter,
@@ -85,6 +86,21 @@ const HERO_FADE: Duration = Duration::from_millis(220);
 /// How long the selection has to rest on a card at home before the server is asked for
 /// the rest of what the top says of it: not for every card passed on the way.
 const HERO_PAUSE: Duration = Duration::from_millis(350);
+/// How long the selection or the pointer has to rest on a card before the server is asked
+/// for what picking the card would show, ahead of the pick (docs/decisions/0072): not for
+/// every card passed on the way.
+const REST: Duration = Duration::from_millis(500);
+/// How long the server has to have said nothing more of a change before what is shown is
+/// asked for again.
+const CHANGE_PAUSE: Duration = Duration::from_secs(2);
+
+/// What picking a card would have the server asked for.
+enum Ahead {
+    /// The page about an item.
+    About(ItemId),
+    /// The first page of a level.
+    Page(ItemQuery),
+}
 /// The key context of the grid while the board of keys is on screen for a search: no
 /// bindings, every key is for the board or is typed (`keyboard`).
 const TYPING: &str = "BrowseTyping";
@@ -357,6 +373,16 @@ fn marked(mut data: UserData, mark: Mark, on: bool) -> UserData {
     data
 }
 
+/// Puts `fresh`, the next of a level's cards as the server has them now, over the cards
+/// that stand in their places, `placed` being how many were put so already. Cards after
+/// those stay: there may be more of them than `fresh` has.
+fn place(cards: &mut Vec<MediaItem>, placed: &mut usize, fresh: Vec<MediaItem>) {
+    let end = (*placed + fresh.len()).min(cards.len());
+    let came = fresh.len();
+    cards.splice(*placed..end, fresh);
+    *placed += came;
+}
+
 /// The picture for an item's card. A wide card takes the backdrop of what has one, a poster
 /// being the wrong shape for it; a still from an episode is wide already.
 fn picture_of(item: &MediaItem, shape: Shape) -> Option<(&ItemImage, ImageKind)> {
@@ -429,6 +455,11 @@ struct Level {
     /// it: they stand in that order.
     found: Vec<(String, usize)>,
     items: Vec<MediaItem>,
+    /// What was asked of the server for the first page of those, and how many of them,
+    /// from the first, the asking under way has brought. Asked the same way again, the
+    /// rest stays in its place until what is new comes for it.
+    listed: Option<ItemQuery>,
+    placed: usize,
     /// How many the server says there are; `None` until it has answered.
     total: Option<usize>,
     problem: Option<String>,
@@ -480,6 +511,8 @@ impl Level {
             search: None,
             found: Vec::new(),
             items: Vec::new(),
+            listed: None,
+            placed: 0,
             total: None,
             problem: None,
             sortable: false,
@@ -1284,7 +1317,7 @@ pub(crate) struct Browse {
     levels: Vec<Level>,
     /// At home, before the libraries: named rows of what there is to go on with and what is
     /// new, in the order they are shown. A row may be empty, and is not shown then.
-    shelves: Vec<(String, Vec<MediaItem>)>,
+    shelves: Shelves,
     /// Replaced when home is asked for again.
     home_loading: Task<()>,
     /// What the server said in full of cards the selection rested on at home, for the top
@@ -1294,6 +1327,15 @@ pub(crate) struct Browse {
     known: HashMap<ItemId, Details>,
     /// Replaced when the selection moves on.
     asking_about: Task<()>,
+    /// What picking the card the selection rests on would show is asked for ahead by
+    /// this; replaced when the selection moves on.
+    resting: Task<()>,
+    /// The same for the card the pointer is over, and which card that is.
+    pointing: (usize, Task<()>),
+    /// Waits for the server to be done saying that something changed.
+    hearing: Task<()>,
+    /// How many pixels a length of one is drawn with, as the window last said.
+    dots: f32,
     /// Whose picture home's top shows, and the picture as far as it has come; and the one
     /// it showed before, which stays under the next while that comes in.
     hero_shown: Option<(ItemId, Option<Arc<Image>>)>,
@@ -1355,6 +1397,9 @@ impl Browse {
             }
             Err(problem) => (None, Some(problem)),
         };
+        // What earlier runs kept of the server's answers, cut back to size out of the way.
+        let tidying = connection.tidy();
+        cx.spawn(async move |_, _| tidying.await).detach();
         let search_field = cx.new(|cx| TextField::new(cx).like(SEARCH_LIKE));
         // What is typed there is what is searched for, asked about once the typing pauses.
         cx.subscribe(&search_field, |this, field, _: &Changed, cx| {
@@ -1375,6 +1420,10 @@ impl Browse {
             home_loading: Task::ready(()),
             known: HashMap::new(),
             asking_about: Task::ready(()),
+            resting: Task::ready(()),
+            pointing: (0, Task::ready(())),
+            hearing: Task::ready(()),
+            dots: 1.,
             hero_shown: None,
             hero_under: None,
             order: Order::Name,
@@ -2625,47 +2674,23 @@ impl Browse {
     pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
         let connection = self.connection.clone();
         let depth = self.levels.len() - 1;
-        let parent = self.level().parent.clone();
         let search = self.level().search.clone();
-        let person = self.level().person.clone();
-        let playlist = self.level().playlist;
-        let (sort, descending) = if self.level().sortable {
-            self.order.query()
-        } else {
-            (SortBy::Name, false)
-        };
-        let only = if self.level().sortable {
-            self.only
-        } else {
-            Only::Everything
-        };
-        // Set for libraries only.
-        let (genre, year) = (self.level().genre.clone(), self.level().year);
         if let Some(item) = self.level().about.clone() {
+            // What was kept of the server's last answer shows at once, where nothing of
+            // the page shows yet (docs/decisions/0072).
+            let nothing_yet = self.level().details.is_none();
+            let kept = nothing_yet.then(|| connection.kept(Asked::about(&item)));
             let asking = connection.about(item);
             self.level_mut().loading = cx.spawn(async move |this, cx| {
+                if let Some(kept) = kept
+                    && let Some(about) = kept.await
+                {
+                    this.update(cx, |this, cx| this.show_about(depth, Ok(about), cx))
+                        .ok();
+                }
                 let answer = asking.await;
-                this.update(cx, |this, cx| {
-                    // The level this was asked for; it is dropped with its task otherwise.
-                    let Some(level) = this.levels.get_mut(depth) else {
-                        return;
-                    };
-                    match answer {
-                        Ok(about) => {
-                            level.inside = about.inside.len();
-                            level.next = about.next;
-                            level.within = about.within;
-                            level.items = page_cards(&about.details, about.inside, about.alike);
-                            level.total = Some(level.items.len());
-                            level.problem = None;
-                            level.details = Some(about.details);
-                        }
-                        Err(problem) => level.problem = Some(problem),
-                    }
-                    this.keep_selection_in_range();
-                    cx.notify();
-                })
-                .ok();
+                this.update(cx, |this, cx| this.show_about(depth, answer, cx))
+                    .ok();
             });
             return;
         }
@@ -2724,49 +2749,60 @@ impl Browse {
             return;
         }
         if self.at_home() {
+            let kept = self.shelves.is_empty();
+            let kept = kept.then(|| connection.kept(Asked::home()));
             let asking = connection.home();
             self.home_loading = cx.spawn(async move |this, cx| {
-                let answer = asking.await;
-                this.update(cx, |this, cx| match answer {
+                if let Some(kept) = kept
+                    && let Some(shelves) = kept.await
+                {
+                    this.update(cx, |this, cx| this.show_home(shelves, cx)).ok();
+                }
+                match asking.await {
                     Ok(shelves) => {
-                        this.keeping_selection(|this| this.shelves = shelves);
-                        this.ask_about_selected(cx);
-                        cx.notify();
+                        this.update(cx, |this, cx| this.show_home(shelves, cx)).ok();
                     }
                     // Home still has its libraries.
                     Err(problem) => log::warn!("what to go on with could not be listed: {problem}"),
-                })
-                .ok();
+                }
             });
         }
+        let first = self.query_of(self.level());
         // At home the server's folder for playlists is left out while nothing is in it:
         // asked together with the first of the libraries.
-        let mut playlists = (depth == 0).then(|| connection.empty_playlists());
+        let at_top = depth == 0;
+        // Of a level that shows nothing yet, the first page as it was kept, at once.
+        let kept = self.level().total.is_none().then(|| {
+            let playlists = at_top.then(|| connection.kept(Asked::empty_playlists()));
+            (connection.kept(Asked::listed(&first)), playlists)
+        });
+        let mut playlists = at_top.then(|| connection.empty_playlists());
         self.level_mut().loading = cx.spawn(async move |this, cx| {
-            let mut start = 0;
-            let (mut left_out, mut hidden) = (None, 0);
-            loop {
-                let query = match &person {
-                    // What somebody had a part in, wherever it is.
-                    // ponytail: movies and series. An episode somebody was only a guest in is
-                    // left out; ask for episodes too once a library has such guests.
-                    Some(person) => ItemQuery {
-                        recursive: true,
-                        kinds: vec![ItemKind::Movie, ItemKind::Series],
-                        person: Some(person.clone()),
-                        ..ItemQuery::default()
-                    },
-                    None => listing(parent.clone(), only, genre.clone(), year),
+            if let Some((page, playlists)) = kept
+                && let Some(page) = page.await
+            {
+                let left_out = match playlists {
+                    Some(kept) => kept.await.flatten(),
+                    None => None,
                 };
-                let page = connection.items(ItemQuery {
-                    // A playlist comes as it was put together, which is how the server
-                    // lists it when no order is asked for.
-                    sort: (!playlist).then_some(sort),
-                    descending,
+                this.update(cx, |this, cx| {
+                    this.show_page(depth, &first, Ok(page), left_out.as_ref(), cx)
+                })
+                .ok();
+            }
+            let mut start = 0;
+            let mut left_out = None;
+            loop {
+                let query = ItemQuery {
                     start,
-                    limit: Some(PAGE),
-                    ..query
-                });
+                    ..first.clone()
+                };
+                // The first page is what the level starts with the next time: kept.
+                let page = if start == 0 {
+                    futures::future::Either::Left(connection.listed(query.clone()))
+                } else {
+                    futures::future::Either::Right(connection.items(query.clone()))
+                };
                 let page = match playlists.take() {
                     Some(asking) => {
                         let (page, empty) = futures::future::join(page, asking).await;
@@ -2776,30 +2812,7 @@ impl Browse {
                     None => page.await,
                 };
                 let more = this.update(cx, |this, cx| {
-                    // The level this was asked for; it is dropped with its task otherwise.
-                    let level = this.levels.get_mut(depth)?;
-                    cx.notify();
-                    let more = match page {
-                        Ok(page) => {
-                            if start == 0 {
-                                level.items.clear();
-                                level.problem = None;
-                            }
-                            let got = page.items.len();
-                            let shown = |item: &MediaItem| Some(&item.id) != left_out.as_ref();
-                            level.items.extend(page.items.into_iter().filter(shown));
-                            hidden = start + got - level.items.len();
-                            let total = page.total.saturating_sub(hidden);
-                            level.total = Some(total);
-                            Some(got > 0 && level.items.len() < total)
-                        }
-                        Err(problem) => {
-                            level.problem = Some(problem);
-                            None
-                        }
-                    };
-                    this.keep_selection_in_range();
-                    more
+                    this.show_page(depth, &query, page, left_out.as_ref(), cx)
                 });
                 // Also when the grid itself is gone.
                 if !matches!(more, Ok(Some(true))) {
@@ -2808,6 +2821,130 @@ impl Browse {
                 start += PAGE;
             }
         });
+    }
+
+    /// What is asked of the server for the first page of `level`, as libraries are sorted
+    /// and narrowed down now.
+    fn query_of(&self, level: &Level) -> ItemQuery {
+        let (sort, descending) = if level.sortable {
+            self.order.query()
+        } else {
+            (SortBy::Name, false)
+        };
+        let only = if level.sortable {
+            self.only
+        } else {
+            Only::Everything
+        };
+        let query = match &level.person {
+            // What somebody had a part in, wherever it is.
+            // ponytail: movies and series. An episode somebody was only a guest in is
+            // left out; ask for episodes too once a library has such guests.
+            Some(person) => ItemQuery {
+                recursive: true,
+                kinds: vec![ItemKind::Movie, ItemKind::Series],
+                person: Some(person.clone()),
+                ..ItemQuery::default()
+            },
+            // The genre and the year are set for libraries only.
+            None => listing(level.parent.clone(), only, level.genre.clone(), level.year),
+        };
+        ItemQuery {
+            // A playlist comes as it was put together, which is how the server lists it
+            // when no order is asked for.
+            sort: (!level.playlist).then_some(sort),
+            descending,
+            start: 0,
+            limit: Some(PAGE),
+            ..query
+        }
+    }
+
+    /// Puts what the server said of an item on its page, the level at `depth`: the level
+    /// it was asked for, which may be gone by now.
+    fn show_about(
+        &mut self,
+        depth: usize,
+        answer: Result<server::About, String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(level) = self.levels.get_mut(depth) else {
+            return;
+        };
+        match answer {
+            Ok(about) => {
+                level.inside = about.inside.len();
+                level.next = about.next;
+                level.within = about.within;
+                level.items = page_cards(&about.details, about.inside, about.alike);
+                level.total = Some(level.items.len());
+                level.problem = None;
+                level.details = Some(about.details);
+            }
+            Err(problem) => level.problem = Some(problem),
+        }
+        self.keep_selection_in_range();
+        cx.notify();
+    }
+
+    /// Puts home's rows where they are shown, the selection staying on its card.
+    fn show_home(&mut self, shelves: Shelves, cx: &mut Context<Self>) {
+        self.keeping_selection(|this| this.shelves = shelves);
+        self.ask_about_selected(cx);
+        cx.notify();
+    }
+
+    /// Puts a page of what the level at `depth` has into it: the level it was asked for,
+    /// which may be gone by now. `asked` is what the server was asked for the page;
+    /// `left_out` is not shown. Says whether more pages follow, and nothing where this
+    /// one did not come.
+    fn show_page(
+        &mut self,
+        depth: usize,
+        asked: &ItemQuery,
+        page: Result<Page<MediaItem>, String>,
+        left_out: Option<&ItemId>,
+        cx: &mut Context<Self>,
+    ) -> Option<bool> {
+        let level = self.levels.get_mut(depth)?;
+        cx.notify();
+        let more = match page {
+            Ok(page) => {
+                if asked.start == 0 {
+                    (level.problem, level.placed) = (None, 0);
+                    // Asked another way than what is shown was, none of that stays.
+                    // Asked the same way again it does, each card until what is new comes
+                    // for its place: a level somebody is deep in does not shrink under them.
+                    if level.listed.as_ref() != Some(asked) {
+                        level.items.clear();
+                        level.listed = Some(asked.clone());
+                    }
+                }
+                let got = page.items.len();
+                let shown = |item: &MediaItem| Some(&item.id) != left_out;
+                let fresh = page.items.into_iter().filter(shown).collect();
+                place(&mut level.items, &mut level.placed, fresh);
+                let hidden = asked.start + got - level.placed;
+                let total = page.total.saturating_sub(hidden);
+                level.total = Some(total);
+                let more = got > 0 && level.placed < total;
+                if !more {
+                    // What the server no longer has goes with the last page.
+                    level.items.truncate(level.placed);
+                }
+                // The selected card of a level that has just come may be picked next.
+                if asked.start == 0 && depth + 1 == self.levels.len() {
+                    self.resting = self.ask_ahead(self.level().selected, cx);
+                }
+                Some(more)
+            }
+            Err(problem) => {
+                level.problem = Some(problem);
+                None
+            }
+        };
+        self.keep_selection_in_range();
+        more
     }
 
     fn keep_selection_in_range(&mut self) {
@@ -2934,6 +3071,7 @@ impl Browse {
                 .scroll
                 .scroll_to_item(selected / columns, ScrollStrategy::Nearest);
         }
+        self.resting = self.ask_ahead(selected, cx);
         cx.notify();
     }
 
@@ -3076,16 +3214,92 @@ impl Browse {
         }
     }
 
-    /// Goes into `folder`: a level of its own under where the user is.
-    fn enter(&mut self, folder: MediaItem, cx: &mut Context<Self>) {
+    /// The level that `folder` is when gone into.
+    fn level_of(&self, folder: &MediaItem) -> Level {
         let narrowed = self.narrowed.get(&folder.id).cloned().unwrap_or_default();
-        let mut level = Level::new(folder.name, Some(folder.id));
+        let mut level = Level::new(folder.name.clone(), Some(folder.id.clone()));
         level.sortable = folder.kind == ItemKind::Folder;
         // A library comes back narrowed down as it was left.
         if level.sortable {
             (level.genre, level.year) = narrowed;
         }
         level.playlist = folder.kind == ItemKind::Playlist;
+        level
+    }
+
+    /// What picking the card at `index` would have the server asked for, as [`Self::open`]
+    /// has it. Nothing where the card plays, or leads nowhere.
+    fn ahead_of(&self, index: usize) -> Option<Ahead> {
+        let item = self.card_item(index)?;
+        // A page's own card plays what the page is about.
+        if self.level().about.as_ref() == Some(&item.id) {
+            return None;
+        }
+        let plays = !item.is_folder && item.playable == Some(MediaKind::Video);
+        if item.kind == ItemKind::Person {
+            let mut level = Level::new(item.name.clone(), None);
+            level.person = Some(item.id.clone());
+            Some(Ahead::Page(self.query_of(&level)))
+        } else if item.is_folder && !matches!(item.kind, ItemKind::Series | ItemKind::Season) {
+            Some(Ahead::Page(self.query_of(&self.level_of(item))))
+        } else if plays && self.plays_at_once(index) {
+            None
+        } else {
+            Some(Ahead::About(item.id.clone()))
+        }
+    }
+
+    /// The selection or the pointer has come to the card at `index`. Once it has rested
+    /// there, the server is asked for what picking the card would show, and the answer
+    /// kept: whoever picks it then has it at once (docs/decisions/0072). Dropping what
+    /// comes back takes the wait back.
+    fn ask_ahead(&mut self, index: usize, cx: &mut Context<Self>) -> Task<()> {
+        let Some(ahead) = self.ahead_of(index) else {
+            return Task::ready(());
+        };
+        let connection = self.connection.clone();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(REST).await;
+            // Whoever opens it asks again, and says what would not come.
+            match ahead {
+                Ahead::Page(query) => {
+                    if !connection.asked_lately(&Asked::listed(&query)) {
+                        connection.listed(query).await.ok();
+                    }
+                }
+                Ahead::About(item) => {
+                    if connection.asked_lately(&Asked::about(&item)) {
+                        return;
+                    }
+                    let Ok(about) = connection.about(item).await else {
+                        return;
+                    };
+                    // And the picture across its page.
+                    this.update(cx, |this, cx| {
+                        if let Some((image, kind)) = picture_of(&about.details.item, WIDE) {
+                            let points = (this.width / 320.).ceil() * 320.;
+                            this.want_at(image.clone(), kind, points, true, this.dots, cx);
+                        }
+                    })
+                    .ok();
+                }
+            }
+        })
+    }
+
+    /// The pointer came over the card at `index`, or left it.
+    fn point_at(&mut self, index: usize, over: bool, cx: &mut Context<Self>) {
+        if over {
+            self.pointing = (index, self.ask_ahead(index, cx));
+        } else if self.pointing.0 == index {
+            // Not the card it went on to, which may have said so first.
+            self.pointing.1 = Task::ready(());
+        }
+    }
+
+    /// Goes into `folder`: a level of its own under where the user is.
+    fn enter(&mut self, folder: MediaItem, cx: &mut Context<Self>) {
+        let level = self.level_of(&folder);
         self.levels.push(level);
         self.reload(cx);
         cx.notify();
@@ -3382,6 +3596,17 @@ impl Browse {
         });
     }
 
+    /// The server says that what it has is no longer what it was, or what the user has
+    /// seen of it (docs/decisions/0072). What is shown is asked for again once that word
+    /// has stopped coming: it comes in bursts.
+    pub(crate) fn changed(&mut self, cx: &mut Context<Self>) {
+        // Replacing the task drops the wait that was running.
+        self.hearing = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(CHANGE_PAUSE).await;
+            this.update(cx, |this, cx| this.reload(cx)).ok();
+        });
+    }
+
     /// Asks the server for what is searched for once the typing has paused.
     fn search_soon(&mut self, cx: &mut Context<Self>) {
         // Replacing the task drops the wait that was running.
@@ -3470,6 +3695,20 @@ impl Browse {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<PictureKey> {
+        self.dots = window.scale_factor() * size::times(window);
+        self.want_at(image, kind, points, big, self.dots, cx)
+    }
+
+    /// The same where there is no window to ask how many pixels a length is: `dots` says.
+    fn want_at(
+        &mut self,
+        image: ItemImage,
+        kind: ImageKind,
+        points: f32,
+        big: bool,
+        dots: f32,
+        cx: &mut Context<Self>,
+    ) -> Option<PictureKey> {
         self.shown += 1;
         let key = (image.item.clone(), kind, image.tag.clone(), big);
         if let Some(picture) = self.pictures.get_mut(&key) {
@@ -3483,7 +3722,6 @@ impl Browse {
             .as_deref()
             .and_then(|hash| blurhash::bmp(hash, 16, 16))
             .map(|file| Arc::new(Image::from_bytes(ImageFormat::Bmp, file)));
-        let dots = window.scale_factor() * size::times(window);
         // No wider than a server keeps pictures worth having.
         let width = ((points * dots).ceil() as u32).min(1920);
         let request = ImageRequest::new(image.item, kind, image.tag, width);
@@ -3736,6 +3974,7 @@ impl Browse {
             .flex_col()
             .gap(sized(6.))
             .cursor_pointer()
+            .on_hover(cx.listener(move |this, over, _, cx| this.point_at(index, *over, cx)))
             .on_click(cx.listener(move |this, _, _, cx| this.open(index, false, cx)))
             // The other button asks what it is.
             .on_mouse_down(
@@ -5225,6 +5464,45 @@ pub(crate) mod tests {
             assert!((1. ..2.).contains(&wider));
         }
         assert_eq!(POSTER.wider(10., 1), 1.);
+    }
+
+    #[test]
+    fn cards_asked_for_again_come_over_the_ones_in_their_places() {
+        let named = |names: &[&str]| -> Vec<MediaItem> {
+            let cards = names.iter().map(|name| item(ItemKind::Movie, name));
+            cards.collect()
+        };
+        let names = |cards: &[MediaItem]| -> Vec<String> {
+            cards.iter().map(|card| card.name.clone()).collect()
+        };
+        // Five shown; the server has four now, and says so two at a time.
+        let mut cards = named(&["a", "b", "c", "d", "e"]);
+        let mut placed = 0;
+        place(&mut cards, &mut placed, named(&["a", "B"]));
+        // The level is no shorter meanwhile: whoever is on the fifth card stays on it.
+        assert_eq!(names(&cards), ["a", "B", "c", "d", "e"]);
+        place(&mut cards, &mut placed, named(&["c", "D"]));
+        assert_eq!(
+            (names(&cards), placed),
+            (
+                vec!["a", "B", "c", "D", "e"]
+                    .into_iter()
+                    .map(String::from)
+                    .collect(),
+                4
+            )
+        );
+        // And one that has more than was shown grows by the rest.
+        let mut cards = named(&["a"]);
+        let mut placed = 0;
+        place(&mut cards, &mut placed, named(&["a", "b", "c"]));
+        assert_eq!(
+            (names(&cards), placed),
+            (
+                vec!["a", "b", "c"].into_iter().map(String::from).collect(),
+                3
+            )
+        );
     }
 
     #[test]

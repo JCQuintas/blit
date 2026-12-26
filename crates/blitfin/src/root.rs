@@ -348,6 +348,7 @@ impl Root {
                 let heard = this.update_in(cx, |this, window, cx| match heard {
                     Heard::Asked(command) => this.remote(command, window, cx),
                     Heard::Group(said) => this.group_said(said, window, cx),
+                    Heard::Changed => this.changed(cx),
                 });
                 if heard.is_err() {
                     break;
@@ -894,6 +895,15 @@ impl Root {
         };
         self.show_watching(cx);
         cx.notify();
+    }
+
+    /// The server says that what it has changed, or what the user has seen of it. The
+    /// grid asks again for what it shows; behind a player it does so anyway once the
+    /// player is left.
+    fn changed(&mut self, cx: &mut Context<Self>) {
+        if let (Screen::Browsing, Some((browse, _))) = (&self.screen, &self.browse) {
+            browse.update(cx, |browse, cx| browse.changed(cx));
+        }
     }
 
     /// Back from the player to the grid.

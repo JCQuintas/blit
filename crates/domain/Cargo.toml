@@ -9,4 +9,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# For what is kept of a server's answers between runs (docs/decisions/0072).
+serde = { version = "1", features = ["derive"] }
 uuid.workspace = true
