@@ -65,6 +65,19 @@ Jellyfin client on GPUI (desktop + web).
   the SDK's emulator with `-no-window` (no window here, then), steered with `adb shell
   input` and looked at with `adb exec-out screencap -p`; the test server is
   `http://10.0.2.2:8096` from in there.
+- `tools/package/ios.sh`: Blitfin's page as an iOS app, for iPhone and iPad
+  (docs/decisions/0083): `target/web` inside an app that shows it in the system's
+  WKWebView (`tools/package/ios/`: `Main.swift` and `Info.plist`). With Xcode's compiler
+  and no project. The app it makes is for Xcode's simulator and nothing else, and it is
+  in no release. It is tried in the simulator with no window: `simctl boot`, `install`,
+  `launch`, `io <device> screenshot`, on a device made for the trial (`simctl create`)
+  and deleted after it, and never `open -a Simulator`. Nothing there can be touched from
+  a command line, so the app for the simulator runs in the page what `tmp/ask.js` in
+  its own data folder says and writes the answer to `tmp/answer.txt` (`Trial` in
+  `Main.swift` says the rest). Where a finger is the pointer the page takes what is
+  typed as `input` events on its `textarea`, and enter as a `beforeinput` of
+  `insertLineBreak`, not as key presses. The test server is `http://127.0.0.1:8096`
+  from in there.
 - `.changeset/`, `package.json`, `tools/release/version.mjs`, `.github/workflows/release.yml`:
   how a release is made (docs/decisions/0061). A change that somebody using the programs
   would notice comes with a file in `.changeset/` (`npx changeset` after `npm ci`, or by

@@ -445,7 +445,7 @@ What is typed is typed into `app::field::TextField`, which has the caret, the se
 
 ### The seek bar
 
-A line 5px high and fully round: Track for what is left, Volt Lime for what was played, a 16px white knob with the Knob shadow. A time at each end (SemiBold 13px, Soft Grey). Under the pointer, the time there on a Player Scrim plate, and where the server has them a small picture 160px wide in a 2px white frame. The volume is the same line, 80px wide, filled in white.
+A line 5px high and fully round: Track for what is left, Volt Lime for what was played, a 16px white knob with the Knob shadow. A time at each end (SemiBold 13px, Soft Grey). Under the pointer, the time there on a Player Scrim plate, and where the server has them a small picture 160px wide in a 2px white frame. The volume is the same line, 80px wide, filled in white: not in the apps for Android and iOS, where the device has keys for it.
 
 ### The legend and caps
 

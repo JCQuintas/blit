@@ -206,6 +206,42 @@ made for, where the SDK has several (docs/decisions/0082, which also says how th
 made). `node web/look.mjs --touch --size=915x412` shows the page as a phone has it,
 without one.
 
+## iOS
+
+Blitfin's page goes into an iOS app too, for iPhone and iPad (docs/decisions/0083), with
+Xcode's compiler and no project:
+
+```sh
+web/build.sh
+tools/package/ios.sh          # target/package/ios/Blitfin.app, for Xcode's simulator
+```
+
+It needs Xcode. The app is for the simulator only: one for a device is signed with an
+account of Apple's, which this does not do. To try it with no window (a device of its
+own for the trial; `simctl list devicetypes` and `runtimes` say what there is):
+
+```sh
+device=$(xcrun simctl create blitfin-try "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-26-3)
+xcrun simctl boot "$device"
+xcrun simctl install "$device" target/package/ios/Blitfin.app
+xcrun simctl launch "$device" dev.jcquintas.blitfin
+xcrun simctl io "$device" screenshot shot.png
+xcrun simctl delete "$device"        # shut down first: xcrun simctl shutdown "$device"
+```
+
+`SIMCTL_CHILD_BLITFIN_QUERY=item=S02E02` before `launch` is what the page's address
+takes (`docs/web.md`). Nothing in the simulator can be touched from a command line. The
+app made for it runs in the page whatever is written to `tmp/ask.js` in its data folder
+(`xcrun simctl get_app_container "$device" dev.jcquintas.blitfin data`; the body of a
+function, which may `await`) and writes what that returns to `tmp/answer.txt`; what the
+page complains of goes to `tmp/page.log`, and `blitfinTrial.wide(true)` in the page
+turns the device on its side.
+
+Where Xcode has not finished its first launch, `xcrun simctl` stops and asks for an
+administrator: `sudo xcodebuild -runFirstLaunch` finishes it. The simulator's own tool
+does without, asked directly:
+`/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/Resources/bin/simctl`.
+
 ## Before a commit
 
 From the repository root:

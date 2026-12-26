@@ -2978,9 +2978,9 @@ impl PlayerView {
             .gap(sized(2.))
             .children(left)
             // The sound's line after its button. With the sound off it is empty, whatever
-            // the volume waits at.
+            // the volume waits at. None where the device has keys of its own for it.
             .children(
-                self.wide
+                (self.wide && !platform::own_volume())
                     .then(|| Self::volume_bar(if muted { 0. } else { volume }, cx)),
             )
             .child(div().flex_1())

@@ -86,6 +86,18 @@ the system's keyboard, and brings it for a remote's middle key on a field
 (docs/decisions/0081). The page learns of the app by `blitfinApp` on its
 window, and asks it one thing: to be left, when somebody goes back from home.
 
+## As an iOS app
+
+And inside an app for iPhone and iPad, in the system's WKWebView (docs/decisions/0083;
+`docs/building.md` says how it is made, and that it runs in Xcode's simulator only so
+far). There the files go by a scheme of the app's own, `blitfin://localhost/`, which
+counts as safe and may still ask a server over plain http. The page stands inside what
+the screen's corners and its notch leave, a finger drawn in from the left edge is its
+`escape`, and the display stays on while something plays. The page finds `blitfinApp`
+there as well.
+
+In either app the player has no line for the volume: the device has keys for it.
+
 ## What the address can say
 
 What the desktop program takes on its command line, the page takes in its address, without

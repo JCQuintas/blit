@@ -892,6 +892,26 @@ and the pretend ones ran without sound.
 - [ ] A game controller on either: the page takes it as a controller (its line of
   buttons shows), and nothing moves twice for one press.
 
+## The page in an iOS app (0083)
+
+The app ran in Xcode's simulator with no window, steered through the page. No finger has
+touched it and it has been on no device; an app for a device does not exist yet.
+
+- [ ] In the Simulator's own window: the app starts on the form, inside the screen's
+  corners and its notch. A field touched brings the keyboard, the field stays in view
+  over it, and the keyboard's key for going on goes from field to field and signs in.
+- [ ] Home, a page, the search, by touch. A row of cards moves with its two arrows.
+- [ ] A film plays in the page, with sound; a touch pauses and brings the controls.
+  The device's own keys set how loud it is, and the player has no line for that.
+- [ ] A finger drawn in from the left edge goes back a level, closes a list, and leaves
+  the player. From home it does nothing.
+- [ ] Turned on its side and back: the page follows, and what plays plays on.
+- [ ] The display stays on while something plays, and goes off as usual otherwise.
+- [ ] Closed and opened again: still signed in.
+- [ ] On an iPad: the same, any way up.
+- [ ] On a real iPhone, once there is an app for one: the system asks whether the app
+  may reach the network at home, and a server there on `http://` then answers.
+
 ## A remote control reaches everything (0081)
 
 Seen in a browser without a window and on the SDK's pretend television, with keys sent

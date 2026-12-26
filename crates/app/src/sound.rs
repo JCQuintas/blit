@@ -44,9 +44,19 @@ impl Sound {
     }
 }
 
-/// What was picked, and full volume while nothing was.
+/// What was picked, and full volume while nothing was. Full volume too where the device
+/// sets how loud it is itself (`platform::own_volume`): the player has no line for it
+/// there, and an iPhone takes no volume from a page at all (docs/decisions/0083).
 pub fn picked(cx: &App) -> Sound {
-    cx.try_global::<Sound>().copied().unwrap_or_default()
+    let sound = cx.try_global::<Sound>().copied().unwrap_or_default();
+    if platform::own_volume() {
+        Sound {
+            volume: 1.,
+            ..sound
+        }
+    } else {
+        sound
+    }
 }
 
 /// Takes `sound` for what plays from now on. Whoever watches hears of it only if it is
