@@ -80,8 +80,8 @@ podman build -f tools/package/web/Dockerfile -t blitfin .
 The same files go inside an app for Android phones and televisions, which shows them in
 the system's WebView (docs/decisions/0080; `docs/building.md` says how it is made). The
 app stands in for the browser where a WebView has none of its own: it hands out the
-files, lets the page ask a server over plain `http`, takes "back" for `escape`, and keeps
-the display on while something plays. The page learns of the app by `blitfinApp` on its
+files as `http://localhost/` (safe by its name, and plain `http` as a server at home is),
+takes "back" for `escape`, and keeps the display on while something plays. The page learns of the app by `blitfinApp` on its
 window, and asks it one thing: to be left, when somebody goes back from home.
 
 ## What the address can say

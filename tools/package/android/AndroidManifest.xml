@@ -12,7 +12,8 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
-    <!-- usesCleartextTraffic: a server at home is reached over plain http, as a rule.
+    <!-- usesCleartextTraffic: a server at home is reached over plain http, as a rule,
+         and the page itself goes by such an address (Main.java).
          allowBackup off: what the page keeps includes the token the server gave.
          enableOnBackInvokedCallback off: going back is handed to the page (Main.java). -->
     <application
@@ -24,12 +25,15 @@
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="false">
         <!-- configChanges: turning the device or plugging in a keyboard resizes the page,
-             as a browser's window does, and does not start it anew. -->
+             as a browser's window does, and does not start it anew.
+             stateAlwaysHidden: the page keeps something to type into in hand at all
+             times, for the keys, and Android would put its keyboard up for that whenever
+             the app comes back. A field that is touched still brings it. -->
         <activity
             android:name=".Main"
             android:exported="true"
             android:launchMode="singleTask"
-            android:windowSoftInputMode="adjustResize"
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

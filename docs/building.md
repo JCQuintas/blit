@@ -183,6 +183,20 @@ accepted:
 JAVA_HOME=/opt/homebrew/opt/openjdk@21 sdkmanager "platform-tools" "build-tools;36.1.0" "platforms;android-36"
 ```
 
+To try it with no device, the SDK's emulator runs one without a window (`sdkmanager
+"emulator" "system-images;android-36;default;arm64-v8a"` on a Mac with Apple's processor):
+
+```sh
+avdmanager create avd -n phone -k "system-images;android-36;default;arm64-v8a" -d pixel_7
+emulator -avd phone -no-window -no-audio -no-snapshot -no-metrics -gpu host &
+adb install -r target/package/Blitfin-<version>.apk
+adb shell am start -n dev.jcquintas.blitfin/.Main
+adb exec-out screencap -p > shot.png      # and `adb shell input tap|text|keyevent` to steer
+```
+
+The machine the emulator runs on is `10.0.2.2` in there. `-d tv_1080p` makes one the size
+of a television.
+
 The package is one for trying: signed with a key the script makes at its first run
 (`target/package/android-debug.keystore`), so one from another machine does not install
 over it. `node web/look.mjs --touch --size=915x412` shows the page as a phone has it,

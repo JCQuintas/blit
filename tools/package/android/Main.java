@@ -3,7 +3,6 @@
 // page's. What is here is what a browser would have done for it, or does differently:
 //
 // - the files, handed out under a name of their own, `.wasm` as what it is;
-// - a server over plain http, which a page from a safe address may not ask otherwise;
 // - Android's "back", which is the page's `escape`, and a remote's middle key, its `enter`;
 // - the display kept on while something plays (page.js), and leaving the app when
 //   somebody goes back from home: the page asks for both through `blitfinApp`.
@@ -11,6 +10,7 @@ package dev.jcquintas.blitfin;
 
 import android.app.Activity;
 import android.content.pm.ApplicationInfo;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -21,6 +21,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -34,10 +35,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 
 public final class Main extends Activity {
-    // The name the files go by. Nothing on a network answers to it: Google keeps it for
-    // pages that come out of a package. Under https, so that the page counts as safe and
-    // is given what a browser gives only to such.
-    private static final String HOST = "appassets.androidplatform.net";
+    // The name the files go by, which nothing is asked for over a network. This machine's
+    // own, so that the page counts as safe and is given what a browser gives only to such,
+    // and under plain http, as a server at home is: from a page under https a WebView
+    // lets a server over http be asked but plays no video from it (seen on WebView 133).
+    private static final String HOST = "localhost";
+    private static final String HOME = "http://" + HOST + "/";
 
     private WebView page;
     private String additions = "";
@@ -58,13 +61,18 @@ public final class Main extends Activity {
         settings.setDomStorageEnabled(true);
         // What somebody picked plays without a second touch.
         settings.setMediaPlaybackRequiresUserGesture(false);
-        // The page is "https", the server at home is not.
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         page.addJavascriptInterface(new App(), "blitfinApp");
         page.setWebViewClient(new Files());
+        page.setWebChromeClient(new WebChromeClient() {
+            // A WebView draws a grey sign of its own where a video has no picture yet.
+            @Override
+            public Bitmap getDefaultVideoPoster() {
+                return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+            }
+        });
         setContentView(page);
         page.requestFocus();
-        page.loadUrl("https://" + HOST + "/index.html");
+        page.loadUrl(HOME + "index.html");
     }
 
     /** The files of the page, and nothing else shown in its place. */
@@ -72,7 +80,7 @@ public final class Main extends Activity {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             Uri address = request.getUrl();
-            if (!HOST.equals(address.getHost())) {
+            if (!mine(address)) {
                 // The server's: over the network, as asked.
                 return null;
             }
@@ -97,13 +105,19 @@ public final class Main extends Activity {
 
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            return !HOST.equals(request.getUrl().getHost());
+            return !mine(request.getUrl());
         }
 
         @Override
         public void onPageFinished(WebView view, String address) {
             view.evaluateJavascript(additions, null);
         }
+    }
+
+    /** Whether an address is the page's own: that name, and no port, which a server on
+     *  the same device would have. */
+    private static boolean mine(Uri address) {
+        return HOST.equals(address.getHost()) && address.getPort() == -1;
     }
 
     /** A browser starts the program as it arrives only where it is called what it is. */

@@ -58,7 +58,10 @@ Jellyfin client on GPUI (desktop + web).
   televisions (docs/decisions/0080): `target/web` inside an app that shows it in the
   system's WebView (`tools/package/android/`: the manifest, `Main.java`, and `page.js`,
   which the app runs in the page). With a JDK (`JAVA_HOME`) and the SDK's own tools, no
-  Gradle; `docs/building.md` says what to install. It is in no release.
+  Gradle; `docs/building.md` says what to install. It is in no release. It is tried on
+  the SDK's emulator with `-no-window` (no window here, then), steered with `adb shell
+  input` and looked at with `adb exec-out screencap -p`; the test server is
+  `http://10.0.2.2:8096` from in there.
 - `.changeset/`, `package.json`, `tools/release/version.mjs`, `.github/workflows/release.yml`:
   how a release is made (docs/decisions/0061). A change that somebody using the programs
   would notice comes with a file in `.changeset/` (`npx changeset` after `npm ci`, or by

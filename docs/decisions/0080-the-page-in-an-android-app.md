@@ -1,8 +1,8 @@
 # 0080: Blitfin's page in an Android app
 
-Status: accepted (2026-12-26); the package builds, and what it asks of the page was tried
-in a browser without a window. **It has not run on a phone or a television, or on a
-pretend one.** The owner asked "can we build an android apk with
+Status: accepted (2026-12-26); the package builds and runs on the SDK's pretend devices,
+a phone and one the size of a television: signing in, home, a search, playing, going
+back. **It has not run on a real phone or television.** The owner asked "can we build an android apk with
 what we have?", and to what was found: "device, both phone and tv, we can install jdk and
 android sdk here".
 
@@ -29,11 +29,18 @@ android sdk here".
   `apksigner`), one class, and no library but Android's. Gradle would fetch its plugins
   and theirs to do those five steps, and the script reads as the other packages' do.
 - **What the app does, which a browser would have** (`Main.java`):
-  - hands out the files from inside the package under a name of their own with `https`
-    before it, so that the page counts as safe; `.wasm` as `application/wasm`;
-  - lets that page ask a server over plain `http`, which a browser refuses a safe page
-    (`docs/web.md`) and a server at home needs;
-  - keeps the whole screen, and turns with the device: the page has a narrow layout.
+  - hands out the files from inside the package as `http://localhost/`: this machine's
+    own name, so that the page counts as safe, and plain `http`, as a server at home
+    is; `.wasm` as `application/wasm`;
+  - keeps the whole screen, and turns with the device: the page has a narrow layout;
+  - keeps Android's keyboard down until a field asks for it. The page has something to
+    type into in hand at all times, for the keys, and Android put its keyboard up for
+    that whenever the app came back from behind another.
+- **Not `https` for the page's own address**, which was tried first, with the WebView
+  told to let such a page ask a server over `http`. It did let it ask, and signing in
+  and the pictures worked; but it played no video from that server ("format error",
+  while the same file, fetched and played from memory, played). Under plain `http`
+  nothing is mixed, and nothing has to be allowed.
 - **Android's "back" is the page's `escape`.** Where there is nothing to go back from,
   the page says so and the app is left, as apps are: `platform::leave()`, called from
   home and from the form to sign in, calls `blitfinApp.leave()` where a page has such a
@@ -76,6 +83,25 @@ Without a window, the page built for trying, the test server beside it:
   pauses, a finger drawn up scrolls home.
 - A television (960 by 540), arrows and `enter` only: home, along and down its rows, a
   page.
+- **On the SDK's emulator**, with no window (`-no-window`), Android 16 with WebView 133,
+  the test server reached as `10.0.2.2`, the page asked through the WebView's door for a
+  computer (the package being one for trying):
+  - A phone (1080 by 2400): the app starts on the form; a touched field brings the
+    keyboard and the page shrinks to above it; typed, signed in to a server on `http`,
+    home shows with its pictures; "Play" plays (854 by 480, the time going on) and the
+    window holds the display on, a touch pauses, "back" leaves the player and the hold
+    is gone; a remote's arrows move the selection and its middle key opens; "back"
+    from a page goes home, from home to the launcher, and the app started again is
+    where it was, not loaded anew. Turned wide, the page is 915 by 412 with a canvas of
+    2402, not loaded anew. The search sign brings the field and the keyboard, typing
+    finds, "back" puts the keyboard away.
+  - The size of a television (1920 by 1080, the page 960 by 540), keys only: the form
+    filled in with arrows between its fields and sent with the middle key, home, down
+    and along, a page, the middle key plays an episode the server converts, pauses it,
+    `right` steps ten seconds, "back" leaves.
+  - Drawn with WebGL 2: this WebView gives no WebGPU. Nothing on the console but that.
+  - Android's own "Viewing full screen" comes up once at the first start, on a phone's
+    system, and takes the first touch or key.
 - The package: `tools/package/android.sh` made it at the first run, with a JDK 21,
   build-tools 36.1.0 and the platform of Android 16 (the SDK's licence accepted for the
   owner, at their word). 5.4 MB with the page as a release builds it, which passed
@@ -83,8 +109,8 @@ Without a window, the page built for trying, the test server beside it:
   Android 8 and later, the network and nothing else asked for, listed by a phone's
   launcher and a television's, a screen to touch not needed. Its signature holds.
 
-**Not tried**: the package installed and run, on a phone, a television or a pretend
-one. So nothing of a WebView itself: whether it lets the page ask a server over
-`http` (its sockets too), starts the program as it arrives, hands over a remote's keys
-and "back" as written, or gives the page a controller. Nor typing with a phone's
-keyboard or a television's.
+**Not tried**: a real phone or television, and so a television's own system: its
+launcher with the banner, its keyboard for a remote. Sound (the pretend devices ran
+without). A game controller. Watching together and another client's remote control,
+which need the server's socket: it was asked for and nothing was refused, no more is
+known. WebGPU, on a device whose WebView has it.

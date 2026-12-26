@@ -871,8 +871,9 @@ processors. Nobody has pulled and run what was sent.
 
 ## The page in an Android app (0080)
 
-The package builds, and the page's side was tried in a browser without a window. It was
-never installed or run.
+The package builds and ran on the SDK's pretend phone and a pretend device the size of
+a television (docs/decisions/0080 says what was seen there). No real device has had it,
+and the pretend ones ran without sound.
 
 - [ ] `adb install -r target/package/Blitfin-<version>.apk` puts it on a phone (or the
   file, opened there).
