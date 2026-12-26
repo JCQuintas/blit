@@ -855,13 +855,13 @@ a browser does.
 
 ## The page as a container image (0079)
 
-Made and tried with podman on one machine, from a page built for trying. The release's
-job has not run, and nothing was ever sent to ghcr.io.
+Made and tried with podman on one machine, from a page built for trying. Sent first
+with 0.2.0: the job held, and the image is given to anybody who asks, for both
+processors. Nobody has pulled and run what was sent.
 
-- [ ] After the first release with an image: the job `image` of the release's run is
-  green, and the account's packages have `blitfin` with the version and `latest`.
-- [ ] That package made public, once (its settings, "Change visibility"): it is private
-  when first sent, and cannot be made private again afterwards.
+- [x] After the first release with an image: the job `image` of the release's run is
+  green, and `blitfin` is there with the version and `latest` (0.2.0, 2026-12-26).
+- [x] The package is public: asked for with no sign-in, it is given (the same day).
 - [ ] From another machine: `podman run -d -p 8080:80 ghcr.io/jcquintas/blitfin`, then
   `http://localhost:8080/` shows the form to sign in, and signing in to a server on
   `http://` works and plays.

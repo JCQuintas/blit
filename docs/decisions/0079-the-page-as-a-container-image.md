@@ -1,7 +1,7 @@
 # 0079: Blitfin's page as a container image
 
-Status: accepted (2026-12-26); made and tried on one machine, not yet sent anywhere: the
-first goes out with the next release. The owner asked "how can I (and a user) run
+Status: accepted (2026-12-26); first sent with 0.2.0 the same day, and there for anybody
+to pull. The owner asked "how can I (and a user) run
 blit/blitfin in a browser? Should we provide a readybuilt image for them?", then "do we
 have a docker image we can release now?", and to the plan put to them: "yes, we can go
 ahead", with "is there an optiuon without nginx? does it even make sense to use a nginx
@@ -56,13 +56,15 @@ most who run Jellyfin do, had nothing to start.
 - **The page has a folder of its own in the image** (`/srv/blitfin`), not nginx's, where
   nginx's own pages lie.
 
-## What the owner has to do, once
+## Who may pull it
 
-GitHub makes a package private when it is first sent, whatever the repository is
-(its documentation, "Configuring a package's access control and visibility"). After the
-first release with an image: the package `blitfin` under the account's packages, "Package
-settings", "Change visibility", "Public". It cannot be made private again afterwards.
-Until then `podman pull` of it is refused to everybody else.
+GitHub's documentation has a package private when it is first sent, whatever the
+repository is ("Configuring a package's access control and visibility"), to be made
+public by its owner, once, in the package's settings. After 0.2.0 it was asked for by
+nobody in particular, with no sign-in, and given: it is public. Whether GitHub made it
+so or the owner did was not found out: the token this was looked at with may not read a
+package's settings. Should a later one be refused: the package `blitfin` under the
+account's packages, "Package settings", "Change visibility".
 
 ## Not done
 
@@ -74,7 +76,7 @@ Until then `podman pull` of it is refused to everybody else.
   is another base to follow, for files anybody may read.
 - **Docker Hub.** One place, the one the repository is at.
 - **The image made on a pull request**, to try the job before a release needs it. The
-  `Dockerfile` is two copies; the job was read by `actionlint` and has not run.
+  `Dockerfile` is two copies; the job ran first for 0.2.0, and held.
 
 ## How it was checked
 
@@ -86,5 +88,8 @@ Until then `podman pull` of it is refused to everybody else.
 - A browser without a window, the page from the container and the test server beside
   it: signed in, an episode played, nothing on the console.
 - `actionlint` on the workflow.
-- **Not tried**: the job itself, which runs when a release is made; the image for arm64;
-  the image with the page as a release builds it; pulling from ghcr.io.
+- With 0.2.0 (2026-12-26): the job `image` green at its first run, after `publish`.
+  `ghcr.io/jcquintas/blitfin` answers for `0.2.0` and for `latest` without a sign-in,
+  with an image for amd64 (13.7 MB to pull) and one for arm64 (14.3 MB), 5.4 MB of each
+  the page.
+- **Not tried**: the image as sent, pulled and run; either processor's, then.
