@@ -1,6 +1,7 @@
 # 0045: Surround sound can be handed to a receiver undecoded
 
-Status: accepted (2026-12-10). Plan §6.3 ("audio passthrough setting") and §5.6 (what a
+Status: accepted (2026-12-10); its switch is a row of the player's options since 0078,
+not the last of the audio's list. Plan §6.3 ("audio passthrough setting") and §5.6 (what a
 player cannot do is hidden by asking the player, not by `cfg` in UI code). ADR 0011 left it
 out.
 

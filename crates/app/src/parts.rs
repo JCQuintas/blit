@@ -406,7 +406,8 @@ pub fn rule() -> Div {
         .bg(rgb(theme::LINE))
 }
 
-/// Something that is on or off, as a row's end shows it.
+/// Something that is on or off, as a row's end shows it. Off, it is a grey no row is,
+/// lit or not, with a white knob: it has to show on the row the selection is on.
 pub fn switch(on: bool) -> Div {
     div()
         .flex_none()
@@ -416,11 +417,11 @@ pub fn switch(on: bool) -> Div {
         .rounded_full()
         .flex()
         .when(on, |switch| switch.justify_end())
-        .bg(rgb(if on { theme::VOLT } else { theme::LIT }))
+        .bg(rgb(if on { theme::VOLT } else { theme::LINE_STRONG }))
         .child(div().size(sized(18.)).rounded_full().bg(rgb(if on {
             theme::INK
         } else {
-            theme::TEXT_SOFT
+            theme::TEXT
         })))
 }
 

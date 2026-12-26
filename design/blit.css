@@ -215,8 +215,9 @@ label.over { display: block; font-size: 0.8125rem; font-weight: 600; color: var(
 .row.danger, .row.danger > .sign { color: var(--danger); }
 .row small { display: block; color: var(--text-quiet); font-size: 0.8125rem; font-weight: 400; }
 .sep { height: 1px; background: var(--line); margin: 0.375rem 0.75rem; }
-.switch { width: 2.5rem; height: 1.5rem; border-radius: 0.75rem; background: var(--raised-over); position: relative; flex: none; }
-.switch::after { content: ""; position: absolute; top: 0.1875rem; left: 0.1875rem; width: 1.125rem; height: 1.125rem; border-radius: 50%; background: var(--text-soft); }
+/* Off, a grey no row is, lit or not, with a white knob: it has to show on the row the selection is on. */
+.switch { width: 2.5rem; height: 1.5rem; border-radius: 0.75rem; background: #74767c; position: relative; flex: none; }
+.switch::after { content: ""; position: absolute; top: 0.1875rem; left: 0.1875rem; width: 1.125rem; height: 1.125rem; border-radius: 50%; background: var(--text); }
 .switch.on { background: var(--volt); }
 .switch.on::after { left: 1.1875rem; background: var(--volt-ink); }
 /* Blocks for steps: how big things are drawn, how fast it plays. */

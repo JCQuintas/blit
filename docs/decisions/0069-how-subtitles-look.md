@@ -2,7 +2,7 @@
 
 Status: accepted (2026-12-25); 0076 adds how much of the letters there is, how heavy
 they are and how high they stand, 0077 the edge's colour; since 0078 the rows are a list
-of their own, "Appearance", from the player's list of subtitles. Asked for as "we need a \"legend/subtitle\" style
+of their own, "Subtitle appearance", from the player's options. Asked for as "we need a \"legend/subtitle\" style
 menu/setting so we can update size, color, border, etc, the regular options that subtitles
 usually use/have". Subtitles could be made bigger and smaller (ADR 0058) and nothing else.
 Every player people know lets them pick a colour for the letters, what sets them off from

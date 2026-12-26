@@ -408,7 +408,7 @@ impl Check {
 enum Menu {
     /// Audio tracks, or subtitles.
     Tracks(TrackKind),
-    /// How subtitles look, from the row for it under their list.
+    /// How subtitles look, from the options' row for it.
     Look,
     /// What else there is to set about what plays, a row to each thing.
     Quality,
@@ -426,7 +426,7 @@ impl Menu {
         match self {
             Self::Tracks(TrackKind::Audio) => "Audio",
             Self::Tracks(_) => "Subtitles",
-            Self::Look => "Appearance",
+            Self::Look => "Subtitle appearance",
             Self::Quality => "Options",
             Self::Qualities => "Quality",
             Self::Speeds => "Speed",
@@ -438,8 +438,7 @@ impl Menu {
     /// a key and a sign of its own, and closes.
     fn from(self) -> Option<Self> {
         match self {
-            Self::Look => Some(Self::Tracks(TrackKind::Subtitle)),
-            Self::Qualities | Self::Speeds => Some(Self::Quality),
+            Self::Look | Self::Qualities | Self::Speeds => Some(Self::Quality),
             Self::Tracks(_) | Self::Quality | Self::Company => None,
         }
     }
@@ -529,8 +528,6 @@ struct MenuEntry {
     on: bool,
     /// What it stands at, said at the row's end, where it is no one thing to pick.
     stands: Option<String>,
-    /// It stays in view under the rows that scroll.
-    pinned: bool,
     pick: MenuPick,
 }
 
@@ -549,7 +546,6 @@ impl MenuEntry {
             detail: None,
             on: false,
             stands: None,
-            pinned: false,
             pick,
         }
     }
@@ -1006,7 +1002,7 @@ impl PlayerView {
             let rows = self.menu_entries(menu);
             let steps = rows.iter().position(MenuEntry::is_steps);
             self.menu_row = steps.unwrap_or(0);
-            self.menu_into_view(&rows);
+            self.menu_scroll.scroll_to_item(self.menu_row);
         }
         self.wake(cx);
         cx.notify();
@@ -1770,7 +1766,6 @@ impl PlayerView {
             Menu::Tracks(TrackKind::Audio) => {
                 tracks::of_kind(self.tracks(), TrackKind::Audio).count() > 1
                     || !self.source_audio().is_empty()
-                    || self.can_pass_through()
             }
             Menu::Tracks(kind) => {
                 tracks::of_kind(self.tracks(), kind).count() > 0
@@ -1826,20 +1821,14 @@ impl PlayerView {
     fn toggle_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
         self.menu = (self.menu != Some(menu) && self.offers(menu)).then_some(menu);
         let rows = self.menu_entries(menu);
-        // On what is picked now; the list about a group on its first row, which changes
-        // nothing, whatever is on in it.
+        // On what is picked now, in a list of things to pick one of. The options and the
+        // list about a group open on their first row, whatever switch is on in them.
         let on = rows.iter().position(|row| row.on);
-        self.menu_row = on.filter(|_| menu != Menu::Company).unwrap_or(0);
-        self.menu_into_view(&rows);
+        let one_of = !matches!(menu, Menu::Quality | Menu::Company);
+        self.menu_row = on.filter(|_| one_of).unwrap_or(0);
+        self.menu_scroll.scroll_to_item(self.menu_row);
         self.wake(cx);
         cx.notify();
-    }
-
-    /// Brings the row the keys are on into view, unless it is one that stays in view.
-    fn menu_into_view(&mut self, rows: &[MenuEntry]) {
-        if rows.get(self.menu_row).is_some_and(|row| !row.pinned) {
-            self.menu_scroll.scroll_to_item(self.menu_row);
-        }
     }
 
     /// Back from the open list: to the one it was got to from, on the row that led here,
@@ -1853,7 +1842,7 @@ impl PlayerView {
             let rows = self.menu_entries(from);
             let led = rows.iter().position(|row| row.pick == MenuPick::Open(menu));
             self.menu_row = led.unwrap_or(0);
-            self.menu_into_view(&rows);
+            self.menu_scroll.scroll_to_item(self.menu_row);
         }
         self.wake(cx);
         cx.notify();
@@ -1866,25 +1855,13 @@ impl PlayerView {
         session.is_some_and(PlaybackSession::can_pass_through)
     }
 
-    /// The switch for handing sound on undecoded, where the player can: the audio's last row.
-    fn passthrough_row(&self) -> Option<MenuEntry> {
-        self.can_pass_through().then(|| MenuEntry {
-            on: self.passthrough,
-            ..MenuEntry::new(
-                usize::MAX,
-                "passthrough",
-                "Pass through to a receiver",
-                MenuPick::Passthrough,
-            )
-        })
-    }
-
-    /// The rows of a list. Of tracks: one a track, for subtitles one for none first and
-    /// those the source draws into the picture last, and under them, where it stays in
-    /// view, the way to how they look. The options are a row to each thing, which says how
-    /// it is set and leads to the list of all it can be; the window small above the others
-    /// is there too, where the platform can, and the way to the group: no button of a
-    /// controller is left for lists of their own.
+    /// The rows of a list. Of tracks: one a track and nothing else, for subtitles one for
+    /// none first and those the source draws into the picture last. The options are
+    /// everything there is to set about what plays, a row to each thing, which says how it
+    /// is set and leads to the list of all it can be: the quality, the speed, how subtitles
+    /// look; then what goes on and off, sound handed on undecoded and the window small
+    /// above the others, where the player and the platform can; and the way to the group:
+    /// no button of a controller is left for lists of their own.
     fn menu_entries(&self, menu: Menu) -> Vec<MenuEntry> {
         match menu {
             // The source's audio, where the choice is its own.
@@ -1900,14 +1877,13 @@ impl PlayerView {
                         MenuPick::Audio(index),
                     )
                 });
-                rows.chain(self.passthrough_row()).collect()
+                rows.collect()
             }
             Menu::Tracks(kind) => {
-                let mut offered: Vec<MenuEntry> = tracks::of_kind(self.tracks(), kind)
-                    .enumerate()
-                    .map(|(index, track)| {
+                let listed = tracks::listed(self.tracks(), kind).into_iter();
+                let mut offered: Vec<MenuEntry> = listed
+                    .map(|(track, name, detail)| {
                         let TrackId(id) = track.id;
-                        let (name, detail) = tracks::named(track, index + 1);
                         MenuEntry {
                             detail,
                             on: track.selected,
@@ -1921,7 +1897,6 @@ impl PlayerView {
                     })
                     .collect();
                 if kind != TrackKind::Subtitle {
-                    offered.extend(self.passthrough_row());
                     return offered;
                 }
                 let drawn = self.source_drawn().into_iter().enumerate();
@@ -1939,17 +1914,7 @@ impl PlayerView {
                     on: offered.iter().all(|row| !row.on),
                     ..MenuEntry::new(0, "track-none", "Off", MenuPick::Track(kind, None))
                 };
-                // How they look, after however many of them there are: in view always.
-                let look = MenuEntry {
-                    pinned: true,
-                    ..MenuEntry::new(
-                        usize::MAX / 2,
-                        "subtitle-look",
-                        Menu::Look.title(),
-                        MenuPick::Open(Menu::Look),
-                    )
-                };
-                [none].into_iter().chain(offered).chain([look]).collect()
+                [none].into_iter().chain(offered).collect()
             }
             // How big subtitles are, by itself the size of everything else, and how they
             // look: each row goes on to the next when picked, and round.
@@ -2005,10 +1970,31 @@ impl PlayerView {
                         MenuPick::Open(Menu::Speeds),
                     )
                 });
+                // How subtitles look, here and not under their list: however many of them
+                // a file has, it is three rows from the options' button.
+                if self.offers(Menu::Look) {
+                    rows.push(MenuEntry::new(
+                        2,
+                        "subtitle-look",
+                        Menu::Look.title(),
+                        MenuPick::Open(Menu::Look),
+                    ));
+                }
+                if self.can_pass_through() {
+                    rows.push(MenuEntry {
+                        on: self.passthrough,
+                        ..MenuEntry::new(
+                            3,
+                            "passthrough",
+                            "Pass sound through to a receiver",
+                            MenuPick::Passthrough,
+                        )
+                    });
+                }
                 if self.offers_mini() {
                     rows.push(MenuEntry {
                         on: self.mini.is_some(),
-                        ..MenuEntry::new(2, "mini", "Picture in picture", MenuPick::Mini)
+                        ..MenuEntry::new(4, "mini", "Picture in picture", MenuPick::Mini)
                     });
                 }
                 // The way to the list about the group, for a controller, which has no
@@ -2017,7 +2003,7 @@ impl PlayerView {
                     rows.push(MenuEntry {
                         stands: Some(company.members.to_string()),
                         ..MenuEntry::new(
-                            3,
+                            5,
                             "company",
                             Menu::Company.title(),
                             MenuPick::Open(Menu::Company),
@@ -2028,7 +2014,7 @@ impl PlayerView {
                 // key: it is said nowhere unasked (docs/decisions/0067).
                 rows.push(MenuEntry {
                     stands: Some(crate::legend::KEY.to_owned()),
-                    ..MenuEntry::new(4, "keys", "Keyboard shortcuts", MenuPick::Keys)
+                    ..MenuEntry::new(6, "keys", "Keyboard shortcuts", MenuPick::Keys)
                 });
                 rows
             }
@@ -2100,18 +2086,19 @@ impl PlayerView {
         let Some(menu) = self.menu else {
             return;
         };
-        let rows = self.menu_entries(menu);
+        let last = self.menu_entries(menu).len().saturating_sub(1);
         self.menu_row = if down {
-            (self.menu_row + 1).min(rows.len().saturating_sub(1))
+            (self.menu_row + 1).min(last)
         } else {
             self.menu_row.saturating_sub(1)
         };
-        self.menu_into_view(&rows);
+        self.menu_scroll.scroll_to_item(self.menu_row);
         self.wake(cx);
         cx.notify();
     }
 
-    /// Does what a row is for, and closes the list, unless the row is of sizes.
+    /// Does what a row is for, and closes the list, unless the row is one to go on
+    /// setting: of sizes, of steps, a switch that shows what came of it.
     fn menu_pick(&mut self, pick: MenuPick, window: &mut Window, cx: &mut Context<Self>) {
         match pick {
             MenuPick::SubtitleSize(step) => return self.size_subtitles(Some(step), cx),
@@ -2138,6 +2125,8 @@ impl PlayerView {
                 };
                 return cx.emit(wish);
             }
+            // The switch stays to be looked at, flipped.
+            MenuPick::Passthrough => {}
             _ => self.menu = None,
         }
         match pick {
@@ -2180,14 +2169,14 @@ impl PlayerView {
     /// `bottom` over the window's lower edge. A check at the end of what is on, a switch at
     /// the end of what goes on and off, a sign on at the end of what leads to another
     /// list, the row the keys are on lit. What has no room is scrolled to, under the name
-    /// of the list and over the rows that stay in view.
+    /// of the list.
     fn open_menu(
         &self,
         menu: Menu,
         (wide, high, bottom): (f32, f32, f32),
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let (mut rows, mut pinned) = (Vec::new(), Vec::new());
+        let mut rows = Vec::new();
         for (index, row) in self.menu_entries(menu).into_iter().enumerate() {
             let steps = matches!(row.pick, MenuPick::SubtitleSize(_)).then(|| {
                 let pick = cx.listener(|this, step: &usize, _, cx| {
@@ -2229,10 +2218,10 @@ impl PlayerView {
                         .debug_selector(|| "company-named".to_owned())
                         .pt(sized(0.))
                 }),
-                MenuPick::Passthrough | MenuPick::LeaveGroup => Some(parts::rule()),
+                MenuPick::LeaveGroup => Some(parts::rule()),
                 _ => None,
             };
-            let (selector, pick, stays) = (row.selector, row.pick, row.pinned);
+            let (selector, pick) = (row.selector, row.pick);
             let detail = row.detail.map(|detail| {
                 div()
                     .truncate()
@@ -2276,11 +2265,7 @@ impl PlayerView {
                 .flex_col()
                 .children(group)
                 .child(line);
-            if stays {
-                pinned.push(whole);
-            } else {
-                rows.push(whole);
-            }
+            rows.push(whole);
         }
         // What the list is of stays in place over the rows, which scroll under it; before
         // it the way back, in a list that was got to from another.
@@ -2304,14 +2289,6 @@ impl PlayerView {
             .font_weight(gpui::FontWeight::BOLD)
             .children(back)
             .child(menu.title());
-        let under = (!pinned.is_empty()).then(|| {
-            div()
-                .flex_none()
-                .flex()
-                .flex_col()
-                .child(parts::rule())
-                .children(pinned)
-        });
         parts::panel()
             .id("menu")
             .debug_selector(|| "menu".to_owned())
@@ -2342,7 +2319,6 @@ impl PlayerView {
                 "menu-bar",
                 &self.menu_scroll,
             ))
-            .children(under)
     }
 
     /// Answers what the session asks for until it asks for nothing more, then tells the source
@@ -3886,28 +3862,40 @@ mod tests {
     }
 
     #[gpui::test]
-    fn sound_is_passed_through_from_the_audio_list_and_the_source_keeps_that(
-        cx: &mut TestAppContext,
-    ) {
+    fn sound_is_passed_through_from_the_options_and_the_source_keeps_that(cx: &mut TestAppContext) {
         let kept = Rc::new(Cell::new(false));
         let source = Box::new(Keeps(kept.clone()));
         let (view, handle, cx) = playing_from(source, PlayerOptions::default(), cx);
         let title = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.status_line());
-        // A player that cannot: nothing is offered for one track, as ever.
-        assert_eq!(cx.debug_bounds("audio"), None);
+        // A player that cannot: the options have no row for it.
+        let row = |cx: &mut VisualTestContext| {
+            view.read_with(cx, |this, _| {
+                let rows = this.menu_entries(Menu::Quality);
+                rows.iter()
+                    .position(|row| row.pick == MenuPick::Passthrough)
+            })
+        };
+        assert_eq!(row(cx), None);
 
-        // One that can: the list is there for the switch alone. By controller.
+        // One that can: a switch among the options, and no list of audio for one track.
+        // By controller.
         handle.let_pass_through();
         view.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
-        assert!(cx.debug_bounds("audio").is_some());
-        for button in [pad::Button::North, pad::Button::Accept] {
+        assert_eq!(cx.debug_bounds("audio"), None);
+        let press = |button, cx: &mut VisualTestContext| {
             let press = pad::Press {
                 button,
                 kind: pad::Kind::Xbox,
             };
             cx.update(|window, cx| pad::press(press, window, cx));
+        };
+        press(pad::Button::Select, cx);
+        for _ in 0..row(cx).unwrap() {
+            press(pad::Button::Down, cx);
         }
+        assert!(cx.debug_bounds("passthrough").is_some());
+        press(pad::Button::Accept, cx);
         assert_eq!(handle.calls(), [Call::SetPassthrough(true)]);
         assert!(kept.get());
         // Asked for is not yet done: the title says it when the player does.
@@ -3917,13 +3905,19 @@ mod tests {
         assert!(title(cx).ends_with("sound passed through"), "{}", title(cx));
         handle.clear_calls();
 
-        // With tracks to choose from it is the last row, and the key for the next audio
-        // track does not stop at it. By the keys.
+        // With tracks to choose from, their list has the tracks and nothing else: the
+        // switch stays where it was, and the list of options stays open for it. By the keys.
+        cx.simulate_keystrokes("escape");
         handle.emit(offers(1, None));
         hear(&view, &handle, cx);
         cx.simulate_keystrokes("shift-a");
-        assert!(cx.debug_bounds("passthrough").is_some());
-        cx.simulate_keystrokes("down down down enter");
+        assert!(cx.debug_bounds("track-2").is_some());
+        assert_eq!(cx.debug_bounds("passthrough"), None);
+        cx.simulate_keystrokes("escape shift-q");
+        for _ in 0..row(cx).unwrap() {
+            cx.simulate_keystrokes("down");
+        }
+        cx.simulate_keystrokes("enter escape");
         assert_eq!(handle.calls(), [Call::SetPassthrough(false)]);
         assert!(!kept.get());
         handle.clear_calls();
@@ -4003,7 +3997,7 @@ mod tests {
         assert!(cx.debug_bounds("mute").is_some());
 
         // By a controller: a row of the list of options, after how fast it plays. The same
-        // row puts it back, and the list opens on it then: it is what is on.
+        // row puts it back: the options open on their first row, whatever is on in them.
         press(pad::Button::Select, cx);
         assert!(cx.debug_bounds("mini").is_some());
         press(pad::Button::Down, cx);
@@ -4011,6 +4005,7 @@ mod tests {
         assert_eq!(size(cx), small);
         assert_eq!(cx.debug_bounds("mini"), None, "the list closes");
         press(pad::Button::Select, cx);
+        press(pad::Button::Down, cx);
         press(pad::Button::Accept, cx);
         assert_eq!(size(cx), before);
 
@@ -4696,9 +4691,7 @@ mod tests {
         assert_eq!(view.read_with(cx, |this, _| this.menu_row), 60);
         assert!(seen("track-60", cx));
         assert!(!seen("track-none", cx));
-        // The way to how they look stays under the rows whichever of them are in view,
-        // and the list stands over the controls, which it takes nothing from.
-        assert!(seen("subtitle-look", cx));
+        // The list stands over the controls, which it takes nothing from.
         let (list, pause) = (cx.debug_bounds("menu"), cx.debug_bounds("pause"));
         assert!(list.unwrap().bottom() <= pause.unwrap().top());
         // And follows the keys to its first.
@@ -4708,7 +4701,6 @@ mod tests {
         cx.run_until_parked();
         assert!(seen("track-none", cx));
         assert!(!seen("track-60", cx));
-        assert!(seen("subtitle-look", cx));
     }
 
     #[gpui::test]
@@ -4724,22 +4716,25 @@ mod tests {
         let row = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.menu_row);
         handle.emit(offers(1, Some(1)));
         hear(&view, &handle, cx);
-        // The subtitles' list opens on what is on: the row after the one for none.
-        press(pad::Button::West, cx);
-        assert_eq!(row(cx), 1);
-        // The pointer comes over the row for none: that one is lit, and no other.
-        let none = cx.debug_bounds("track-none").unwrap().center();
-        cx.simulate_mouse_move(none, None, Modifiers::none());
+        // The options open on their first row.
+        press(pad::Button::Select, cx);
         assert_eq!(row(cx), 0);
+        // The pointer comes over their last, the one about the keys: that one is lit, and
+        // no other.
+        let last = view.read_with(cx, |this, _| this.menu_entries(Menu::Quality).len() - 1);
+        assert!(last >= 2);
+        let keys = cx.debug_bounds("keys").unwrap().center();
+        cx.simulate_mouse_move(keys, None, Modifiers::none());
+        assert_eq!(row(cx), last);
         // The ways to move go on from there, and the pointer lying where it was does not
         // take the selection back.
-        press(pad::Button::Down, cx);
-        press(pad::Button::Down, cx);
+        press(pad::Button::Up, cx);
+        press(pad::Button::Up, cx);
         cx.run_until_parked();
-        assert_eq!(row(cx), 2);
+        assert_eq!(row(cx), last - 2);
         // Until it moves again.
-        cx.simulate_mouse_move(none + gpui::point(px(1.), px(0.)), None, Modifiers::none());
-        assert_eq!(row(cx), 0);
+        cx.simulate_mouse_move(keys + gpui::point(px(1.), px(0.)), None, Modifiers::none());
+        assert_eq!(row(cx), last);
     }
 
     #[gpui::test]
@@ -4772,9 +4767,10 @@ mod tests {
         for _ in 0..10 {
             press(B::Down, cx);
         }
-        // After the one track, the way to how they look: the last row is the third.
-        assert_eq!(list(cx).1, 2);
-        assert!(cx.debug_bounds("subtitle-look").is_some());
+        // The one track is the last row, the second: the list has the tracks and nothing
+        // else, however they look.
+        assert_eq!(list(cx).1, 1);
+        assert_eq!(cx.debug_bounds("subtitle-look"), None);
         for _ in 0..11 {
             press(B::Up, cx);
         }
@@ -4926,20 +4922,25 @@ mod tests {
     }
 
     #[gpui::test]
-    fn how_subtitles_look_is_picked_in_their_list_and_the_player_is_told(cx: &mut TestAppContext) {
+    fn how_subtitles_look_is_picked_from_the_options_and_the_player_is_told(
+        cx: &mut TestAppContext,
+    ) {
         use player::{SubtitleBack, SubtitleColour, SubtitleEdge, SubtitleLook};
         let (view, handle, cx) = playing(cx);
         handle.emit(offers(1, Some(1)));
         hear(&view, &handle, cx);
         assert_eq!(handle.subtitle_look(), SubtitleLook::default());
 
-        // Under their list, the way to how they look: a list of its own, with how big
-        // they are first, then the colour, how much of the letters there is and how heavy
-        // they are, what is around them and in which colour, what is behind them, how
-        // high they stand. Enter goes on to the next, and the list stays.
-        cx.simulate_keystrokes("shift-s down enter");
+        // Among the options, after how fast it plays, the way to how they look: a list
+        // of its own, with how big they are first, then the colour, how much of the
+        // letters there is and how heavy they are, what is around them and in which
+        // colour, what is behind them, how high they stand. Enter goes on to the next,
+        // and the list stays.
+        cx.simulate_keystrokes("shift-q down");
+        assert!(cx.debug_bounds("subtitle-look").is_some());
+        cx.simulate_keystrokes("enter");
         assert_eq!(view.read_with(cx, |this, _| this.menu), Some(Menu::Look));
-        assert_eq!(cx.debug_bounds("track-none"), None);
+        assert_eq!(cx.debug_bounds("speed"), None);
         cx.simulate_keystrokes("down down down down down down");
         assert!(cx.debug_bounds("subtitle-background").is_some());
         cx.simulate_keystrokes("enter");
@@ -4973,11 +4974,11 @@ mod tests {
         assert_eq!(handle.subtitle_look(), look);
         assert_eq!(cx.update(|_, cx| crate::subtitles::picked(cx)), look);
 
-        // Back is their list, on the row that led here; back again closes it. The key
+        // Back is the options, on the row that led here; back again closes them. The key
         // that goes through the subtitles goes over none of these rows.
         cx.simulate_keystrokes("escape");
         let list = view.read_with(cx, |this, _| (this.menu, this.menu_row));
-        assert_eq!(list, (Some(Menu::Tracks(TrackKind::Subtitle)), 2));
+        assert_eq!(list, (Some(Menu::Quality), 1));
         cx.simulate_keystrokes("escape s s s");
         cx.run_until_parked();
         assert_eq!(handle.subtitle_look(), look);
@@ -4996,9 +4997,9 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(handle.subtitle_scale(), 1.3);
 
-        // How they look, from under their list, has their size first. Right and left
-        // pick, the list stays, and from then on the screen's step is not theirs.
-        cx.simulate_keystrokes("shift-s down enter");
+        // How they look, from the options, has their size first. Right and left pick,
+        // the list stays, and from then on the screen's step is not theirs.
+        cx.simulate_keystrokes("shift-q down enter");
         assert!(cx.debug_bounds("subtitle-size").is_some());
         assert_eq!(cx.debug_bounds("subtitle-size-follows"), None);
         cx.simulate_keystrokes("right");

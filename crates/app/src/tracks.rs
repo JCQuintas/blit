@@ -117,22 +117,29 @@ fn channels(count: u8) -> Option<String> {
     }
 }
 
+/// The title a track has that says something. One that is only a number does not: files
+/// have those where whoever made them counted the tracks of a language, and a server reads
+/// one out of a file's name (`Film.2.en.srt`).
+fn title(track: &Track) -> Option<&str> {
+    let title = track.title.as_deref().map(str::trim)?;
+    let says = !title.is_empty() && !title.chars().all(|letter| letter.is_ascii_digit());
+    says.then_some(title)
+}
+
 /// What a track goes by in a list, and what tells it from another by that name. It goes
 /// by its language, as the lists of the programs people know have it; without one by its
-/// title, and without that by its place among its kind (`number`, from 1). The rest is
-/// what else is known: its title, whether it is forced or for who does not hear, how many
-/// channels, what kind it is, and that it is a file of its own.
-pub(crate) fn named(track: &Track, number: usize) -> (String, Option<String>) {
-    let title = track.title.as_deref().map(str::trim);
-    let title = title.filter(|title| !title.is_empty());
-    let (name, title) = match (spoken(track.language.as_deref()), title) {
+/// title, and without that it says that nobody knows. The rest is what else is known: its
+/// title, whether it is forced or for who does not hear, how many channels, what kind it
+/// is, and that it is a file of its own.
+fn named(track: &Track) -> (String, Option<String>) {
+    let (name, title) = match (spoken(track.language.as_deref()), title(track)) {
         // A title that only says the language again says nothing.
         (Some(language), title) => (
             language.to_owned(),
             title.filter(|title| !title.eq_ignore_ascii_case(language)),
         ),
         (None, Some(title)) => (title.to_owned(), None),
-        (None, None) => (format!("Track {number}"), None),
+        (None, None) => ("Unknown language".to_owned(), None),
     };
     let notes = track.notes;
     let mut rest: Vec<String> = title.map(str::to_owned).into_iter().collect();
@@ -146,6 +153,26 @@ pub(crate) fn named(track: &Track, number: usize) -> (String, Option<String>) {
     rest.extend(codec.map(format));
     rest.extend(notes.external.then(|| "External".to_owned()));
     (name, (!rest.is_empty()).then(|| rest.join(" · ")))
+}
+
+/// The tracks of a kind as a list has them, each with its name and the rest. Where two
+/// would read the same, name and rest, those after the first are counted: "English",
+/// "English 2".
+pub(crate) fn listed(tracks: &[Track], kind: TrackKind) -> Vec<(&Track, String, Option<String>)> {
+    let said: Vec<_> = of_kind(tracks, kind).map(named).collect();
+    let rows = of_kind(tracks, kind).enumerate().map(|(at, track)| {
+        let (name, rest) = said[at].clone();
+        let before = said[..at]
+            .iter()
+            .filter(|other| **other == said[at])
+            .count();
+        let name = match before {
+            0 => name,
+            before => format!("{name} {}", before + 1),
+        };
+        (track, name, rest)
+    });
+    rows.collect()
 }
 
 /// The same of what a server calls a stream: its words for the language, the format and
@@ -172,23 +199,18 @@ pub fn told(words: &str, code: Option<&str>) -> (String, Option<String>) {
     )
 }
 
-/// A track in one line, for saying which is on: its name, and its title where it has one
-/// of its own.
-pub(crate) fn label(track: &Track, number: usize) -> String {
-    let (name, _) = named(track, number);
-    let title = track.title.as_deref().map(str::trim);
-    match title.filter(|title| !title.is_empty() && !title.eq_ignore_ascii_case(&name)) {
-        Some(title) => format!("{name} ({title})"),
-        None => name,
-    }
-}
-
-/// The label of the selected track of a kind, for saying what is on. `None` when none is.
+/// The selected track of a kind in one line, for saying what is on: its name as the list
+/// has it, and its title where it has one of its own. `None` when none is.
 pub(crate) fn selected(tracks: &[Track], kind: TrackKind) -> Option<String> {
-    of_kind(tracks, kind)
-        .enumerate()
-        .find(|(_, track)| track.selected)
-        .map(|(index, track)| label(track, index + 1))
+    let (track, name, _) = listed(tracks, kind)
+        .into_iter()
+        .find(|(track, ..)| track.selected)?;
+    Some(
+        match title(track).filter(|title| !name.starts_with(title)) {
+            Some(title) => format!("{name} ({title})"),
+            None => name,
+        },
+    )
 }
 
 /// What "the next one" selects: the track after the selected one, around to the first after
@@ -238,17 +260,25 @@ mod tests {
     }
 
     #[test]
-    fn a_track_goes_by_its_title_and_language_or_its_number() {
+    fn a_track_goes_by_its_language_and_says_the_rest_beside_it() {
+        // What is said of the one that is on, in one line.
+        let said = |one: &Track| {
+            let on = Track {
+                selected: true,
+                ..one.clone()
+            };
+            selected(&[on], one.kind)
+        };
         let mut one = track(7, TrackKind::Audio, false);
-        assert_eq!(label(&one, 2), "Track 2");
+        assert_eq!(said(&one).as_deref(), Some("Unknown language"));
         one.language = Some("por".to_owned());
-        assert_eq!(label(&one, 2), "Portuguese");
+        assert_eq!(said(&one).as_deref(), Some("Portuguese"));
         one.title = Some("Commentary".to_owned());
-        assert_eq!(label(&one, 2), "Portuguese (Commentary)");
+        assert_eq!(said(&one).as_deref(), Some("Portuguese (Commentary)"));
         // In a list: the language, and beside it what tells it from another in it.
         one.codec = Some("ac3".to_owned());
         one.notes.channels = Some(6);
-        let (name, rest) = named(&one, 2);
+        let (name, rest) = named(&one);
         assert_eq!(name, "Portuguese");
         assert_eq!(rest.as_deref(), Some("Commentary · 5.1 · Dolby Digital"));
         let mut words = track(3, TrackKind::Subtitle, false);
@@ -257,13 +287,13 @@ mod tests {
         words.codec = Some("subrip".to_owned());
         words.notes.hearing_impaired = true;
         words.notes.external = true;
-        let (name, rest) = named(&words, 1);
+        let (name, rest) = named(&words);
         assert_eq!(name, "English");
         assert_eq!(rest.as_deref(), Some("SDH · SRT · External"));
-        // A language nobody said is no name: the title is, or the place.
+        // A language nobody said is no name: the title is, or that nobody knows.
         words.language = Some("und".to_owned());
         words.title = None;
-        assert_eq!(named(&words, 4).0, "Track 4");
+        assert_eq!(named(&words).0, "Unknown language");
         // What a server calls a stream, its language out in front.
         assert_eq!(
             told("Arabic - SUBRIP - External", Some("ara")),
@@ -287,19 +317,59 @@ mod tests {
         assert_eq!(language("pt"), "Portuguese");
         assert_eq!(language("tlh"), "tlh");
         one.language = Some("  ".to_owned());
-        assert_eq!(label(&one, 2), "Commentary");
+        assert_eq!(said(&one).as_deref(), Some("Commentary"));
     }
 
     #[test]
-    fn the_selected_track_is_named_by_its_place_among_its_kind() {
+    fn a_number_for_a_title_is_left_out_and_tracks_that_read_the_same_are_counted() {
+        // As a file somebody numbered the subtitles of: two in English, one in Spanish,
+        // two that say no language, and one with a title that says something.
+        let words = |id, language: Option<&str>, title: &str| Track {
+            language: language.map(str::to_owned),
+            title: Some(title.to_owned()),
+            ..track(id, TrackKind::Subtitle, id == 4)
+        };
+        let file = [
+            words(1, Some("eng"), "1"),
+            words(2, Some("spa"), "1"),
+            words(3, None, "1"),
+            words(4, Some("eng"), "2"),
+            words(5, None, "3"),
+            words(6, Some("eng"), "Signs and songs"),
+        ];
+        let rows: Vec<(String, Option<String>)> = listed(&file, TrackKind::Subtitle)
+            .into_iter()
+            .map(|(_, name, rest)| (name, rest))
+            .collect();
+        let row = |name: &str, rest: Option<&str>| (name.to_owned(), rest.map(str::to_owned));
+        assert_eq!(
+            rows,
+            [
+                row("English", None),
+                row("Spanish", None),
+                row("Unknown language", None),
+                row("English 2", None),
+                row("Unknown language 2", None),
+                row("English", Some("Signs and songs")),
+            ]
+        );
+        // The one that is on is said as its row names it.
+        assert_eq!(
+            selected(&file, TrackKind::Subtitle).as_deref(),
+            Some("English 2")
+        );
+    }
+
+    #[test]
+    fn the_selected_track_is_named_as_its_list_names_it() {
         assert_eq!(
             selected(&file(2, 0), TrackKind::Audio).as_deref(),
-            Some("Track 2")
+            Some("Unknown language 2")
         );
         assert_eq!(selected(&file(2, 0), TrackKind::Subtitle), None);
         assert_eq!(
             selected(&file(1, 2), TrackKind::Subtitle).as_deref(),
-            Some("Track 2")
+            Some("Unknown language 2")
         );
     }
 

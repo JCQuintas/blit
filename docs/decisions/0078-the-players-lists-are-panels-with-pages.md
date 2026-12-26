@@ -1,6 +1,7 @@
 # 0078: The player's lists are panels with pages, and a track goes by its language
 
-Status: accepted (2026-12-26). Asked for with a picture of Blitfin's list of subtitles:
+Status: accepted (2026-12-26), and changed the same day after the owner tried it (the
+last section says how). Asked for with a picture of Blitfin's list of subtitles:
 "blit also needs a picture behind its subtitle preview. both blit/blitfin need improve
 menus in the view mode. Specially the subtitle one as in the picture, but also the other
 ones. Also "small, above other windows" doesn't make a lot of sense".
@@ -41,7 +42,7 @@ ones. Also "small, above other windows" doesn't make a lot of sense".
   language, "Forced", "SDH", for sound how many channels ("Stereo", "5.1"), the format by
   the name people have for it ("SRT", "PGS", "Dolby Digital"; one not known as the file
   has it, in capitals), "External" for a file beside the video. A track with no language
-  goes by its title, and with neither by "Track" and its number. A player says of a
+  goes by its title, and with neither it is "Unknown language". A player says of a
   track what its file does (`player::TrackNotes`: forced, for who does not hear, from a
   file beside, channels; mpv knows all four, a browser's none). The row for none is "Off".
   - What the server names (the audio of a conversion, subtitles it draws into the
@@ -56,15 +57,18 @@ ones. Also "small, above other windows" doesn't make a lot of sense".
     title in brackets where there is one: "Portuguese (Commentary)".
 - **A row that leads to a list of its own**, a small arrow at its end, where a list had
   parts that are not one thing to pick from:
-  - Subtitles: "Off", the tracks, and under a line "Appearance", which does not scroll
-    away: it is in view however many tracks there are. It leads to how big they are and
-    the seven rows of how they look, which work as they did (each goes on to its next
-    when picked, `left` and `right` step).
-  - Options: "Quality", which says the one in use and leads to them all, with how what
-    plays is delivered said over them; "Speed", which says how fast and leads to the
-    seven speeds, a tick at the one it plays at (`left` and `right` on the row still
-    step without the list); "Picture in picture"; "Watching together" while in a group;
-    "Keyboard shortcuts".
+  - A list of tracks has the tracks and nothing else: "Off" and the subtitles, or the
+    audio.
+  - Options is everything there is to set about what plays: "Quality", which says the
+    one in use and leads to them all, with how what plays is delivered said over them;
+    "Speed", which says how fast and leads to the seven speeds, a tick at the one it
+    plays at (`left` and `right` on the row still step without the list); "Subtitle
+    appearance", which leads to how big they are and the seven rows of how they look,
+    working as they did (each goes on to its next when picked, `left` and `right`
+    step); the switch "Pass sound through to a receiver", where the player can (0045);
+    "Picture in picture"; "Watching together" while in a group; "Keyboard shortcuts".
+    They open on their first row, whatever switch is on in them, and the switch for
+    the sound stays to be looked at when flipped.
   - A list got to that way has the way back before its name, to click. `escape`, a
     controller's back and that sign go back to the list it was got to from, with the
     selection on the row that led there; from a first list they close it. A click
@@ -81,6 +85,38 @@ ones. Also "small, above other windows" doesn't make a lot of sense".
   line on it. Blitfin shows it until the user's own picture has come, and where the
   server has none.
 
+## Changed after it was tried
+
+The owner ran both programs on the first form of this and said two things.
+
+- "why are subtitles still displaying things like "1"? What is that? why subtitle names
+  have numbers?" They were the tracks' own titles. A file's maker had counted its
+  subtitles, language by language, and written the count in as each one's title (or a
+  server read it out of a file's name, `Film.2.en.srt`); the first form said the title
+  small under the language, and as the name where a track said no language. Now:
+  - **A title that is only a number is no title** (`app::tracks`): it is said nowhere.
+  - **Two rows that would read the same are counted**, the second on: "English",
+    "English 2". That is the one thing the numbers were good for, said so that it can
+    be read. What is said on the picture for the track that is on says the same.
+  - **A track with no language and no title is "Unknown language"**, not "Track 4".
+  - **mpv's stand-in for a title is dropped** (`player-mpv`). mpv calls a file of
+    subtitles that has no title by the file's name, an address's last part included:
+    once the server's whole line was no longer handed to it as the title (above), every
+    such file of Blitfin's would have read "Stream.srt". Found by asking mpv itself,
+    and tested with it.
+- "on a big list, we have to scroll throguh all subtitles to go to appearance", with two
+  ways out offered: a first list of two rows, one to the subtitles and one to how they
+  look, or the look somewhere else. **The second was taken**: "Subtitle appearance" is a
+  row of the options, three from their button however many subtitles a file has, and the
+  subtitles' list is one press from its button as before. The first would have put a
+  press more before the thing the list is opened for nearly every time. The switch for
+  sound passed through went the same way out of the audio's list, which with it gone is
+  offered only where there is more than one track to pick from.
+- "the toggle's untoggled bg is the same color as the selected menu row". **A switch that
+  is off** was the grey of a row under the selection, so on that row only its knob
+  showed. It is the grey of a strong line now (`theme::LINE_STRONG`) with a white knob,
+  which no row is, in every list and in Settings.
+
 ## Not done
 
 - **The system's own picture in picture.** A Mac has one for a video layer and a browser
@@ -95,13 +131,15 @@ ones. Also "small, above other windows" doesn't make a lot of sense".
 ## How it was checked
 
 - `cargo test`: the player's lists by keys, by a controller and by the pointer (the list
-  inside the window and over the controls with sixty tracks, "Appearance" in view at
-  either end of them; pages opened by `enter`, by a click and by a controller, back by
+  inside the window and over the controls with sixty tracks; pages opened by `enter`,
+  by a click and by a controller, back by
   `escape`, by the controller and by the sign, the selection on the row that led there);
-  how a track is named, with and without a language, a title, marks and a format; a
-  server's line taken apart; a subtitle file's title from the server's marks.
-- The design page (`design/`, "The player": "Subtitles", "Subtitles · appearance",
-  "Options", "Options · quality", "Options · speed", "Audio", "Watching together"), in a
+  how a track is named, with and without a language, a title, marks and a format, a
+  file whose titles are numbers, rows that read the same; a server's line taken apart;
+  a subtitle file's title from the server's marks; mpv itself given a file of subtitles
+  with no title.
+- The design page (`design/`, "The player": "Subtitles", "Options", "Options · quality",
+  "Options · speed", "Options · subtitle appearance", "Audio", "Watching together"), in a
   browser without a window.
 - Blitfin as a page in a browser without a window, against the test server, an episode
   with two languages of sound and four of subtitles: each list and each page opened by

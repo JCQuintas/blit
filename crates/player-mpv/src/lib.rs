@@ -838,6 +838,10 @@ impl<'a> EventLoop<'a> {
             .filter_map(|track| {
                 let text = |name: &str| track[name].as_str().map(str::to_owned);
                 let flag = |name: &str| track[name].as_bool() == Some(true);
+                // mpv calls a file of subtitles that has no title by the file's name, the
+                // last part of an address included ("Stream.srt"): that is no title.
+                let file = track["external-filename"].as_str();
+                let file = file.and_then(|file| file.rsplit(['/', '\\']).next());
                 let kind = match track["type"].as_str()? {
                     "video" => TrackKind::Video,
                     "audio" => TrackKind::Audio,
@@ -847,7 +851,7 @@ impl<'a> EventLoop<'a> {
                 Some(Track {
                     id: TrackId(track["id"].as_i64()?),
                     kind,
-                    title: text("title"),
+                    title: text("title").filter(|title| file != Some(title.as_str())),
                     language: text("lang"),
                     codec: text("codec"),
                     notes: TrackNotes {

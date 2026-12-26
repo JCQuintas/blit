@@ -302,24 +302,27 @@ function player(_, state) {
   const on = `<span class="tick">${tick}</span>`;
   const leads = (to, label, stands = "") => `<a class="row" href="#/player?${to}" data-f><span>${label}</span><span class="end">${stands}${sign("forth", 0.875)}</span></a>`;
   const sheets = {
+    // A list of tracks has the tracks and nothing else. One goes by its language; what
+    // tells two of a language apart is said small under it, and two that would read
+    // the same are counted ("English 2"). A number for a title is not said.
     audio: list("Audio", el`<div class="rows">
       ${row("", "English<small>5.1 · Dolby Digital</small>", on)}
       ${row("", "English<small>Commentary · Stereo · AAC</small>")}
-      ${row("", "Portuguese<small>Stereo · AAC</small>")}</div>
-      <div class="sep"></div>${row("", "Pass through to a receiver", toggle(false))}`),
-    // A track goes by its language; what tells two of a language apart is said small
-    // under it. How they look is a list of its own, a row away and always in view.
+      ${row("", "Portuguese<small>Stereo · AAC</small>")}</div>`),
     subtitles: list("Subtitles", el`<div class="rows">
-      ${row("", "Off")}${row("", "English", on)}${row("", "English<small>SDH</small>")}${row("", "English<small>Forced</small>")}
-      ${row("", "Spanish")}${row("", "Portuguese")}${row("", "Chinese")}${row("", "Arabic<small>SRT · External</small>")}${row("", "Czech<small>SRT · External</small>")}</div>
-      <div class="sep"></div>${leads("look", "Appearance")}`),
-    look: list("Appearance", el`${row("", "Size", steps(3))}
-      ${row("", "Colour", "Yellow")}${row("", "Opacity", "100%")}${row("", "Weight", "Regular")}
-      ${row("", "Edge", "Shadow")}${row("", "Edge colour", "Black")}${row("", "Background", "Dim")}${row("", "Position", "Bottom")}`, "subtitles"),
-    // A row to each thing: how it is set, and the way to all it can be.
+      ${row("", "Off")}${row("", "English", on)}${row("", "English 2")}${row("", "English<small>SDH</small>")}${row("", "English<small>Forced</small>")}
+      ${row("", "Spanish")}${row("", "Portuguese")}${row("", "Unknown language")}${row("", "Arabic<small>SRT · External</small>")}${row("", "Czech<small>SRT · External</small>")}</div>`),
+    // Everything there is to set about what plays: a row to each thing, how it is set,
+    // and the way to all it can be. How subtitles look is here, not under however many
+    // subtitles a file has.
     options: list("Options", el`${leads("quality", "Quality", "1080p")}${leads("speed", "Speed", "1×")}
-      ${row("", "Picture in picture", toggle(false))}
+      ${leads("look", "Subtitle appearance")}
+      ${row("", "Pass sound through to a receiver", toggle(false))}
+      ${row("", "Picture in picture", toggle(true))}
       ${row("", "Keyboard shortcuts", "<kbd>?</kbd>")}`),
+    look: list("Subtitle appearance", el`${row("", "Size", steps(3))}
+      ${row("", "Colour", "Yellow")}${row("", "Opacity", "100%")}${row("", "Weight", "Regular")}
+      ${row("", "Edge", "Shadow")}${row("", "Edge colour", "Black")}${row("", "Background", "Dim")}${row("", "Position", "Bottom")}`, "options"),
     quality: list("Quality", el`<div class="group plain">Converted to 1080p · 8 Mbps</div>
       ${row("", "Original")}${row("", "4K")}${row("", "1080p", on)}${row("", "720p")}${row("", "480p")}`, "options"),
     speed: list("Speed", el`${row("", "0.5×")}${row("", "0.75×")}${row("", "1×", on)}${row("", "1.25×")}${row("", "1.5×")}${row("", "1.75×")}${row("", "2×")}`, "options"),
@@ -597,7 +600,7 @@ const INDEX = [
   ["item/quiet-orbit", "A film's page"], ["item/harbor-lights", "A series' page"], ["search", "Search"], ["search?none", "Search · nothing found"], ["settings", "Settings"], ["settings?list", "Settings · all a row can be"], ["settings?pad", "Settings · a controller"], ["settings?subtitles", "Settings · subtitles"], ["settings?general", "Settings · general"],
   ["server", "Choose a server"], ["who", "Who is watching"], ["signin", "Sign in"], ["signin?board", "Sign in · a controller types"], ["code", "Sign in · by a code"],
   ["The player", null], ["player", "Playing"], ["player?paused", "Paused"], ["player?peek", "Seeking"], ["player?audio", "Audio"],
-  ["player?subtitles", "Subtitles"], ["player?look", "Subtitles · appearance"], ["player?options", "Options"], ["player?quality", "Options · quality"], ["player?speed", "Options · speed"], ["player?skip", "Skip intro"], ["player?next", "What is next"], ["player?group", "Watching together"],
+  ["player?subtitles", "Subtitles"], ["player?options", "Options"], ["player?quality", "Options · quality"], ["player?speed", "Options · speed"], ["player?look", "Options · subtitle appearance"], ["player?skip", "Skip intro"], ["player?next", "What is next"], ["player?group", "Watching together"],
   ["Blit", null], ["blit", "Start"], ["blit?held", "Start · a file held over it"], ["blit?pad", "Start · a controller"], ["files", "A folder"], ["blit-settings", "Settings"], ["blit-settings?general", "Settings · general"],
   ["The brand", null], ["brand", "Marks, colour, type, parts"],
 ];

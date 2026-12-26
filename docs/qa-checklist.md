@@ -826,20 +826,26 @@ a browser does.
 - [ ] Play something and open each list (`shift-s`, `shift-a`, `shift-q`, their buttons,
   west, north and select on a controller): a panel over the right end of the controls,
   as high as its rows. The heading, the seek bar and the buttons stay where they were.
-- [ ] A file with a dozen subtitle tracks: the rows scroll under "Subtitles", "Appearance"
-  stays in view under them, and nothing is cut by the window's edge.
+- [ ] A file with a dozen subtitle tracks: the rows scroll under "Subtitles", which has
+  "Off" and the tracks and nothing else, and nothing is cut by the window's edge.
 - [ ] The rows of a track list: the language as the name ("English"), and small under it
   what tells it from another: a title, "Forced", "SDH", "5.1", "Dolby Digital", "SRT",
-  "External". No language said twice, no "SUBRIP" in capitals, no number for a name
-  unless the file gives the track nothing but that.
+  "External". No language said twice, no "SUBRIP" in capitals, no number for a name or
+  under one, no "Stream.srt". Two that read the same: "English", "English 2". One that
+  says no language: "Unknown language".
 - [ ] Blitfin, a file of subtitles beside the video on the server: "Arabic" with
   "SRT · External" under it. Subtitles the server draws: "In the picture" last.
-- [ ] "Appearance": the size and the seven rows of the look, each working as before.
-  `escape`, a controller's back and the sign before the name go back to the subtitles,
-  on "Appearance"; once more closes.
+- [ ] Options, "Subtitle appearance": the size and the seven rows of the look, each
+  working as before. `escape`, a controller's back and the sign before the name go back
+  to the options, on that row; once more closes.
 - [ ] Options: "Quality" says the one in use, and leads to them all with how it is
   delivered over them (Blitfin); "Speed" says how fast, `left` and `right` on it step,
   `enter` leads to the seven with a tick. Back from either is the options, on that row.
+- [ ] Options, "Pass sound through to a receiver", with a receiver that takes it: the
+  switch flips and the list stays. The audio's list has no such row, and a file with
+  one audio track has no button for audio at all.
+- [ ] A switch that is off, on the row the selection is on, in the options and in
+  Settings: its grey shows against the row.
 - [ ] "Picture in picture" in the options, and `t`: the window small above the others,
   and back (macOS, Windows). On Linux no such row.
 - [ ] In that small window, open a list: it stays within the window, over the controls.

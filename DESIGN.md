@@ -185,7 +185,7 @@ components:
     width: "340px"
     padding: "8px"
   switch:
-    backgroundColor: "{colors.lit}"
+    backgroundColor: "{colors.line-strong}"
     rounded: "{rounded.full}"
     width: "40px"
     height: "24px"
@@ -280,7 +280,7 @@ Near-black neutrals in six steps, one loud yellow green used sparingly, and pure
 - **Shelf Black** (`shelf`): a band across the window: the side that holds the form to sign in, the board of keys, behind a picture that has not come, the drop frame in Blit while a file is held over it.
 - **Panel Charcoal** (`surface`): a panel: a menu, a list to pick from, a dialog, a tip.
 - **Raised Slate** (`raised`): where a picture is to come, what is typed into, a button that only stands by, a chip, a key.
-- **Lit Slate** and **Pressed Slate** (`lit`, `pressed`): the same under the pointer, and held. Lit Slate is also a switch that is off, Pressed Slate a step that is not lit.
+- **Lit Slate** and **Pressed Slate** (`lit`, `pressed`): the same under the pointer, and held. Pressed Slate is also a step that is not lit. A switch that is off is not Lit Slate: on the row the selection is on it would not show.
 - **Hairline** (`line`): a line between things and around a panel.
 - **Strong Line** (`line-strong`): a line that is all there is to find a thing by: the edge of a field, of a key's cap, of a badge, of a card under the pointer. Four to one against the ground.
 - **Screen White** (`text`): what is read.
@@ -431,12 +431,12 @@ A word in a thin Strong Line frame (4px corners, Bold 12px, Soft Grey) beside a 
 ### Panels, rows and what stands in them
 
 - **Panel:** Panel Charcoal, a Hairline around it, 14px corners, 8px inside, the Panel shadow. A question is a panel 420px wide with 24px inside, in the middle of the window over the Veil, its answers side by side at the right.
-- **The player's list:** a Panel 340px wide over the controls' right end, 16px from the window's edge, its lower edge on the controls' upper one, as high as its rows and no higher than the window has room for: the rows scroll under its name (Bold 16px), and a row under a Hairline at its foot stays ("Appearance"). Nothing else on the screen moves for it. A list got to from another has the way back before its name, a 32px sign. A row there is SemiBold 15px, with what tells it from another of its name Regular 13px in Quiet Grey under it ("English", "5.1 · Dolby Digital"). In a window too low for 200px of it over the controls it covers them.
+- **The player's list:** a Panel 340px wide over the controls' right end, 16px from the window's edge, its lower edge on the controls' upper one, as high as its rows and no higher than the window has room for: the rows scroll under its name (Bold 16px). Nothing else on the screen moves for it. A list of tracks has the tracks and nothing else; what there is to set about what plays is all in the options. A list got to from another has the way back before its name, a 32px sign. A row there is SemiBold 15px, with what tells it from another of its name Regular 13px in Quiet Grey under it ("English", "5.1 · Dolby Digital"). In a window too low for 200px of it over the controls it covers them.
 - **Row:** 44px high at least, 12px to the sides, 8px corners, 12px between its parts. Row Lit where the selection or the pointer is, Row Pressed held. A row that takes something away has its words in Wrong Red.
 - **Row's end:** pushed to the right, Quiet Grey: what is set, a Volt Lime tick for what is picked, a switch, a way-on sign, a key's cap. The list under the face has no switch and no steps: what is set is set in Settings.
 - **Group name:** Bold 12px, Quiet Grey, over a group of rows. The player's lists have none: what was a group there is a list of its own, a row away.
 - **Rule:** a Hairline with 12px to its sides between groups.
-- **Switch:** 40 by 24px, fully round, an 18px knob. Off: Lit Slate with a Soft Grey knob at the left. On: Volt Lime with an Ink knob at the right.
+- **Switch:** 40 by 24px, fully round, an 18px knob. Off: Strong Line grey with a white knob at the left, which shows on a row whether it is lit or not. On: Volt Lime with an Ink knob at the right.
 - **Steps:** blocks of 10px with 2px corners, 3px apart, Volt Lime up to the one picked and Pressed Slate after it: the six sizes.
 
 ### Fields

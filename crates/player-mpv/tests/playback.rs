@@ -713,6 +713,24 @@ fn a_subtitle_file_of_its_own_becomes_a_track_without_being_switched_to() {
         ]
     );
 
+    // One that comes with no title has none: mpv would call it by its file's name, which
+    // is not one. It says that it is a file of its own.
+    let meta = SubMeta {
+        language: Some("deu".into()),
+        ..SubMeta::default()
+    };
+    rig.player
+        .add_external_subtitle(clip("extra.srt").url, meta);
+    let tracks = rig.tracks_when("one more subtitle track", |tracks| {
+        tracks_of(tracks, TrackKind::Subtitle).len() == 6
+    });
+    let last = tracks_of(&tracks, TrackKind::Subtitle)[5].clone();
+    assert_eq!(
+        (last.title.as_deref(), last.language.as_deref()),
+        (None, Some("deu"))
+    );
+    assert!(last.notes.external);
+
     // One that is not there is said so, later, and nothing else changes.
     rig.player
         .add_external_subtitle(clip("no-such.srt").url, SubMeta::default());
