@@ -1,5 +1,40 @@
 # blit
 
+## 0.2.0
+
+### Minor Changes
+
+- 421ab8f: Blitfin: picking a film or a show opens its page; a card still plays at once in "Continue watching", "Next up", a season's episodes and playlists.
+- 117a336: Blitfin: signing in and searching have real text fields (caret, selection, copy and paste, accents), and a password can be shown while it is typed.
+- c449cf3: Settings: a row that is one of several lists them all, on a click or `enter`, to pick from.
+- fb8b2e1: Blitfin: a search shows what it found in rows by kind (movies, shows, episodes), and its field has a cross that empties it.
+- 697d65b: Blitfin: a series' page has one button that plays or resumes the next episode ("Resume S2:E4"), with its seasons in a row under it.
+- 8f419fe: Blitfin is quicker: screens show at once what they showed last, what you rest on is fetched ahead, and what changes on the server shows without leaving the screen.
+- 4864c6c: Subtitles can be given a look: colour, opacity, weight, edge and its colour, background and position. Subtitles that are pictures stay as they were made.
+- 9dee340: The player has a speed (`[` and `]`), buttons to step back and forward, plays a file again from its end, and offers "Try again" when something goes wrong.
+- fa0c1ef: Blitfin: a quality is picked by the size of its picture ("Original", "4K", "1080p", "720p", "480p"), not by bits a second.
+- c449cf3: Blit has Settings (`cmd-,`, `ctrl-,` off macOS): how subtitles look, and how big everything is drawn.
+- 5ec5508: Blitfin: one Settings screen (`cmd-,`, `ctrl-,` off macOS) for everything there is to set, with three new: "Play the next episode", "Jump back and forward" and "Clear what is kept".
+- 512050c: A new look for both programs: a bar across the top, a home of rows that go sideways, a page for each item, menus as panels, and each program's own mark, colour and typeface.
+- 7f9f396: Blitfin's page comes as a container image too: `podman run -p 8080:80 ghcr.io/jcquintas/blitfin` (or `docker`), then `http://localhost:8080/`.
+- 721950e: The player's lists are panels over the controls. A track is named by its language, and everything to set ("Quality", "Speed", "Subtitle appearance") is in the options.
+- 1c912a0: The player has a volume slider, remembers the volume, and hides the pointer with the controls.
+- b0f8ab2: Blitfin: watch together with others on the same server (Jellyfin's SyncPlay). "Watch together" at the top right starts or joins a group, which plays, pauses and seeks as one.
+- b71f879: Blitfin: an item's page has "About" at its foot: who made it, how fine its picture is, and its languages. Blit's list of files says how big each is.
+- 2719e4f: Blit opens a file dropped on it or picked with "Open…", and stays on the last picture at the end. Keys are shown only on `?`, libraries have "Filter" and "Sort", and a Mac has a menu bar.
+- 8e87db5: Blitfin: cards fill the width of the window, and a server's address can be typed without `http://`.
+- d00c320: What scrolls has a bar to drag, buttons and cards show that they are pressed, and a mouse's button for going back goes back.
+
+### Patch Changes
+
+- a0d69e5: Fixed on a Mac: a click on the picture pauses, a double click goes to full screen, and the wheel turns the volume.
+- 2799dae: Fixed in a browser: stutter while a subtitle showed over the controls, subtitles left under the controls, and a message over the screen written in black.
+- 2a4cef6: Blit: a file held over the window shows where to drop it, and closing the window on a Mac no longer prints an error.
+- a0f37e6: Blitfin: "Playlists" is hidden while there are none.
+- 1e98671: The selection goes where the pointer is, so one thing is lit and not two.
+- ff86924: Blitfin: on the page of a film or a show, the bar at the top marks the library it is in.
+- 421dd38: Fixed on Windows: names and titles came out in the system's font.
+
 ## 0.1.0
 
 ### Minor Changes
