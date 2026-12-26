@@ -44,11 +44,24 @@ summaries of them.
   screen now. `cmd-,` (`ctrl-,` off macOS) opens it from anywhere at the grid, and on a Mac
   "Settings…" under "Blitfin" in the menu bar does (`app::menu_bar` takes what a program
   puts under its own name), grey wherever the grid is not.
-- **Rows in groups, each set where it stands.** "Playback": the quality limit, skipping
-  intros and credits, playing the next episode, the jump. "Sound": passing surround sound
-  through. "Subtitles": size, colour, edge, background. "Display": the size of everything.
-  "This device": clearing what is kept. Under them a line says the version and who is
-  signed in to what.
+- **Rows in sections, each set where it stands.** The sections' names stand along the
+  top, as the bar has the libraries, and one section shows at a time. "Playback": the
+  quality limit, skipping intros and credits, playing the next episode, the jump, and
+  passing surround sound through. "Subtitles": size, colour, edge, background. "General":
+  the size of everything, clearing what is kept, and under them a line that says the
+  version and who is signed in to what. At first all the rows stood in one list, a name
+  over each of five groups; asked for was "divide the settings into sections please, it
+  makes no sense to have the subtitle settings together with everything else". Five
+  sections were drawn first, as the groups were, and three of them held one row: a place
+  to go to has to be worth going to, so what is about neither playing nor subtitles is
+  together, and sound is with playing until there is more of it.
+- **From section to section.** A click on a name. `tab` and `shift-tab`, and a
+  controller's two upper buttons, from anywhere on the screen, and round: their caps stand
+  beside the names while a controller is in use. And up from a section's first row is on
+  the names, the line around the one that shows: left and right there go to the section
+  beside and no further than the first and the last, and down or picking goes into the
+  rows. A list of sections down the side, as a television's own settings have it, was not
+  taken: left and right set a row here.
 - **No second screen.** Up and down go from row to row. Left and right set the lit row one
   back or one on: a switch off and on, the steps smaller and bigger, a row of several to
   its neighbour, no further than either end where the ends mean least and most (quality,
@@ -57,7 +70,7 @@ summaries of them.
   row has at most six things to be set to, which is what makes that enough; a row with a
   hundred, a language, will need a list.
 - **What the lit row does is said beside the rows,** in a column of its own: a name and a
-  sentence or two. For the subtitles' rows a line of subtitles stands over that, in the
+  sentence or two. In the subtitles' section a line of subtitles stands over that, in the
   look and at the size picked. GPUI draws no line around letters, so the outline is the
   same words in black eight times behind them, and the shadow once. The line is written
   half again as big as true to its plate, to be read from across a room, and each step is
@@ -79,9 +92,10 @@ summaries of them.
 - **The player's lists stay as they are.** The quality of what plays, the subtitles' size
   and look and passing sound through are still set there too: while watching is when one
   sees what they do.
-- **A browser has no "Sound" group:** its player passes nothing through
+- **A browser has no "Pass surround sound through":** its player passes nothing through
   (`app::passes_sound`).
-- **A scripted run** says `screen=settings setting="<row>" set="<how>"`.
+- **A scripted run** says `screen=settings section="<name>" setting="<row>" set="<how>"`,
+  and `keys=sections` for the last two while the selection is on the names.
 - **New settings are rows here,** not rows of the list under the face.
 
 ## Not done
@@ -116,7 +130,8 @@ is its own piece of work, and the first three change what the server is asked.
   (`what_plays_stays_at_its_end_where_nothing_goes_on_by_itself`); the player offers what
   follows with nothing counted, and steps as far as its source says
   (`what_follows_waits_to_be_asked_for_where_nothing_goes_on_by_itself`); the rows, their
-  groups and their places in the list (`settings::tests`).
+  sections, and where up and down go from the first row and from the names
+  (`settings::tests`).
 - The page in a browser without a window, signed in to the test server: the screen opened
   from the list under the face by keys and by a pretend controller's buttons; every kind of
   row set by left, right and `enter`, and by a click in a window 760 points wide; the line
@@ -129,5 +144,9 @@ is its own piece of work, and the first three change what the server is asked.
 - Outside a browser, against the test server with folders of its own
   (`answers_are_kept_for_the_next_run_and_forgotten_at_signing_out`): "Clear what is kept"
   left neither an answer nor a picture on disk, and the user signed in.
+- The sections, there too: each shown by a click on its name, by `tab`, by a pretend
+  controller's upper buttons and round, and from the names by left and right, the line
+  around the one that shows; the line of subtitles beside all four rows of theirs; a
+  window 760 points wide.
 - Not tried: the programs in a window of their own, on any system; the menu bar's entry;
   a real controller; a television.

@@ -17,11 +17,10 @@ use domain::{
     PersonKind, PictureFacts, UserData,
 };
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, Context, Div, ElementId, Entity, EventEmitter,
-    FocusHandle, FontWeight, Image, ImageFormat, KeyBinding, KeyDownEvent, MouseButton,
-    NavigationDirection, ObjectFit, ScrollHandle, ScrollStrategy, Stateful, Task,
-    UniformListScrollHandle, Window, actions, div, img, prelude::*, px, relative, rgb, rgba,
-    uniform_list,
+    Animation, AnimationExt, AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle,
+    FontWeight, Image, ImageFormat, KeyBinding, KeyDownEvent, MouseButton, NavigationDirection,
+    ObjectFit, ScrollHandle, ScrollStrategy, Stateful, Task, UniformListScrollHandle, Window,
+    actions, div, img, prelude::*, px, relative, rgb, rgba, uniform_list,
 };
 use images::{ImageRequest, Images, blurhash};
 use jellyfin::{Group, GroupId, GroupRepeat, ItemQuery, Only, SortBy};
@@ -2257,6 +2256,9 @@ impl Browse {
             let button = parts::button(("answer", row), fill)
                 .debug_selector(move || format!("answer-{row}"))
                 .child(answer)
+                .on_hover(
+                    cx.listener(move |this, over, _, cx| this.point_in_choice(row, *over, cx)),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(choice) = &mut this.choice {
                         choice.selected = row;
@@ -2432,6 +2434,9 @@ impl Browse {
                             .bg(rgb(theme::LINE)),
                     )
                 })
+                .on_hover(
+                    cx.listener(move |this, over, _, cx| this.point_in_choice(index, *over, cx)),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(choice) = &mut this.choice {
                         choice.selected = index;
@@ -3217,13 +3222,35 @@ impl Browse {
         })
     }
 
-    /// The pointer came over the card at `index`, or left it.
+    /// The pointer came over the card at `index`, or left it. The selection is where the
+    /// pointer is, so that one card is lit and not two; nothing is brought into view for
+    /// it, which would move the cards under the pointer.
     fn point_at(&mut self, index: usize, over: bool, cx: &mut Context<Self>) {
         if over {
             self.pointing = (index, self.ask_ahead(index, cx));
+            // Not under a list or a question, which has the selection while it is there.
+            if self.choice.is_none() && self.level().selected != index {
+                let level = self.level_mut();
+                (level.selected, level.moved) = (index, true);
+                self.ask_about_selected(cx);
+                cx.notify();
+            }
         } else if self.pointing.0 == index {
             // Not the card it went on to, which may have said so first.
             self.pointing.1 = Task::ready(());
+        }
+    }
+
+    /// The pointer came over the row at `index` of a list, or over that answer to a
+    /// question: the selection is where the pointer is.
+    fn point_in_choice(&mut self, index: usize, over: bool, cx: &mut Context<Self>) {
+        if let Some(choice) = self
+            .choice
+            .as_mut()
+            .filter(|choice| over && choice.selected != index)
+        {
+            choice.selected = index;
+            cx.notify();
         }
     }
 
@@ -4663,44 +4690,9 @@ impl Browse {
         let holds = |above: &&ItemId| libraries.iter().any(|library| library.id == **above);
         let gone_into = self.levels.get(1).and_then(|level| level.parent.as_ref());
         let here = self.level().within.iter().find(holds).or(gone_into);
-        let place = |id: ElementId, name: String, on: bool| {
-            div()
-                .id(id)
-                .relative()
-                .flex_none()
-                .px(sized(12.))
-                .py(sized(8.))
-                .rounded(sized(8.))
-                .text_size(sized(15.))
-                .cursor_pointer()
-                .map(|place| {
-                    if on {
-                        place
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(theme::TEXT))
-                    } else {
-                        place
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(theme::TEXT_SOFT))
-                    }
-                })
-                .hover(|style| style.bg(rgba(theme::ROW_LIT)).text_color(rgb(theme::TEXT)))
-                .active(|style| style.bg(rgba(theme::ROW_PRESSED)))
-                .child(name)
-                // Three blocks under where the user is.
-                .children(on.then(|| {
-                    div()
-                        .absolute()
-                        .left(sized(12.))
-                        .bottom(sized(1.))
-                        .flex()
-                        .gap(sized(3.))
-                        .children((0..3).map(|_| div().size(sized(4.)).bg(rgb(theme::VOLT))))
-                }))
-        };
         // The libraries by name, as home has them: not in a window with no room for them.
         let places = wide.then(|| {
-            let home = place("at-home".into(), "Home".to_owned(), self.at_home())
+            let home = parts::place("at-home", "Home", self.at_home())
                 .debug_selector(|| "at-home".to_owned())
                 .on_click(cx.listener(|this, _, _, cx| this.back_to(0, cx)));
             let libraries = self.levels[0]
@@ -4708,8 +4700,8 @@ impl Browse {
                 .iter()
                 .enumerate()
                 .map(|(at, library)| {
-                    place(
-                        ("library", at).into(),
+                    parts::place(
+                        ("library", at),
                         library.name.clone(),
                         here == Some(&library.id),
                     )

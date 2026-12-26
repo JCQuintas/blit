@@ -1,7 +1,9 @@
 //! Everything there is to set, in one place (docs/decisions/0073): a row to each, how it
-//! is set at its end, and beside the rows what the one the selection is on does. Up and
-//! down go from row to row, left and right change the one the selection is on, and picking
-//! it goes on to its next: nothing here leads to a second screen.
+//! is set at its end, and beside the rows what the one the selection is on does. The rows
+//! are in sections, whose names stand along the top, and one section shows at a time. Up
+//! and down go from row to row, and up from the first onto the names; left and right
+//! change the row the selection is on, or on the names go from section to section, and
+//! picking a row goes on to its next: nothing here leads to a second screen.
 
 use crate::server::{self, Connection};
 use app::{
@@ -17,7 +19,7 @@ use gpui::{
     rgb, rgba,
 };
 
-actions!(settings, [Up, Down, Less, More, Pick, Leave]);
+actions!(settings, [Up, Down, Less, More, Pick, Leave, Before, After]);
 
 const CONTEXT: &str = "Settings";
 
@@ -32,10 +34,15 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("space", Pick, context),
         KeyBinding::new("escape", Leave, context),
         KeyBinding::new("backspace", Leave, context),
+        // From section to section, wherever the selection is.
+        KeyBinding::new("tab", After, context),
+        KeyBinding::new("shift-tab", Before, context),
         KeyBinding::new(legend::KEY, legend::ShowKeys, context),
         // A controller's buttons (`app::pad`); its ways to move are the arrows.
         KeyBinding::new("padaccept", Pick, context),
         KeyBinding::new("padback", Leave, context),
+        KeyBinding::new("padrb", After, context),
+        KeyBinding::new("padlb", Before, context),
     ]);
 }
 
@@ -45,7 +52,8 @@ const PAD_LEGEND: [(pad::Button, &str); 3] = [
     (pad::Button::Accept, "next"),
     (pad::Button::Back, "back"),
 ];
-const KEYS_LEGEND: [(&str, &str); 4] = [
+const KEYS_LEGEND: [(&str, &str); 5] = [
+    ("tab", "section"),
     ("up down", "row"),
     ("left right", "change"),
     ("enter", "next"),
@@ -86,26 +94,49 @@ enum Row {
     Clear,
 }
 
-/// All of them, a group to a name.
-const GROUPS: [(&str, &[Row]); 5] = [
+/// All of them, a section to a name. Few sections, each with enough in it to be worth
+/// going to: what is about subtitles is on its own, and what is about neither playing
+/// nor them is together.
+const SECTIONS: [(&str, &[Row]); 3] = [
     (
         "Playback",
-        &[Row::Quality, Row::Skips, Row::GoesOn, Row::Step],
+        &[
+            Row::Quality,
+            Row::Skips,
+            Row::GoesOn,
+            Row::Step,
+            Row::Passthrough,
+        ],
     ),
-    ("Sound", &[Row::Passthrough]),
     (
         "Subtitles",
         &[Row::SubtitleSize, Row::Colour, Row::Edge, Row::Behind],
     ),
-    ("Display", &[Row::Size]),
-    ("This device", &[Row::Clear]),
+    ("General", &[Row::Size, Row::Clear]),
 ];
 
-/// Those there are here: nobody is offered sound passed through where no player does it.
-fn rows(passes: bool) -> Vec<Row> {
-    let all = GROUPS.iter().flat_map(|(_, rows)| rows.iter().copied());
-    all.filter(|row| passes || *row != Row::Passthrough)
-        .collect()
+/// A section by its name, and its rows.
+type Section = (&'static str, Vec<Row>);
+
+/// Those there are here: nobody is offered sound passed through where no player does it,
+/// and a section with nothing in it is not named.
+fn sections(passes: bool) -> Vec<Section> {
+    let here = |row: &&Row| passes || **row != Row::Passthrough;
+    let all = SECTIONS.iter();
+    let all = all.map(|(name, rows)| (*name, rows.iter().filter(here).copied().collect()));
+    all.filter(|(_, rows): &Section| !rows.is_empty()).collect()
+}
+
+/// Where the selection goes from `selected` one up: from the first row onto the sections'
+/// names, which is what no row means.
+fn above(selected: Option<usize>) -> Option<usize> {
+    selected?.checked_sub(1)
+}
+
+/// And one down, among `count` rows: from the names to the first row.
+fn below(selected: Option<usize>, count: usize) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    Some(selected.map_or(0, |at| (at + 1).min(last)))
 }
 
 impl Row {
@@ -216,15 +247,6 @@ fn moved(at: usize, count: usize, way: Option<bool>) -> usize {
     }
 }
 
-/// Where the row at `selected` of `rows` stands among the list's children, which have the
-/// name of each group before its rows.
-fn child_of(rows: &[Row], selected: usize) -> usize {
-    let row = rows[selected];
-    let shown = |(_, of): &&(&str, &[Row])| of.iter().any(|one| rows.contains(one));
-    let before = GROUPS.iter().filter(shown);
-    selected + before.take_while(|(_, of)| !of.contains(&row)).count() + 1
-}
-
 /// The screen was left.
 pub(crate) struct Left;
 
@@ -233,8 +255,11 @@ impl EventEmitter<Left> for Settings {}
 pub(crate) struct Settings {
     connection: Connection,
     focus: FocusHandle,
-    rows: Vec<Row>,
-    selected: usize,
+    sections: Vec<Section>,
+    /// Which of them shows.
+    section: usize,
+    /// The row of it the selection is on. On none, it is on the sections' names.
+    selected: Option<usize>,
     scroll: ScrollHandle,
     /// What is kept was taken away since this was opened.
     cleared: bool,
@@ -246,8 +271,9 @@ impl Settings {
         Self {
             connection,
             focus: cx.focus_handle(),
-            rows: rows(app::passes_sound()),
-            selected: 0,
+            sections: sections(app::passes_sound()),
+            section: 0,
+            selected: Some(0),
             scroll: ScrollHandle::new(),
             cleared: false,
             clearing: Task::ready(()),
@@ -258,17 +284,30 @@ impl Settings {
         self.focus.clone()
     }
 
-    /// What a scripted run says of the screen: which row the selection is on, and how
-    /// that is set.
+    /// The rows of the section that shows.
+    fn rows(&self) -> &[Row] {
+        &self.sections[self.section].1
+    }
+
+    /// The row the selection is on, unless it is on the sections' names.
+    fn row(&self) -> Option<Row> {
+        self.selected.and_then(|at| self.rows().get(at).copied())
+    }
+
+    /// What a scripted run says of the screen: which section shows, which row the
+    /// selection is on, and how that is set.
     pub(crate) fn said(&self, cx: &App) -> String {
-        let row = self.rows[self.selected];
+        let section = self.sections[self.section].0;
+        let Some(row) = self.row() else {
+            return format!("section={section:?} keys=sections");
+        };
         let set = match self.set(row, cx) {
             Set::Switch(on) => if on { "on" } else { "off" }.to_owned(),
             Set::Steps(at) => at.to_string(),
             Set::Turn(name, ..) => name,
             Set::Does(word) => word.to_owned(),
         };
-        format!("setting={:?} set={set:?}", row.label())
+        format!("section={section:?} setting={:?} set={set:?}", row.label())
     }
 
     fn set(&self, row: Row, cx: &App) -> Set {
@@ -357,23 +396,53 @@ impl Settings {
         self.select(self.selected, cx);
     }
 
-    /// The selection goes to the row at `index`, which is brought into view.
-    fn select(&mut self, index: usize, cx: &mut Context<Self>) {
-        let last = self.rows.len().saturating_sub(1);
-        self.selected = index.min(last);
-        // The first row comes with the name over it, the last with the line under it.
-        let child = child_of(&self.rows, self.selected);
-        self.scroll.scroll_to_item(match self.selected {
-            0 => 0,
-            selected if selected == last => child + 1,
-            _ => child,
-        });
+    /// The selection goes to the row at `index` of the section that shows, which is
+    /// brought into view, or with none onto the sections' names.
+    fn select(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
+        let last = self.rows().len().saturating_sub(1);
+        self.selected = index.map(|at| at.min(last));
+        // The last row comes with what stands under it.
+        let child = self.selected.map_or(0, |at| at + usize::from(at == last));
+        self.scroll.scroll_to_item(child);
         cx.notify();
+    }
+
+    /// The pointer came over the row at `index`: the selection is where it is, and nothing
+    /// moves under it.
+    fn point(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.selected != Some(index) {
+            self.selected = Some(index);
+            cx.notify();
+        }
+    }
+
+    /// Shows the section at `index`. The selection stays on the names if it was there,
+    /// and is on the section's first row otherwise.
+    fn show(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.section = index.min(self.sections.len().saturating_sub(1));
+        self.select(self.selected.map(|_| 0), cx);
+    }
+
+    /// Shows the section after the one that shows, or the one before it, and round.
+    fn turn(&mut self, on: bool, cx: &mut Context<Self>) {
+        let count = self.sections.len();
+        let by = if on { 1 } else { count - 1 };
+        self.show((self.section + by) % count, cx);
+    }
+
+    /// Left or right was pressed: on a row that sets it, on the names it goes to the
+    /// section beside, and no further than the first and the last.
+    fn sideways(&mut self, on: bool, cx: &mut Context<Self>) {
+        match self.row() {
+            Some(row) => self.change(row, Some(on), cx),
+            None if on => self.show(self.section + 1, cx),
+            None => self.show(self.section.saturating_sub(1), cx),
+        }
     }
 
     /// The row's end: how it is set, and what to click to set it.
     fn end(&self, index: usize, row: Row, cx: &mut Context<Self>) -> AnyElement {
-        let on = index == self.selected;
+        let on = Some(index) == self.selected;
         let lit = if on { theme::TEXT } else { theme::TEXT_QUIET };
         // How every row is set ends at one line; the way to turn one on stands after it.
         let after = TURN + TURN_GAP;
@@ -381,7 +450,7 @@ impl Settings {
             Set::Switch(is) => parts::switch(is).mr(sized(after)).into_any_element(),
             Set::Steps(at) => {
                 let pick = cx.listener(move |this, step: &usize, _, cx| {
-                    this.select(index, cx);
+                    this.point(index, cx);
                     match row {
                         Row::Size => size::pick_screen(*step, cx),
                         _ => size::pick_subtitles(Some(*step), cx),
@@ -516,11 +585,11 @@ impl Settings {
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let wide = f32::from(window.viewport_size().width) / size::times(window) >= WIDE;
-        let selected = self.rows[self.selected];
+        let selected = self.row();
         let head = div()
             .flex_none()
             .pt(sized(28.))
-            .pb(sized(14.))
+            .pb(sized(10.))
             // The way back stands in the edge, so that the name begins where the rows do.
             .pl(sized(EDGE - 44.))
             .pr(sized(EDGE))
@@ -533,70 +602,89 @@ impl Render for Settings {
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Left))),
             )
             .child(parts::title("Settings", 40.));
-        // The groups' names and the rows, one after another: `select` counts on it.
-        let mut index = 0;
+        // The sections by name, as the bar has the libraries: the line is around the one
+        // that shows while the selection is on the names.
+        let names = self.sections.iter().enumerate().map(|(at, (name, _))| {
+            let on = at == self.section;
+            let place = parts::place(("section", at), *name, on)
+                .debug_selector(move || format!("section-{at}"))
+                .on_click(cx.listener(move |this, _, _, cx| this.show(at, cx)));
+            parts::ringed(place, on && selected.is_none(), 8.)
+        });
+        let names: Vec<_> = names.collect();
+        // A controller's two upper buttons go from one to the next from anywhere.
+        let bumpers = [pad::Button::LeftBumper, pad::Button::RightBumper];
+        let bumpers = bumpers
+            .into_iter()
+            .filter_map(|button| legend::press(button, cx));
+        let names = div()
+            .flex_none()
+            .pl(sized(EDGE - 12.))
+            .pr(sized(EDGE))
+            .pb(sized(16.))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(sized(4.))
+            .children(names)
+            .child(div().pl(sized(8.)).flex().gap(sized(6.)).children(bumpers));
         let mut list = Vec::new();
-        for (group, of) in GROUPS {
-            let of: Vec<Row> = of
-                .iter()
-                .filter(|row| self.rows.contains(row))
-                .copied()
-                .collect();
-            if of.is_empty() {
-                continue;
-            }
-            let first = list.is_empty();
-            let name = parts::group(group).when(first, |name| name.pt(sized(0.)));
-            list.push(name.into_any_element());
-            for row in of {
-                let (at, on) = (index, index == self.selected);
-                index += 1;
-                // Without room beside the rows, what the row does is said under its name.
-                let says = (on && !wide).then(|| {
-                    div()
-                        .text_size(sized(13.))
-                        .font_weight(FontWeight::NORMAL)
-                        .line_height(relative(1.4))
-                        .text_color(rgb(theme::TEXT_QUIET))
-                        .child(row.says())
-                });
-                let end = self.end(at, row, cx);
-                list.push(
-                    parts::row(("setting", at), on)
-                        .debug_selector(move || row.name().to_owned())
-                        .min_h(sized(48.))
-                        .text_size(sized(16.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .child(row.label())
-                                .children(says),
-                        )
-                        .child(parts::row_end().child(end))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.select(at, cx);
-                            this.change(row, None, cx);
-                        }))
-                        .into_any_element(),
-                );
-            }
+        for (at, row) in self.rows().iter().copied().enumerate() {
+            let on = Some(at) == self.selected;
+            // Without room beside the rows, what the row does is said under its name.
+            let says = (on && !wide).then(|| {
+                div()
+                    .text_size(sized(13.))
+                    .font_weight(FontWeight::NORMAL)
+                    .line_height(relative(1.4))
+                    .text_color(rgb(theme::TEXT_QUIET))
+                    .child(row.says())
+            });
+            let end = self.end(at, row, cx);
+            list.push(
+                parts::row(("setting", at), on)
+                    .debug_selector(move || row.name().to_owned())
+                    .min_h(sized(48.))
+                    .text_size(sized(16.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(row.label())
+                            .children(says),
+                    )
+                    .child(parts::row_end().child(end))
+                    // The selection is where the pointer is: one row is lit, not two.
+                    .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                        if *over {
+                            this.point(at, cx);
+                        }
+                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.point(at, cx);
+                        this.change(row, None, cx);
+                    }))
+                    .into_any_element(),
+            );
         }
-        // Whose settings these are, and of what.
-        let (server, user) = self.connection.who();
-        let version = env!("CARGO_PKG_VERSION");
-        list.push(
-            div()
-                .px(sized(12.))
-                .pt(sized(24.))
-                .text_size(sized(13.))
-                .text_color(rgb(theme::TEXT_QUIET))
-                .child(format!("Blitfin {version} · {user} on {server}"))
-                .into_any_element(),
-        );
+        // Whose settings these are, and of what: under what is about neither playing nor
+        // subtitles.
+        if self.rows().contains(&Row::Clear) {
+            let (server, user) = self.connection.who();
+            let version = env!("CARGO_PKG_VERSION");
+            list.push(
+                div()
+                    .px(sized(12.))
+                    .pt(sized(24.))
+                    .text_size(sized(13.))
+                    .text_color(rgb(theme::TEXT_QUIET))
+                    .child(format!("Blitfin {version} · {user} on {server}"))
+                    .into_any_element(),
+            );
+        }
         let list = div()
             .id("settings")
             .flex_1()
@@ -609,6 +697,7 @@ impl Render for Settings {
             .flex()
             .flex_col()
             .children(list);
+        let of_subtitles = self.rows().iter().any(|row| row.of_subtitles());
         let side = wide.then(|| {
             div()
                 .flex_none()
@@ -618,20 +707,21 @@ impl Render for Settings {
                 .flex_col()
                 .gap(sized(6.))
                 .debug_selector(|| "says".to_owned())
-                .children(selected.of_subtitles().then(|| Self::sample(cx)))
-                .child(
+                // The line of subtitles stands beside all that is about them.
+                .children(of_subtitles.then(|| Self::sample(cx)))
+                .children(selected.map(|row| {
                     div()
                         .text_size(sized(17.))
                         .font_weight(FontWeight::BOLD)
-                        .child(selected.label()),
-                )
-                .child(
+                        .child(row.label())
+                }))
+                .children(selected.map(|row| {
                     div()
                         .text_size(sized(15.))
                         .line_height(relative(1.5))
                         .text_color(rgb(theme::TEXT_QUIET))
-                        .child(selected.says()),
-                )
+                        .child(row.says())
+                }))
         });
         div()
             .size_full()
@@ -642,17 +732,19 @@ impl Render for Settings {
             .track_focus(&self.focus)
             .key_context(CONTEXT)
             .on_action(cx.listener(|this, _: &Up, _, cx| {
-                this.select(this.selected.saturating_sub(1), cx);
+                this.select(above(this.selected), cx);
             }))
-            .on_action(cx.listener(|this, _: &Down, _, cx| this.select(this.selected + 1, cx)))
-            .on_action(cx.listener(|this, _: &Less, _, cx| {
-                this.change(this.rows[this.selected], Some(false), cx);
+            .on_action(cx.listener(|this, _: &Down, _, cx| {
+                this.select(below(this.selected, this.rows().len()), cx);
             }))
-            .on_action(cx.listener(|this, _: &More, _, cx| {
-                this.change(this.rows[this.selected], Some(true), cx);
-            }))
-            .on_action(cx.listener(|this, _: &Pick, _, cx| {
-                this.change(this.rows[this.selected], None, cx);
+            .on_action(cx.listener(|this, _: &Less, _, cx| this.sideways(false, cx)))
+            .on_action(cx.listener(|this, _: &More, _, cx| this.sideways(true, cx)))
+            .on_action(cx.listener(|this, _: &Before, _, cx| this.turn(false, cx)))
+            .on_action(cx.listener(|this, _: &After, _, cx| this.turn(true, cx)))
+            // Picked on the names, the selection goes into the section.
+            .on_action(cx.listener(|this, _: &Pick, _, cx| match this.row() {
+                Some(row) => this.change(row, None, cx),
+                None => this.select(Some(0), cx),
             }))
             .on_action(cx.listener(|_, _: &Leave, _, cx| cx.emit(Left)))
             .on_action(cx.listener(|this, _: &legend::ShowKeys, _, cx| {
@@ -666,6 +758,7 @@ impl Render for Settings {
                 cx.listener(|_, _, _, cx| cx.emit(Left)),
             )
             .child(head)
+            .child(names)
             .child(
                 div()
                     .flex_1()
@@ -707,29 +800,43 @@ mod tests {
     }
 
     #[test]
-    fn every_row_is_in_a_group_and_says_what_it_does() {
-        let all = rows(true);
-        assert_eq!(all.len(), 11);
-        for row in &all {
+    fn every_row_is_in_a_section_and_says_what_it_does() {
+        let all = sections(true);
+        let names: Vec<&str> = all.iter().map(|(name, _)| *name).collect();
+        assert_eq!(names, ["Playback", "Subtitles", "General"]);
+        let rows: Vec<Row> = all.iter().flat_map(|(_, rows)| rows.clone()).collect();
+        assert_eq!(rows.len(), 11);
+        for row in &rows {
             assert!(
                 !row.label().is_empty() && row.says().ends_with('.'),
                 "{row:?}"
             );
         }
         // No two go by one name: a run finds each by its own.
-        let mut names: Vec<&str> = all.iter().map(|row| row.name()).collect();
+        let mut names: Vec<&str> = rows.iter().map(|row| row.name()).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), all.len());
-        // The list has each group's name before its rows, and no name for a group that
-        // has none here.
-        assert_eq!(child_of(&all, 0), 1);
-        let size = |rows: &[Row]| rows.iter().position(|row| *row == Row::Size).unwrap();
-        assert_eq!(child_of(&all, size(&all)), size(&all) + 4);
-        let fewer = rows(false);
-        assert_eq!(child_of(&fewer, size(&fewer)), size(&fewer) + 3);
+        assert_eq!(names.len(), rows.len());
+        // What is about subtitles is in a section of its own, and nothing else is there.
+        let of_subtitles = &all[1].1;
+        assert!(of_subtitles.iter().all(|row| row.of_subtitles()));
+        let elsewhere = rows.iter().filter(|row| !of_subtitles.contains(row));
+        assert_eq!(elsewhere.filter(|row| row.of_subtitles()).count(), 0);
         // Where no player passes sound through, nobody is offered it.
-        assert!(!rows(false).contains(&Row::Passthrough));
-        assert_eq!(rows(false).len(), all.len() - 1);
+        let fewer = sections(false);
+        assert_eq!(fewer.len(), all.len());
+        assert_eq!(fewer[0].1.len(), all[0].1.len() - 1);
+        assert!(!fewer[0].1.contains(&Row::Passthrough));
+    }
+
+    #[test]
+    fn up_from_the_first_row_is_on_the_names_and_down_from_them_the_first_row() {
+        assert_eq!(above(Some(2)), Some(1));
+        assert_eq!(above(Some(0)), None, "onto the names");
+        assert_eq!(above(None), None, "and no further");
+        assert_eq!(below(None, 4), Some(0));
+        assert_eq!(below(Some(0), 4), Some(1));
+        assert_eq!(below(Some(3), 4), Some(3), "no further than the last");
+        assert_eq!(below(None, 0), None);
     }
 }

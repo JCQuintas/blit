@@ -303,6 +303,39 @@ pub fn ringed<E: ParentElement + Styled>(thing: E, on: bool, radius: f32) -> E {
     if on { thing.child(ring(radius)) } else { thing }
 }
 
+/// One of several places by its name, side by side: a library in the bar at the top, a
+/// section of a screen. Three blocks stand under the one the user is `on`.
+pub fn place(id: impl Into<ElementId>, name: impl Into<SharedString>, on: bool) -> Stateful<Div> {
+    let (weight, colour) = if on {
+        (FontWeight::SEMIBOLD, theme::TEXT)
+    } else {
+        (FontWeight::MEDIUM, theme::TEXT_SOFT)
+    };
+    div()
+        .id(id)
+        .relative()
+        .flex_none()
+        .px(sized(12.))
+        .py(sized(8.))
+        .rounded(sized(8.))
+        .text_size(sized(15.))
+        .font_weight(weight)
+        .text_color(rgb(colour))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgba(theme::ROW_LIT)).text_color(rgb(theme::TEXT)))
+        .active(|style| style.bg(rgba(theme::ROW_PRESSED)))
+        .child(name.into())
+        .children(on.then(|| {
+            div()
+                .absolute()
+                .left(sized(12.))
+                .bottom(sized(1.))
+                .flex()
+                .gap(sized(3.))
+                .children((0..3).map(|_| div().size(sized(4.)).bg(rgb(theme::VOLT))))
+        }))
+}
+
 /// A panel over a screen: a menu, a list to pick from, a dialog.
 pub fn panel() -> Div {
     div()

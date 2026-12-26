@@ -225,10 +225,10 @@ label.over { display: block; font-size: 0.8125rem; font-weight: 600; color: var(
 .steps i.on { background: var(--volt); }
 /* Settings: the rows in a column of their own, and beside it what the selected one does. */
 .settings { padding-top: 2rem; }
+.sections { margin: -0.25rem 0 1.25rem 0; }
+.sections a:focus-visible { outline: var(--ring) solid var(--white); outline-offset: 0; }
 .sets { display: flex; gap: 3rem; align-items: flex-start; }
 .sets .list { flex: 1; max-width: 40rem; }
-.sets .group { padding: 1.25rem 0.75rem 0.375rem; }
-.sets .group:first-child { padding-top: 0; }
 .set { min-height: 3rem; font-size: 1rem; font-weight: 600; }
 .set:focus-visible .end, .set:focus-visible .turn b { color: var(--text); }
 .turn { display: flex; align-items: center; gap: 0.25rem; }

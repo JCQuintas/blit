@@ -2172,6 +2172,13 @@ impl PlayerView {
                         .children(steps)
                         .children(end),
                 )
+                // The selection is where the pointer is: one row is lit, not two.
+                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                    if *over && this.menu_row != index {
+                        this.menu_row = index;
+                        cx.notify();
+                    }
+                }))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.menu_pick(pick, window, cx);
                 }));
@@ -4570,6 +4577,37 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_selection_in_a_list_is_where_the_pointer_is(cx: &mut TestAppContext) {
+        let (view, handle, cx) = playing(cx);
+        let press = |button, cx: &mut VisualTestContext| {
+            let press = pad::Press {
+                button,
+                kind: pad::Kind::Xbox,
+            };
+            cx.update(|window, cx| pad::press(press, window, cx));
+        };
+        let row = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.menu_row);
+        handle.emit(offers(1, Some(1)));
+        hear(&view, &handle, cx);
+        // The subtitles' list opens on what is on: the row after the one for none.
+        press(pad::Button::West, cx);
+        assert_eq!(row(cx), 1);
+        // The pointer comes over the row for none: that one is lit, and no other.
+        let none = cx.debug_bounds("track-none").unwrap().center();
+        cx.simulate_mouse_move(none, None, Modifiers::none());
+        assert_eq!(row(cx), 0);
+        // The ways to move go on from there, and the pointer lying where it was does not
+        // take the selection back.
+        press(pad::Button::Down, cx);
+        press(pad::Button::Down, cx);
+        cx.run_until_parked();
+        assert_eq!(row(cx), 2);
+        // Until it moves again.
+        cx.simulate_mouse_move(none + gpui::point(px(1.), px(0.)), None, Modifiers::none());
+        assert_eq!(row(cx), 0);
+    }
+
+    #[gpui::test]
     fn a_list_is_gone_through_with_a_controller_and_with_the_keys(cx: &mut TestAppContext) {
         let (view, handle, cx) = playing(cx);
         let press = |button, cx: &mut VisualTestContext| {
@@ -5618,7 +5656,9 @@ mod tests {
             std::mem::take(&mut *wished.borrow_mut()),
             [GroupWish::Shuffle(false)]
         );
-        cx.simulate_keystrokes("down enter");
+        // The selection is on the row that was clicked: where the pointer is.
+        assert_eq!(list(cx), (Some(Menu::Company), 1));
+        cx.simulate_keystrokes("down down enter");
         assert_eq!((list(cx).0, left.get()), (None, 3));
         // The group plays nothing any more: the rows go, and the list is not left on one
         // that is no longer there.

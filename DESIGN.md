@@ -381,7 +381,7 @@ Corners are gently rounded and consistent by kind.
 - **Blocks:** a block of the mark has corners of 17% of its side. A face made from a name has corners of 22% of its size, or is round among other people.
 - **The ring:** a white line 3px thick, 3px away from what it is around, its corner the thing's own plus 6px. It is drawn as a child of the thing, not as an outline.
 - **Lines:** one pixel, Hairline, between groups of rows, around a panel, under a solid bar. One pixel is the one length that does not grow with the size picked.
-- **Under the pointer:** a card's picture gets a 2px Strong Line edge, white while pressed.
+- **Under the pointer:** the selection (docs/decisions/0074). The pointer coming over a card or a row puts the selection there, so one thing is lit and the keys go on from it; nothing is brought into view for that. Only a card that cannot have the ring, under a list or while a search has the keys, gets a 2px Strong Line edge instead, white while pressed.
 
 ## Components
 
@@ -464,7 +464,7 @@ The mark at 104px, "Play a video" in Display at 46px, one soft line that says ho
 
 ### Settings
 
-One screen for everything there is to set (docs/decisions/0073), reached from the list under the face: the way back and "Settings" in Display at 40px, then one column of rows at most 640px wide, a group name over each group ("Playback", "Sound", "Subtitles", "Display", "This device"). A row is 48px high, its name in SemiBold 16px, and how it is set at its end: a switch, the six steps, or the name of what is picked in Quiet Grey, White on the lit row. How every row is set ends at one line 32px in from the row's right edge; the ways to turn a row of several, a 14px sign back and a sign on in 28px circles, stand either side of the name on the lit row only, the one on in that 32px, each only where there is somewhere to go. Beside the rows, 400px wide, what the lit row does: its name in Bold 17px and a sentence or two in Quiet Grey 15px, and over them, for the subtitles' rows, a line of subtitles in the look picked on a 16:9 plate that goes from Pressed Slate at its top to Shelf Black, 12px corners. Under 960px wide the column goes, and the sentence stands under the lit row's name in 13px. No row leads to a second screen, and nothing asks to be saved: a change holds at once.
+One screen for everything there is to set (docs/decisions/0073), reached from the list under the face: the way back and "Settings" in Display at 40px, under them the sections by name as the bar has the libraries ("Playback", "Subtitles", "General"; `parts::place`, three Volt Lime blocks under the one that shows, the ring around it while the selection is on the names, and a controller's two upper buttons as caps after the last name while one is in use), then the rows of the section that shows, one column at most 640px wide. A row is 48px high, its name in SemiBold 16px, and how it is set at its end: a switch, the six steps, or the name of what is picked in Quiet Grey, White on the lit row. How every row is set ends at one line 32px in from the row's right edge; the ways to turn a row of several, a 14px sign back and a sign on in 28px circles, stand either side of the name on the lit row only, the one on in that 32px, each only where there is somewhere to go. Beside the rows, 400px wide, what the lit row does: its name in Bold 17px and a sentence or two in Quiet Grey 15px, and over them, in the subtitles' section, a line of subtitles in the look picked on a 16:9 plate that goes from Pressed Slate at its top to Shelf Black, 12px corners. Under 960px wide the column goes, and the sentence stands under the lit row's name in 13px. No row leads to a second screen, and nothing asks to be saved: a change holds at once.
 
 ### Subtitles
 
@@ -480,7 +480,7 @@ Little moves. Home's top brings another card's picture and words in over 220ms, 
 
 - **Do** take every colour from `crates/app/src/theme.rs` by name. A screen writes no colour literal.
 - **Do** write every length as `size::sized(points)`, and divide arithmetic on the window's size by `size::times` first. A line one pixel thin is the exception.
-- **Do** build screens from `app::parts`: `button`, `round`, `sign`, `ringed`, `panel`, `row`, `row_end`, `group`, `rule`, `switch`, `chip`, `badge`, `progress`, `scrim`, `face`, `title`, `mark`, `wordmark`, `waiting`.
+- **Do** build screens from `app::parts`: `button`, `round`, `sign`, `ringed`, `place`, `panel`, `row`, `row_end`, `group`, `rule`, `switch`, `chip`, `badge`, `progress`, `scrim`, `face`, `title`, `mark`, `wordmark`, `waiting`.
 - **Do** use white for where the selection is and for the one button a screen is about, and only one white button to a screen.
 - **Do** keep Volt Lime for the mark, progress, and what is on.
 - **Do** set a title with `parts::title`: Archivo ExtraCondensed, ExtraBold, capitals.

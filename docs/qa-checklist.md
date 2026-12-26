@@ -730,16 +730,21 @@ pretend controller, and an episode played to its end there with "Play the next e
 off; "Clear what is kept" in a test against the test server. In no window of the programs
 themselves, on no television, with no real controller.
 
-- [ ] The face at the top right, "Settings": the screen shows, the first row lit, and
-  beside the rows what that row does. `cmd-,` (`ctrl-,` off macOS) from home, from a
+- [ ] The face at the top right, "Settings": the screen shows, "Playback" with the three
+  blocks under it, its first row lit, and beside the rows what that row does. `cmd-,` (`ctrl-,` off macOS) from home, from a
   library and from a page opens it too, and on a Mac "Settings…" under "Blitfin" in the
   menu bar, which is grey on the form to sign in and in the player.
-- [ ] Up and down: every row in turn, the last one with the line under it that says the
-  version and who is signed in. Left and right on a row of several: one back, one on, and
+- [ ] The sections: a click on "Subtitles" shows its four rows and nothing else, on
+  "General" its two and the line that says the version and who is signed in. `tab` and
+  `shift-tab` go from one to the next and round, from any row. Up from a section's first
+  row: the white line is around the section's name and no row is lit; left and right
+  there show the section beside, and no further than the first and the last; down, or
+  `enter`, is on the first row again.
+- [ ] Up and down: every row of the section in turn. Left and right on a row of several: one back, one on, and
   no further than either end for the quality and the jump; round for the subtitles' looks.
   `enter` and a click: the next, and round. The arrows beside what is lit, by click.
 - [ ] A switch: `enter`, `space`, a click flip it; right is on, left is off.
-- [ ] The subtitles' four rows: the line beside them changes with each, its size, its
+- [ ] The subtitles' four rows: the line beside them, there for all four, changes with each, its size, its
   colour, what is around the letters, what is behind them. Play something with subtitles:
   they are as the line was.
 - [ ] "Size of everything" up to the last step: the screen grows and the lit row stays in
@@ -754,12 +759,38 @@ themselves, on no television, with no real controller.
 - [ ] "Jump back and forward" at 30 seconds: left and right in the player go half a
   minute, and a controller's ways to move. Quit and start: kept.
 - [ ] Outside a browser: "Pass surround sound through" is there, and is the switch of the
-  player's audio list. In a browser the "Sound" group is not there.
+  player's audio list, the last row of "Playback". In a browser it is not there.
 - [ ] "Clear what is kept": "Cleared", with a tick. Home after it shows nothing until the
   server answered, once, and pictures come anew; nobody is signed out and no setting is
   lost. The folders `answers/` and `pictures/` under the cache are empty right after.
 - [ ] With a controller: start, down to "Settings", accept; the ways to move, accept for
   the next, back to leave. The line at the bottom says so in the controller's own names.
+  The two upper buttons go from section to section, and their caps stand after the names.
 - [ ] `?` shows what the keys do here, and the lit row stays in view above the line.
 - [ ] While in Settings, another client sends something to play, or a group one is in
   starts something: the player comes, and going back from it lands at the grid.
+
+## The selection is where the pointer is (0074)
+
+Seen in pictures of the page in a browser without a window (home's cards, the list under
+the face, Settings, a library with a wheel's turn made up in the page) and in a test of
+the player's list. In no window of the programs themselves.
+
+- [ ] Home, the keys on one card, the pointer moved over another: the white line is
+  around the one under the pointer and around no other, and home's top says that one.
+  An arrow key then goes on from there. Nothing scrolls for the pointer.
+- [ ] A library: the same, and `enter` opens the card the pointer was last over.
+- [ ] Keys or a controller with the pointer left lying over a card: the selection goes
+  where they put it and stays there, until the pointer moves.
+- [ ] The wheel over a library: the line goes with the card that comes under the pointer.
+- [ ] The list under the face, "Filter", "Sort", a question ("Sign out"): one row lit, the
+  one under the pointer, and the keys go on from it. The cards behind take no line
+  meanwhile.
+- [ ] A search: typing, with the pointer over a card found, goes on into the field.
+- [ ] The player's lists (audio, subtitles, options): one row lit, the one under the
+  pointer.
+- [ ] Settings: one row lit, the one under the pointer, with what it does beside it. The
+  pointer over a section's name lights it and does not show the section until clicked.
+- [ ] Blit, given a folder: one row lit, the one under the pointer.
+- [ ] The form to sign in: the pointer over a face or a server takes the keys out of no
+  field.

@@ -369,39 +369,47 @@ const turn = (value) => `<span class="turn">${sign("back", 0.875)}<b>${value}</b
 const fixed = (end) => `<span class="fixed">${end}</span>`;
 const set = (label, end, on) => `<button class="row set" data-f ${on ? "data-first" : ""}><span>${label}</span><span class="end">${end}</span></button>`;
 
+// Its sections, a name to each along the top as the bar has the libraries: one shows at a
+// time, with only its own rows. Up from the first row is on the names, where left and
+// right go from section to section; tab, and a controller's two upper buttons, do from
+// anywhere.
+const SECTIONS = ["Playback", "Subtitles", "General"];
+
 function settings(_, state) {
-  const subs = state === "subtitles";
-  const says = subs
-    ? el`<div class="sample"><span class="line">Is anybody there?</span></div>
-        <b>Colour</b><p>What subtitles are written in.</p>`
-    : el`<b>Maximum quality</b><p>The most a video may take of the connection. The server converts what takes
-        more, which costs it work and some of the picture. Original quality plays every file as it is.</p>`;
+  const at = { subtitles: "Subtitles", general: "General" }[state] ?? "Playback";
+  const rows = {
+    Playback: [
+      set("Maximum quality", turn("Original quality"), true),
+      set("Skip intros and credits", fixed(toggle(true))),
+      set("Play the next episode", fixed(toggle(true))),
+      set("Jump back and forward", turn("10 seconds")),
+      set("Pass surround sound through", fixed(toggle(false))),
+    ],
+    Subtitles: [set("Size", fixed(steps(3))), set("Colour", turn("Yellow"), true), set("Edge", turn("Shadow")), set("Background", turn("Dim"))],
+    General: [
+      set("Size of everything", fixed(steps(3)), true),
+      set("Clear what is kept", `<span class="turn go">Pictures and answers${sign("forth", 0.875)}</span>`),
+      `<p class="quiet small about">Blitfin 0.2.0 · Marta on ${SERVER.address}</p>`,
+    ],
+  }[at];
+  const says = {
+    Playback: ["Maximum quality", "The most a video may take of the connection. The server converts what takes more, which costs it work and some of the picture. Original quality plays every file as it is."],
+    Subtitles: ["Colour", "What subtitles are written in."],
+    General: ["Size of everything", "How big everything is drawn: bigger for a television across the room. Nothing gets bigger than the window has room for."],
+  }[at];
+  const to = { Playback: "", Subtitles: "?subtitles", General: "?general" };
   return el`<main class="page settings">
     <div class="page-head">
       <a class="ib" href="#/home" data-f aria-label="Back">${sign("back", 1.375)}</a>
       <h1>Settings</h1>
     </div>
+    <div class="nav sections">${SECTIONS.map((name) => `<a href="#/settings${to[name]}" data-f ${name === at ? 'aria-current="page"' : ""}>${name}</a>`)}</div>
     <div class="sets">
-      <div class="list">
-        <div class="group">Playback</div>
-        ${set("Maximum quality", turn("Original quality"), !subs)}
-        ${set("Skip intros and credits", fixed(toggle(true)))}
-        ${set("Play the next episode", fixed(toggle(true)))}
-        ${set("Jump back and forward", turn("10 seconds"))}
-        <div class="group">Sound</div>
-        ${set("Pass surround sound through", fixed(toggle(false)))}
-        <div class="group">Subtitles</div>
-        ${set("Size", fixed(steps(3)))}
-        ${set("Colour", turn("Yellow"), subs)}
-        ${set("Edge", turn("Shadow"))}
-        ${set("Background", turn("Dim"))}
-        <div class="group">Display</div>
-        ${set("Size of everything", fixed(steps(3)))}
-        <div class="group">This device</div>
-        ${set("Clear what is kept", `<span class="turn go">Pictures and answers${sign("forth", 0.875)}</span>`)}
-        <p class="quiet small about">Blitfin 0.2.0 · Marta on ${SERVER.address}</p>
-      </div>
-      <aside class="says">${says}</aside>
+      <div class="list">${rows}</div>
+      <aside class="says">
+        ${at === "Subtitles" ? '<div class="sample"><span class="line">Is anybody there?</span></div>' : ""}
+        <b>${says[0]}</b><p>${says[1]}</p>
+      </aside>
     </div>
   </main>`;
 }
@@ -546,7 +554,7 @@ const INDEX = [
   ["Blitfin", null], ["home", "Home"], ["home?menu", "Home · the user's menu"], ["home?keys", "Home · keys, asked for"], ["home?pad", "Home · a controller's line"],
   ["home?leave", "Home · signing out"], ["home?loading", "Home · waiting"], ["home?together", "Home · watch together"], ["home?group", "Home · in a group"], ["home?add", "Home · adding to what a group plays"], ["library", "A library"], ["library?menu", "A library · more"], ["library?filter", "A library · filter"],
   ["library?genre", "A library · genres"], ["library?sort", "A library · sort"], ["library?letter", "A library · letters"], ["library?narrowed", "A library · narrowed"],
-  ["item/quiet-orbit", "A film's page"], ["item/harbor-lights", "A series' page"], ["search", "Search"], ["search?none", "Search · nothing found"], ["settings", "Settings"], ["settings?subtitles", "Settings · how subtitles look"],
+  ["item/quiet-orbit", "A film's page"], ["item/harbor-lights", "A series' page"], ["search", "Search"], ["search?none", "Search · nothing found"], ["settings", "Settings"], ["settings?subtitles", "Settings · subtitles"], ["settings?general", "Settings · general"],
   ["server", "Choose a server"], ["who", "Who is watching"], ["signin", "Sign in"], ["signin?board", "Sign in · a controller types"], ["code", "Sign in · by a code"],
   ["The player", null], ["player", "Playing"], ["player?paused", "Paused"], ["player?peek", "Seeking"], ["player?audio", "Audio"],
   ["player?subtitles", "Subtitles"], ["player?options", "Options"], ["player?skip", "Skip intro"], ["player?next", "What is next"], ["player?group", "Watching together"],

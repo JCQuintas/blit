@@ -306,6 +306,13 @@ impl Files {
                         .text_size(sized(14.))
                         .children(entry.size.map(size_words))
                 })
+                // The selection is where the pointer is: one row is lit, not two.
+                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                    if *over && this.selected != index {
+                        this.selected = index;
+                        cx.notify();
+                    }
+                }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.selected = index;
                     this.open(cx);

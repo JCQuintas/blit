@@ -121,14 +121,18 @@ Jellyfin client on GPUI (desktop + web).
   before it marks all of it: `down enter` after either (docs/decisions/0057). The list of
   more has "Settings" fourth from its end (`m end up up up enter`, or `cmd-,` from
   anywhere at the grid, `ctrl-,` off macOS): everything there is to set, on a screen of
-  its own (docs/decisions/0073; `crates/blitfin/src/settings.rs`). `up` and `down` go from
+  its own (docs/decisions/0073; `crates/blitfin/src/settings.rs`). Its rows are in three
+  sections named along the top, one shown at a time: `tab` and `shift-tab` go from
+  section to section and round (`pad:rb`, `pad:lb`), and `up` from a section's first row
+  is on the names, where `left` and `right` do. `up` and `down` go from
   row to row there, `left` and `right` set the row one back or one on, `enter` sets it to
   its next and round, `escape` goes back, and a scripted run says `screen=settings
-  setting="<row>" set="<how>"`. Its rows from the top: "Maximum quality", "Skip intros and
-  credits", "Play the next episode", "Jump back and forward", outside a browser "Pass
-  surround sound through", the subtitles' "Size", "Colour", "Edge" and "Background" with a
-  line of them beside the rows, "Size of everything" (six steps, docs/decisions/0058) and
-  "Clear what is kept". A new setting is a row there, not a row of the list of more. The
+  section="<name>" setting="<row>" set="<how>"`. "Playback": "Maximum quality", "Skip
+  intros and credits", "Play the next episode", "Jump back and forward", and outside a
+  browser "Pass surround sound through". "Subtitles": "Size", "Colour", "Edge" and
+  "Background", with a line of them beside the rows. "General": "Size of everything" (six
+  steps, docs/decisions/0058) and "Clear what is kept". A new setting is a row there, not
+  a row of the list of more. The
   form to sign in has the size as `cmd--` and `cmd-=` (`ctrl` off macOS), and `cmd-e`
   there shows the password.
   "Watch together" is the row before "Settings" (`m end up up up up
@@ -287,6 +291,8 @@ Jellyfin client on GPUI (desktop + web).
   docs/decisions/0064), which has the caret, the selection, the clipboard and the pointer
   of a place to type: a screen does not gather text from key presses. What can be clicked
   has `cursor_pointer` and answers the pointer: `hover`, and `active` for while it is
-  pressed (docs/decisions/0065). What scrolls has `app::scrollbar` beside it.
+  pressed (docs/decisions/0065). What the keys can be on takes the selection when the
+  pointer comes over it (`on_hover`), without bringing anything into view: one thing is
+  lit, not two (docs/decisions/0074). What scrolls has `app::scrollbar` beside it.
 - Logging goes through the `log` crate. Never log an address with its query or a header: both
   can carry an access token.
