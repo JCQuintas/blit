@@ -127,10 +127,12 @@ Jellyfin client on GPUI (desktop + web).
   is on the names, where `left` and `right` do. `up` and `down` go from
   row to row there, `left` and `right` set the row one back or one on, `enter` sets it to
   its next and round, `escape` goes back, and a scripted run says `screen=settings
-  section="<name>" setting="<row>" set="<how>"`. "Playback": "Maximum quality", "Skip
+  section="<name>" setting="<row>" set="<how>"`. "Playback": "Video quality" (by the size of
+  the picture: "Original", "4K", "1080p", "720p", "480p"; docs/decisions/0075), "Skip
   intros and credits", "Play the next episode", "Jump back and forward", and outside a
-  browser "Pass surround sound through". "Subtitles": "Size", "Colour", "Edge" and
-  "Background", with a line of them beside the rows. "General": "Size of everything" (six
+  browser "Pass surround sound through". "Subtitles": "Size", "Colour", "Opacity",
+  "Weight", "Edge", "Background" and "Position", with a line of them beside the rows, on
+  a picture of the user's own (docs/decisions/0076). "General": "Size of everything" (six
   steps, docs/decisions/0058) and "Clear what is kept". A new setting is a row there, not
   a row of the list of more. The
   form to sign in has the size as `cmd--` and `cmd-=` (`ctrl` off macOS), and `cmd-e`
@@ -202,9 +204,11 @@ Jellyfin client on GPUI (desktop + web).
   own if they have one (docs/decisions/0058; theirs is in the player's subtitle list,
   after the subtitles). Nothing is drawn bigger than the window has room for, so a step
   shows in a big window only: remove it before a scripted run that compares pictures.
-  `k-subtitles` is how subtitles look, three words: the colour, what is around the
-  letters and what is behind them (docs/decisions/0069; the last three rows of that
-  list, "Colour", "Edge" and "Background", each going on to the next when picked).
+  `k-subtitles` is how subtitles look, six words: the colour, what is around the
+  letters, what is behind them, their weight, how much of them there is and how high
+  they stand (docs/decisions/0069, 0076; the last six rows of that list, "Colour",
+  "Opacity", "Weight", "Edge", "Background" and "Position", each going on to the next
+  when picked).
   `k-sound` is how loud things play, in hundredths (docs/decisions/0062). Blit keeps that
   too, and how subtitles look, and nothing else: under `dev.jcquintas.blit`, or where `BLIT_CONFIG_DIR` says. A
   scripted run plays at full volume and neither takes nor keeps it; in the player a wheel
@@ -216,7 +220,9 @@ Jellyfin client on GPUI (desktop + web).
   stands before it and answers that for it, and Blitfin signs in to the stand-in's address.
   `k-max-bitrate` is the quality limit kept, in bits a second: one below what a file takes
   makes the server convert it (`100000` does for the second season's episodes;
-  docs/decisions/0042).
+  docs/decisions/0042). A quality is named by the size of its picture, and one of those
+  (`QUALITIES` in `crates/blitfin/src/server.rs`) limits how wide the picture is as well
+  (docs/decisions/0075); any other number of bits is named by them and limits them only.
   `k-wait-at-end` is `1` where what plays stays at its end and what follows waits to be
   asked for ("Play the next episode" off), and `k-step-seconds` how far a step back or
   forward goes in what plays, 5, 10, 15 or 30 (docs/decisions/0073). Remove both before a

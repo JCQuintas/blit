@@ -113,6 +113,10 @@ pub struct MpvPlayer {
     events: Option<JoinHandle<()>>,
     /// `loadfile` gained an argument before its options in mpv 0.38 (client API 2.3).
     loadfile_takes_index: bool,
+    /// How much of the bottom of the picture subtitles keep clear of, as fractions of its
+    /// height: for what covers it, and because they were asked to stand higher.
+    covered: f32,
+    raised: f32,
     /// The drawing side of the video view, once there is one.
     #[cfg(target_os = "macos")]
     output: Option<macos::Output>,
@@ -219,6 +223,8 @@ impl MpvPlayer {
             shared,
             events: Some(events),
             loadfile_takes_index: ffi::client_api_version() >= (2, 3),
+            covered: 0.,
+            raised: 0.,
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             output: None,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -291,6 +297,14 @@ impl MpvPlayer {
 
     fn set(&self, property: &str, value: &str) {
         self.report(self.core.set(property, value));
+    }
+
+    /// Puts subtitles as high as the more of the two things that keep them up asks.
+    fn place_subtitles(&self) {
+        // mpv places subtitles by a percentage of the picture's height, 100 being where they
+        // are by themselves. Never above the middle, whatever is asked.
+        let clear = self.covered.max(self.raised).clamp(0., 0.5);
+        self.set("sub-pos", &format!("{:.1}", 100. - clear * 100.));
     }
 }
 
@@ -396,10 +410,8 @@ impl Player for MpvPlayer {
     }
 
     fn set_covered_bottom(&mut self, fraction: f32) {
-        // mpv places subtitles by a percentage of the picture's height, 100 being where they
-        // are by themselves. Never above the middle, whatever is asked.
-        let position = 100. - fraction.clamp(0., 0.5) * 100.;
-        self.set("sub-pos", &format!("{position:.1}"));
+        self.covered = fraction;
+        self.place_subtitles();
     }
 
     fn set_subtitle_scale(&mut self, times: f32) {
@@ -412,8 +424,16 @@ impl Player for MpvPlayer {
         use player::{SubtitleBack as Back, SubtitleEdge as Edge};
         // Text only, and not what a file styles itself: `sub-ass-override` is left as it
         // is, so somebody's typesetting stays theirs.
-        let [red, green, blue] = look.colour.rgb();
-        self.set("sub-color", &format!("#{red:02X}{green:02X}{blue:02X}"));
+        let ([red, green, blue], alpha) = (look.colour.rgb(), look.opacity.alpha());
+        // Alpha first, as mpv writes a colour.
+        let colour = format!("#{alpha:02X}{red:02X}{green:02X}{blue:02X}");
+        self.set("sub-color", &colour);
+        self.set(
+            "sub-bold",
+            yes_no(look.weight == player::SubtitleWeight::Bold),
+        );
+        self.raised = look.position.raised();
+        self.place_subtitles();
         let (outline, shadow) = match look.edge {
             Edge::Outline => ("2", "0"),
             Edge::Shadow => ("0", "2"),
@@ -883,7 +903,10 @@ mod tests {
 
     #[test]
     fn mpv_takes_how_subtitles_are_to_look() {
-        use player::{Player as _, SubtitleBack, SubtitleColour, SubtitleEdge, SubtitleLook};
+        use player::{
+            Player as _, SubtitleBack, SubtitleColour, SubtitleEdge, SubtitleLook, SubtitleOpacity,
+            SubtitlePosition, SubtitleWeight,
+        };
         let mut player = super::MpvPlayer::without_output(|_| {}).unwrap();
         let said = |player: &super::MpvPlayer, name: &str| player.core.get_string(name);
         let size = |player: &super::MpvPlayer, name: &str| {
@@ -893,9 +916,20 @@ mod tests {
             colour: SubtitleColour::Yellow,
             edge: SubtitleEdge::Shadow,
             back: SubtitleBack::Dim,
+            weight: SubtitleWeight::Bold,
+            opacity: SubtitleOpacity::Half,
+            position: SubtitlePosition::Raised,
         });
-        // mpv says a colour back as it was told it, alpha first.
-        assert_eq!(said(&player, "sub-color").as_deref(), Some("#FFFFE64D"));
+        // mpv says a colour back as it was told it, alpha first: half of the letters.
+        assert_eq!(said(&player, "sub-color").as_deref(), Some("#80FFE64D"));
+        assert_eq!(said(&player, "sub-bold").as_deref(), Some("yes"));
+        // A tenth up; what covers more of the bottom than that holds instead, and what
+        // covers less does not bring them down.
+        assert_eq!(size(&player, "sub-pos"), Some(90.));
+        player.set_covered_bottom(0.25);
+        assert_eq!(size(&player, "sub-pos"), Some(75.));
+        player.set_covered_bottom(0.);
+        assert_eq!(size(&player, "sub-pos"), Some(90.));
         assert_eq!(size(&player, "sub-outline-size"), Some(0.));
         assert_eq!(size(&player, "sub-shadow-offset"), Some(2.));
         assert_eq!(
@@ -908,6 +942,8 @@ mod tests {
         );
         player.set_subtitle_look(SubtitleLook::default());
         assert_eq!(said(&player, "sub-color").as_deref(), Some("#FFFFFFFF"));
+        assert_eq!(said(&player, "sub-bold").as_deref(), Some("no"));
+        assert_eq!(size(&player, "sub-pos"), Some(100.));
         assert_eq!(size(&player, "sub-outline-size"), Some(2.));
         assert_eq!(
             said(&player, "sub-border-style").as_deref(),

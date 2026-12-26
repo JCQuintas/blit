@@ -31,6 +31,7 @@ pub use group::{
 pub use identity::ClientIdentity;
 pub use items::{Filters, ItemQuery, Only, SortBy};
 pub use playback::{PlayMethod, PlaybackSource, StreamChoice, SubtitleFile, Wanted};
+pub use profile::Limit;
 pub use remote::{PlayOrder, RemoteCommand, RemoteKey};
 pub use reporting::NowPlaying;
 pub use socket::{Incoming, Received, SocketHandlers, SocketProtocol, SocketRequest};

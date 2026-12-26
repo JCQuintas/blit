@@ -27,9 +27,29 @@ use jellyfin_api::types;
 /// a number no file reaches.
 const NO_LIMIT: i32 = 1_000_000_000;
 
+/// How much of a video the user wants at most. What is over either part is converted down.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Limit {
+    /// Bits a second.
+    pub bitrate: Option<u32>,
+    /// How wide a picture is, in pixels: 1920 for what goes by 1080p, however high it is
+    /// cut.
+    pub width: Option<u32>,
+}
+
+impl From<Option<u32>> for Limit {
+    /// A limit on the bits alone.
+    fn from(bitrate: Option<u32>) -> Self {
+        Self {
+            bitrate,
+            width: None,
+        }
+    }
+}
+
 pub(crate) fn device_profile(
     capabilities: &PlayerCapabilities,
-    max_bitrate: Option<u32>,
+    limit: Limit,
 ) -> types::DeviceProfile {
     let video = &capabilities.video;
     let audio = &capabilities.audio;
@@ -47,6 +67,16 @@ pub(crate) fn device_profile(
         audio_codec: list(&format.codecs, audio_codec),
     });
 
+    // A picture no wider than the user wants, as the server's own web client says it: of
+    // the videos that play as they are, so that a wider one is converted, and of the
+    // conversions, which are then made that wide at most (seen on 12.4.0, `tests/live.rs`:
+    // the file of 3840 across comes as a conversion of 1920, and the one of 1920 as it is).
+    let narrow = limit.width.map(|width| types::ProfileCondition {
+        condition: Some(types::ProfileConditionType::LessThanEqual),
+        property: Some(types::ProfileConditionValue::Width),
+        value: Some(width.to_string()),
+        is_required: Some(false),
+    });
     let converted_video = video
         .converted
         .iter()
@@ -57,6 +87,7 @@ pub(crate) fn device_profile(
             container: list(&format.containers, container),
             video_codec: list(&format.video_codecs, video_codec),
             audio_codec: list(&format.audio_codecs, audio_codec),
+            conditions: narrow.clone().into_iter().collect(),
             ..Default::default()
         });
     let converted_audio = audio
@@ -99,7 +130,12 @@ pub(crate) fn device_profile(
         ..Default::default()
     });
 
-    let max_bitrate = max_bitrate.map_or(NO_LIMIT, |bitrate| {
+    let no_wider = narrow.clone().map(|narrow| types::CodecProfile {
+        type_: Some(types::CodecType::Video),
+        conditions: vec![narrow],
+        ..Default::default()
+    });
+    let max_bitrate = limit.bitrate.map_or(NO_LIMIT, |bitrate| {
         i32::try_from(bitrate).unwrap_or(NO_LIMIT)
     });
     types::DeviceProfile {
@@ -107,7 +143,7 @@ pub(crate) fn device_profile(
         direct_play_profiles: direct_video.chain(direct_audio).collect(),
         transcoding_profiles: converted_video.chain(converted_audio).collect(),
         subtitle_profiles: subtitles.collect(),
-        codec_profiles: first_audio.into_iter().collect(),
+        codec_profiles: first_audio.into_iter().chain(no_wider).collect(),
         ..Default::default()
     }
 }
@@ -183,7 +219,7 @@ mod tests {
     use serde_json::{Value, json};
 
     fn profile(capabilities: &PlayerCapabilities, max_bitrate: Option<u32>) -> Value {
-        serde_json::to_value(device_profile(capabilities, max_bitrate)).unwrap()
+        serde_json::to_value(device_profile(capabilities, max_bitrate.into())).unwrap()
     }
 
     /// A player like mpv: plays anything as it is, can take HLS if the server insists.
@@ -343,5 +379,32 @@ mod tests {
             profile(&plays_anything(), None)["MaxStreamingBitrate"],
             1_000_000_000
         );
+    }
+
+    #[test]
+    fn a_picture_no_wider_than_wanted_is_said_of_files_and_of_conversions() {
+        let limit = Limit {
+            bitrate: Some(40_000_000),
+            width: Some(1920),
+        };
+        let profile = serde_json::to_value(device_profile(&plays_anything(), limit)).unwrap();
+        let no_wider = json!([{
+            "Condition": "LessThanEqual",
+            "Property": "Width",
+            "Value": "1920",
+            "IsRequired": false,
+        }]);
+        assert_eq!(profile["MaxStreamingBitrate"], 40_000_000);
+        let of_files = profile["CodecProfiles"].as_array().unwrap();
+        assert_eq!(of_files.len(), 1);
+        assert_eq!(of_files[0]["Type"], "Video");
+        assert_eq!(of_files[0]["Conditions"], no_wider);
+        for converted in profile["TranscodingProfiles"].as_array().unwrap() {
+            let video = converted["Type"] == "Video";
+            assert_eq!(converted["Conditions"] == no_wider, video, "{converted}");
+        }
+        // With no width wanted nothing is said of it.
+        let unlimited = serde_json::to_value(device_profile(&plays_anything(), None.into()));
+        assert!(!unlimited.unwrap().to_string().contains("Width"));
     }
 }

@@ -301,11 +301,13 @@ function player(_, state) {
       <div class="sep"></div>${row("audio", "Pass surround sound through", toggle(false))}</aside>`,
     subtitles: el`<aside class="sheet" data-scope><header><h2>Subtitles</h2></header>
       ${row("", "Off")}${row("", "English", `<span class="tick">${tick}</span>`)}${row("", "Português")}${row("", "English<small>Only what is not in English</small>")}
-      <div class="sep"></div>${row("size", "Size", steps(3))}</aside>`,
+      <div class="sep"></div>${row("size", "Size", steps(3))}
+      ${row("", "Colour", "Yellow")}${row("", "Opacity", "100%")}${row("", "Weight", "Regular")}
+      ${row("", "Edge", "Shadow")}${row("", "Background", "Dim")}${row("", "Position", "Bottom")}</aside>`,
     options: el`<aside class="sheet" data-scope><header><h2>Options</h2></header>
       <div class="group">Quality</div>
-      ${row("", "As it is<small>4K · 18 Mbps</small>", `<span class="tick">${tick}</span>`)}
-      ${row("", "Up to 8 Mbps<small>1080p</small>")}${row("", "Up to 4 Mbps<small>720p</small>")}${row("", "Up to 1.5 Mbps<small>480p</small>")}
+      ${row("", "Original", `<span class="tick">${tick}</span>`)}
+      ${row("", "4K")}${row("", "1080p")}${row("", "720p")}${row("", "480p")}
       <div class="group">Playback</div>
       ${row("speed", "Speed", `1×&ensp;${steps(3, 7)}`)}
       ${row("fullscreen", "Small window above the others", toggle(false))}
@@ -379,13 +381,21 @@ function settings(_, state) {
   const at = { subtitles: "Subtitles", general: "General" }[state] ?? "Playback";
   const rows = {
     Playback: [
-      set("Maximum quality", turn("Original quality"), true),
+      set("Video quality", turn("1080p"), true),
       set("Skip intros and credits", fixed(toggle(true))),
       set("Play the next episode", fixed(toggle(true))),
       set("Jump back and forward", turn("10 seconds")),
       set("Pass surround sound through", fixed(toggle(false))),
     ],
-    Subtitles: [set("Size", fixed(steps(3))), set("Colour", turn("Yellow"), true), set("Edge", turn("Shadow")), set("Background", turn("Dim"))],
+    Subtitles: [
+      set("Size", fixed(steps(3))),
+      set("Colour", turn("Yellow"), true),
+      set("Opacity", turn("100%")),
+      set("Weight", turn("Regular")),
+      set("Edge", turn("Shadow")),
+      set("Background", turn("Dim")),
+      set("Position", turn("Bottom")),
+    ],
     General: [
       set("Size of everything", fixed(steps(3)), true),
       set("Clear what is kept", `<span class="turn go">Pictures and answers${sign("forth", 0.875)}</span>`),
@@ -393,7 +403,7 @@ function settings(_, state) {
     ],
   }[at];
   const says = {
-    Playback: ["Maximum quality", "The most a video may take of the connection. The server converts what takes more, which costs it work and some of the picture. Original quality plays every file as it is."],
+    Playback: ["Video quality", "The biggest picture a video plays at: 4K, 1080p (Full HD), 720p (HD) or 480p. The server makes a bigger one smaller, which costs it work. Original plays every file as it is."],
     Subtitles: ["Colour", "What subtitles are written in."],
     General: ["Size of everything", "How big everything is drawn: bigger for a television across the room. Nothing gets bigger than the window has room for."],
   }[at];
@@ -407,7 +417,7 @@ function settings(_, state) {
     <div class="sets">
       <div class="list">${rows}</div>
       <aside class="says">
-        ${at === "Subtitles" ? '<div class="sample"><span class="line">Is anybody there?</span></div>' : ""}
+        ${at === "Subtitles" ? `<div class="sample"><img src="${backdrop(LIBRARY[0])}" alt=""><span class="line">Is anybody there?</span></div>` : ""}
         <b>${says[0]}</b><p>${says[1]}</p>
       </aside>
     </div>

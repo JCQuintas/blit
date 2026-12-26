@@ -1,6 +1,10 @@
 //! Playback negotiation: the server is told what the player can take and answers how to play.
 
-use crate::{Error, Jellyfin, Result, items::parse_id, profile::device_profile};
+use crate::{
+    Error, Jellyfin, Result,
+    items::parse_id,
+    profile::{Limit, device_profile},
+};
 use domain::{ItemId, MediaKind, PlayerCapabilities};
 use jellyfin_api::types;
 use std::fmt;
@@ -202,18 +206,19 @@ impl Jellyfin {
     /// the audio it puts into a conversion, the subtitles it has on or draws into one.
     /// `None` leaves the pick to the server. A file played as it is has all of them anyway,
     /// and starts with those; a player that picks no tracks gets a conversion, unless it
-    /// is the file's first audio that is asked for.
+    /// is the file's first audio that is asked for. `limit` may be on how wide the picture
+    /// is as well as on the bits.
     pub async fn playback_source_with(
         &self,
         item: &ItemId,
         kind: MediaKind,
         capabilities: &PlayerCapabilities,
-        max_bitrate: Option<u32>,
+        limit: impl Into<Limit>,
         wanted: Option<&Wanted>,
     ) -> Result<PlaybackSource> {
         let user_id = self.user_id()?;
         let item_id = parse_id(item)?;
-        let profile = device_profile(capabilities, max_bitrate);
+        let profile = device_profile(capabilities, limit.into());
         let body = types::PlaybackInfoDto {
             user_id: Some(user_id),
             max_streaming_bitrate: profile.max_streaming_bitrate,

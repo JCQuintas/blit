@@ -238,9 +238,12 @@ label.over { display: block; font-size: 0.8125rem; font-weight: 600; color: var(
 .sets .about { padding: 1.5rem 0.75rem 0; }
 .says { flex: none; width: 22rem; position: sticky; top: 2rem; display: grid; gap: 0.5rem; color: var(--text-quiet); line-height: 1.5; }
 .says b { color: var(--text); font-size: 1.0625rem; }
-.sample { aspect-ratio: 16 / 9; border-radius: 0.75rem; margin-bottom: 0.75rem; display: flex; align-items: flex-end; justify-content: center; padding: 1rem;
+/* The line stands on a picture of the user's own, as subtitles do: the plate is what shows
+   until that is there. */
+.sample { position: relative; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 0.75rem; margin-bottom: 0.75rem; display: flex; align-items: flex-end; justify-content: center; padding: 1rem;
   background: linear-gradient(160deg, #2b3a4a, #121417 70%); }
-.sample .line { color: #ffe14d; font-weight: 600; font-size: 1.125rem; padding: 0.125rem 0.5rem; border-radius: 0.125rem; background: rgba(0, 0, 0, 0.55); text-shadow: 0.0625rem 0.0625rem 0.125rem #000; }
+.sample img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.sample .line { position: relative; color: #ffe14d; font-weight: 600; font-size: 1.125rem; padding: 0.125rem 0.5rem; border-radius: 0.125rem; background: rgba(0, 0, 0, 0.55); text-shadow: 0.0625rem 0.0625rem 0.125rem #000; }
 @media (max-width: 56rem) { .says { display: none; } }
 .pop { position: fixed; top: 4.25rem; right: var(--pad); width: 20.5rem; z-index: 40; }
 .pop.left { right: auto; }

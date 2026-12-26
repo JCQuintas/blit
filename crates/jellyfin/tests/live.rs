@@ -13,12 +13,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use domain::{
-    AudioCodec, Container, ImageKind, ItemKind, LibraryKind, MediaKind, PlayerCapabilities,
+    AudioCodec, Container, ImageKind, ItemId, ItemKind, LibraryKind, MediaKind, PlayerCapabilities,
     SubtitleDelivery, SubtitleFormat, VideoCapabilities, VideoCodec, VideoFormat,
 };
 use jellyfin::{
     ClientIdentity, Error, GroupMessage, GroupOrder, GroupRepeat, GroupReport, GroupState,
-    Incoming, ItemQuery, Jellyfin, NowPlaying, Only, PlayMethod, PlayOrder, PlaybackSource,
+    Incoming, ItemQuery, Jellyfin, Limit, NowPlaying, Only, PlayMethod, PlayOrder, PlaybackSource,
     RemoteCommand, RemoteKey, ServerClock, SocketHandlers, SocketProtocol, SortBy, Wanted,
 };
 
@@ -353,6 +353,35 @@ async fn playback_negotiation() {
         .unwrap();
     eprintln!("anything/h264 at 1 Mbit/s: {source:?}");
     assert_eq!((source.method, source.hls), (PlayMethod::Transcode, true));
+
+    // A limit on how wide the picture is: the file of 3840 across comes as a conversion
+    // no wider than asked, and the one of 1920 as it is, though the same player would
+    // take either whole.
+    let no_wider = |width, bitrate| Limit {
+        bitrate: Some(bitrate),
+        width: Some(width),
+    };
+    let ask = async |id: &ItemId, limit: Limit| {
+        client
+            .playback_source_with(id, MediaKind::Video, &anything, limit, None)
+            .await
+            .unwrap()
+    };
+    let wide = ask(&hevc, no_wider(1920, 40_000_000)).await;
+    eprintln!("anything/hevc no wider than 1920: {wide:?}");
+    assert_eq!((wide.method, wide.hls), (PlayMethod::Transcode, true));
+    let (status, start) = fetch_start(&wide).await;
+    let playlist = String::from_utf8_lossy(&start);
+    assert_eq!(status, 200);
+    assert!(playlist.contains("RESOLUTION=1920x1080"), "{playlist}");
+    let fits = ask(&h264, no_wider(1920, 40_000_000)).await;
+    assert_eq!(fits.method, PlayMethod::DirectPlay);
+    // One size down, that one is converted too, to its size.
+    let smaller = ask(&h264, no_wider(1280, 8_000_000)).await;
+    assert_eq!(smaller.method, PlayMethod::Transcode);
+    let (_, start) = fetch_start(&smaller).await;
+    let playlist = String::from_utf8_lossy(&start);
+    assert!(playlist.contains("RESOLUTION=1280x720"), "{playlist}");
 
     let error = client
         .playback_source(

@@ -296,7 +296,7 @@ fn stale<Key>(mut shown: Vec<(Key, u64)>, keep: usize) -> Vec<Key> {
 }
 
 /// What kind of picture file this is, from how it starts.
-fn format(picture: &[u8]) -> Option<ImageFormat> {
+pub(crate) fn format(picture: &[u8]) -> Option<ImageFormat> {
     match picture {
         [0xff, 0xd8, 0xff, ..] => Some(ImageFormat::Jpeg),
         [0x89, b'P', b'N', b'G', ..] => Some(ImageFormat::Png),
@@ -423,7 +423,20 @@ fn vertical(rows: &[Range<usize>], selected: usize, down: bool) -> Option<usize>
 }
 
 type Fetching = Pin<Box<dyn Future<Output = Result<Vec<u8>, String>>>>;
-type Fetch = Box<dyn Fn(ImageRequest) -> Fetching>;
+pub(crate) type Fetch = Box<dyn Fn(ImageRequest) -> Fetching>;
+
+/// The pictures of `connection`'s server: fetched from it, and kept where pictures are
+/// kept, for the next time one is wanted.
+pub(crate) fn pictures(connection: &Connection, cx: &App) -> Result<Rc<Images<Fetch>>, String> {
+    let cache = kept::pictures(cx)?;
+    let server = connection.clone();
+    let fetch: Fetch = Box::new(move |request| Box::pin(server.image(request)));
+    Ok(Rc::new(Images::new(
+        connection.server_id.clone(),
+        cache,
+        fetch,
+    )))
+}
 
 /// Which picture: the item it belongs to, which of its pictures, its tag, and whether it
 /// is the big one that goes across the window. Two seasons showing their series' picture
@@ -1377,13 +1390,8 @@ pub(crate) struct Browse {
 
 impl Browse {
     pub(crate) fn new(connection: Connection, cx: &mut Context<Self>) -> Self {
-        let (images, trouble) = match kept::pictures(cx) {
-            Ok(cache) => {
-                let server = connection.clone();
-                let fetch: Fetch = Box::new(move |request| Box::pin(server.image(request)));
-                let images = Images::new(connection.server_id.clone(), cache, fetch);
-                (Some(Rc::new(images)), None)
-            }
+        let (images, trouble) = match pictures(&connection, cx) {
+            Ok(images) => (Some(images), None),
             Err(problem) => (None, Some(problem)),
         };
         // What earlier runs kept of the server's answers, cut back to size out of the way.

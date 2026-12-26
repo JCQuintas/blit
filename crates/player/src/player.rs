@@ -236,6 +236,61 @@ pub struct SubtitleLook {
     pub colour: SubtitleColour,
     pub edge: SubtitleEdge,
     pub back: SubtitleBack,
+    pub weight: SubtitleWeight,
+    pub opacity: SubtitleOpacity,
+    pub position: SubtitlePosition,
+}
+
+/// How heavy the letters are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SubtitleWeight {
+    #[default]
+    Regular,
+    Bold,
+}
+
+/// How much of the letters there is: less lets the picture through them, for a dark room
+/// they are too bright in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SubtitleOpacity {
+    #[default]
+    Full,
+    ThreeQuarters,
+    Half,
+}
+
+impl SubtitleOpacity {
+    /// Of 255.
+    pub fn alpha(self) -> u8 {
+        match self {
+            Self::Full => 0xff,
+            Self::ThreeQuarters => 0xbf,
+            Self::Half => 0x80,
+        }
+    }
+}
+
+/// How high the lines stand.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SubtitlePosition {
+    /// Where they are by themselves, at the bottom.
+    #[default]
+    Bottom,
+    Raised,
+    High,
+}
+
+impl SubtitlePosition {
+    /// How much of the bottom of the picture is kept free under the lines, as a fraction
+    /// of its height: as what covers the bottom keeps it free
+    /// ([`Player::set_covered_bottom`]), and the more of the two holds.
+    pub fn raised(self) -> f32 {
+        match self {
+            Self::Bottom => 0.,
+            Self::Raised => 0.1,
+            Self::High => 0.2,
+        }
+    }
 }
 
 /// What colour the letters are.

@@ -224,10 +224,16 @@ Start the test server as `CLAUDE.md` says, or use a real one.
 - [ ] In the subtitle list, under "Look": pick another colour, "Shadow" and "None" for the
   edge, "Dim" and "Black" for the background. The subtitles on screen change each time
   and the list stays. Quit and start again: still so, in Blit and in Blitfin.
+- [ ] There too: "Opacity" at "50%" (the picture shows through the letters), "Weight" at
+  "Bold", "Position" at "Raised" and "High" (the lines stand a tenth and a fifth of the
+  picture up, and no lower when the controls come). In mpv's own picture, which was not
+  tried with these three. (0076)
+- [ ] In a browser: move the pointer while a line of subtitles shows. The line goes
+  above the controls at once, and comes down when they go. (0076)
 - [ ] In Blitfin, click the quality button while something plays and pick a low limit: the
   picture comes back within a few seconds where it was, the list says "converted by the
   server" beside "Quality" when opened again, and the next thing played comes in the
-  same quality. Quit and start again: still that quality. Pick "Original quality" again.
+  same quality. Quit and start again: still that quality. Pick "Original" again.
 - [ ] In Blitfin, open a series' page: its button names the episode that comes next and
   plays it, headed by the series with the episode beneath; back on the page, its seasons
   are a row under the button, and a season's page has its episodes so. Seen to its end,
@@ -734,24 +740,29 @@ themselves, on no television, with no real controller.
   blocks under it, its first row lit, and beside the rows what that row does. `cmd-,` (`ctrl-,` off macOS) from home, from a
   library and from a page opens it too, and on a Mac "Settings…" under "Blitfin" in the
   menu bar, which is grey on the form to sign in and in the player.
-- [ ] The sections: a click on "Subtitles" shows its four rows and nothing else, on
+- [ ] The sections: a click on "Subtitles" shows its seven rows and nothing else, on
   "General" its two and the line that says the version and who is signed in. `tab` and
   `shift-tab` go from one to the next and round, from any row. Up from a section's first
   row: the white line is around the section's name and no row is lit; left and right
   there show the section beside, and no further than the first and the last; down, or
   `enter`, is on the first row again.
 - [ ] Up and down: every row of the section in turn. Left and right on a row of several: one back, one on, and
-  no further than either end for the quality and the jump; round for the subtitles' looks.
+  no further than either end for the quality, the jump, and the subtitles' opacity and
+  position; round for their other looks.
   `enter` and a click: the next, and round. The arrows beside what is lit, by click.
 - [ ] A switch: `enter`, `space`, a click flip it; right is on, left is off.
-- [ ] The subtitles' four rows: the line beside them, there for all four, changes with each, its size, its
-  colour, what is around the letters, what is behind them. Play something with subtitles:
-  they are as the line was.
+- [ ] The subtitles' seven rows: the line beside them, there for all of them, stands on a
+  picture from the library and changes with each, its size, its colour, how much of the
+  letters there is, how heavy they are, what is around them, what is behind them ("Dim"
+  lets the picture through, "Black" does not), how high it stands. Play something with
+  subtitles: they are as the line was. (0076)
 - [ ] "Size of everything" up to the last step: the screen grows and the lit row stays in
   view. Narrow the window under 960 points: what a row does is said under its name
   instead, on the lit row only.
-- [ ] "Maximum quality" at "Up to 1 Mbps", then play a film: the player's list of options
-  says the same, and the server converts. Set it back.
+- [ ] "Video quality" at "480p", then play a film bigger than that: the player's list of
+  options has the tick at "480p" and says "converted by the server", and the picture is
+  that size. Set it back to "Original". On a 4K television: "4K" and "1080p" with a 4K
+  file, which was tried against the test server only. (0075)
 - [ ] "Play the next episode" off, then an episode to its end: it stays on its last
   picture with "Next" and the name of what follows, "Play now" and "Not now", and nothing
   counts down. "Play now" (or `enter` on it, or the upper right button of a controller):

@@ -5,19 +5,26 @@
 //! change the row the selection is on, or on the names go from section to section, and
 //! picking a row goes on to its next: nothing here leads to a second screen.
 
-use crate::server::{self, Connection};
+use crate::{
+    answers::Asked,
+    browse,
+    server::{self, Connection},
+};
 use app::{
     Icon, legend, pad,
     parts::{self, Edge},
     size::{self, sized},
-    subtitles::{self, SubtitleBack, SubtitleEdge},
+    subtitles::{self, SubtitleBack, SubtitleEdge, SubtitleWeight},
     theme,
 };
+use domain::{ImageKind, ItemKind, MediaItem};
 use gpui::{
-    AnyElement, App, Context, EventEmitter, FocusHandle, FontWeight, KeyBinding, MouseButton,
-    NavigationDirection, ScrollHandle, Task, Window, actions, black, div, prelude::*, relative,
-    rgb, rgba,
+    AnyElement, App, Context, EventEmitter, FocusHandle, FontWeight, Image, KeyBinding,
+    MouseButton, NavigationDirection, ObjectFit, ScrollHandle, Task, Window, actions, black, div,
+    img, prelude::*, relative, rgb, rgba,
 };
+use images::ImageRequest;
+use std::sync::Arc;
 
 actions!(settings, [Up, Down, Less, More, Pick, Leave, Before, After]);
 
@@ -74,6 +81,9 @@ const TURN_GAP: f32 = 4.;
 
 /// What the line of subtitles beside the rows says: short, to have room at the biggest step.
 const SAMPLE: &str = "Is anybody there?";
+/// How wide the picture under that line is asked for, in pixels: twice the plate, for a
+/// display that has two to a point.
+const PLATE: u32 = 800;
 /// How many times as big as true to the picture it stands on that line is written: to be
 /// read from across a room, on a picture a third as wide as the window.
 const SAMPLE_TIMES: f32 = 1.5;
@@ -88,8 +98,11 @@ enum Row {
     Passthrough,
     SubtitleSize,
     Colour,
+    Opacity,
+    Weight,
     Edge,
     Behind,
+    Position,
     Size,
     Clear,
 }
@@ -110,7 +123,15 @@ const SECTIONS: [(&str, &[Row]); 3] = [
     ),
     (
         "Subtitles",
-        &[Row::SubtitleSize, Row::Colour, Row::Edge, Row::Behind],
+        &[
+            Row::SubtitleSize,
+            Row::Colour,
+            Row::Opacity,
+            Row::Weight,
+            Row::Edge,
+            Row::Behind,
+            Row::Position,
+        ],
     ),
     ("General", &[Row::Size, Row::Clear]),
 ];
@@ -142,15 +163,18 @@ fn below(selected: Option<usize>, count: usize) -> Option<usize> {
 impl Row {
     fn label(self) -> &'static str {
         match self {
-            Self::Quality => "Maximum quality",
+            Self::Quality => "Video quality",
             Self::Skips => "Skip intros and credits",
             Self::GoesOn => "Play the next episode",
             Self::Step => "Jump back and forward",
             Self::Passthrough => "Pass surround sound through",
             Self::SubtitleSize => "Size",
             Self::Colour => "Colour",
+            Self::Opacity => "Opacity",
+            Self::Weight => "Weight",
             Self::Edge => "Edge",
             Self::Behind => "Background",
+            Self::Position => "Position",
             Self::Size => "Size of everything",
             Self::Clear => "Clear what is kept",
         }
@@ -160,8 +184,8 @@ impl Row {
     fn says(self) -> &'static str {
         match self {
             Self::Quality => {
-                "The most a video may take of the connection. The server converts what takes \
-                 more, which costs it work and some of the picture. Original quality plays \
+                "The biggest picture a video plays at: 4K, 1080p (Full HD), 720p (HD) or 480p. \
+                 The server makes a bigger one smaller, which costs it work. Original plays \
                  every file as it is."
             }
             Self::Skips => {
@@ -184,8 +208,17 @@ impl Row {
                  they are set here."
             }
             Self::Colour => "What subtitles are written in.",
+            Self::Opacity => {
+                "How much of the letters there is. Less lets the picture through them, for a \
+                 dark room they are too bright in."
+            }
+            Self::Weight => "How heavy the letters are.",
             Self::Edge => "What is around the letters, to tell them from the picture.",
             Self::Behind => "What is behind the words, where the picture is too bright for them.",
+            Self::Position => {
+                "How high the lines stand. Higher keeps them on a screen that cuts its bottom \
+                 off, and out of the black under a picture wider than the screen."
+            }
             Self::Size => {
                 "How big everything is drawn: bigger for a television across the room. \
                  Nothing gets bigger than the window has room for."
@@ -202,7 +235,13 @@ impl Row {
     fn of_subtitles(self) -> bool {
         matches!(
             self,
-            Self::SubtitleSize | Self::Colour | Self::Edge | Self::Behind
+            Self::SubtitleSize
+                | Self::Colour
+                | Self::Opacity
+                | Self::Weight
+                | Self::Edge
+                | Self::Behind
+                | Self::Position
         )
     }
 
@@ -216,8 +255,11 @@ impl Row {
             Self::Passthrough => "set-passthrough",
             Self::SubtitleSize => "set-subtitle-size",
             Self::Colour => "set-colour",
+            Self::Opacity => "set-opacity",
+            Self::Weight => "set-weight",
             Self::Edge => "set-edge",
             Self::Behind => "set-behind",
+            Self::Position => "set-position",
             Self::Size => "set-size",
             Self::Clear => "set-clear",
         }
@@ -247,6 +289,30 @@ fn moved(at: usize, count: usize, way: Option<bool>) -> usize {
     }
 }
 
+/// How a row of several that go from least to most is set: by the name of `of` among
+/// `all`, with a way back and a way on only where there is one.
+fn ended<T: Copy + PartialEq>(all: &[(T, &'static str)], of: T) -> Set {
+    let at = all.iter().position(|(one, _)| *one == of).unwrap_or(0);
+    Set::Turn(all[at].1.to_owned(), at > 0, at + 1 < all.len())
+}
+
+/// The one of `all` beside `of`, as [`moved`] goes.
+fn stepped<T: Copy + PartialEq>(all: &[(T, &'static str)], of: T, way: Option<bool>) -> T {
+    let at = all.iter().position(|(one, _)| *one == of).unwrap_or(0);
+    all[moved(at, all.len(), way)].0
+}
+
+/// The picture of `item` that goes across: its backdrop, or a still of an episode.
+fn across(item: &MediaItem) -> Option<ImageRequest> {
+    let still = (item.kind == ItemKind::Episode).then_some(item.primary_image.as_ref());
+    let backdrop = item.backdrop_image.as_ref();
+    let (image, kind) = backdrop
+        .map(|image| (image, ImageKind::Backdrop))
+        .or(still.flatten().map(|image| (image, ImageKind::Primary)))?;
+    let (item, tag) = (image.item.clone(), image.tag.clone());
+    Some(ImageRequest::new(item, kind, tag, PLATE))
+}
+
 /// The screen was left.
 pub(crate) struct Left;
 
@@ -264,12 +330,15 @@ pub(crate) struct Settings {
     /// What is kept was taken away since this was opened.
     cleared: bool,
     clearing: Task<()>,
+    /// A picture of the user's own for the line of subtitles to stand on, once it is there:
+    /// what subtitles are for is to be read on a picture.
+    plate: Option<Arc<Image>>,
+    _plating: Task<()>,
 }
 
 impl Settings {
     pub(crate) fn new(connection: Connection, cx: &mut Context<Self>) -> Self {
         Self {
-            connection,
             focus: cx.focus_handle(),
             sections: sections(app::passes_sound()),
             section: 0,
@@ -277,7 +346,48 @@ impl Settings {
             scroll: ScrollHandle::new(),
             cleared: false,
             clearing: Task::ready(()),
+            plate: None,
+            _plating: Self::plating(&connection, cx),
+            connection,
         }
+    }
+
+    /// Fetches the picture the line of subtitles stands on: the first that goes across of
+    /// what home shows, which is kept from when home was shown. Without one the line
+    /// stands on a plate of the screen's own.
+    fn plating(connection: &Connection, cx: &mut Context<Self>) -> Task<()> {
+        let images = browse::pictures(connection, cx);
+        let (kept, connection) = (connection.kept(Asked::home()), connection.clone());
+        cx.spawn(async move |this, cx| {
+            let Ok(images) = images else {
+                return;
+            };
+            let shelves = match kept.await {
+                Some(shelves) => shelves,
+                None => connection.home().await.unwrap_or_default(),
+            };
+            let all = shelves.iter().flat_map(|(_, items)| items);
+            let Some(request) = all.filter_map(across).next() else {
+                return;
+            };
+            let fetched = images.get(&request).await.and_then(|picture| {
+                let format =
+                    browse::format(&picture).ok_or("not a kind of picture this can show")?;
+                Ok(Arc::new(Image::from_bytes(format, picture)))
+            });
+            match fetched {
+                Ok(plate) => {
+                    let _ = this.update(cx, |this, cx| {
+                        this.plate = Some(plate);
+                        cx.notify();
+                    });
+                }
+                // The line stands on the plate there was.
+                Err(problem) => {
+                    log::warn!("a picture for the subtitles could not be loaded: {problem}")
+                }
+            }
+        })
     }
 
     pub(crate) fn focus_handle(&self) -> FocusHandle {
@@ -332,8 +442,12 @@ impl Settings {
             Row::Passthrough => Set::Switch(connection.passthrough()),
             Row::SubtitleSize => Set::Steps(size::picked(cx).subtitles()),
             Row::Colour => round(subtitles::name(&subtitles::COLOURS, look.colour)),
+            // More to the right, and no further than all of them or the top.
+            Row::Opacity => ended(&subtitles::OPACITIES, look.opacity),
+            Row::Weight => round(subtitles::name(&subtitles::WEIGHTS, look.weight)),
             Row::Edge => round(subtitles::name(&subtitles::EDGES, look.edge)),
             Row::Behind => round(subtitles::name(&subtitles::BACKS, look.back)),
+            Row::Position => ended(&subtitles::POSITIONS, look.position),
             Row::Size => Set::Steps(size::picked(cx).screen()),
             Row::Clear if self.cleared => Set::Does("Cleared"),
             Row::Clear => Set::Does("Pictures and answers"),
@@ -364,13 +478,22 @@ impl Settings {
                 let at = size::picked(cx).subtitles();
                 size::pick_subtitles(Some(moved(at, size::STEPS, way)), cx);
             }
-            Row::Colour | Row::Edge | Row::Behind => {
+            Row::Colour | Row::Opacity | Row::Weight | Row::Edge | Row::Behind | Row::Position => {
                 let (mut look, on) = (subtitles::picked(cx), way.unwrap_or(true));
                 match row {
                     Row::Colour => {
                         look.colour = subtitles::beside(&subtitles::COLOURS, look.colour, on);
                     }
+                    Row::Opacity => {
+                        look.opacity = stepped(&subtitles::OPACITIES, look.opacity, way);
+                    }
+                    Row::Weight => {
+                        look.weight = subtitles::beside(&subtitles::WEIGHTS, look.weight, on);
+                    }
                     Row::Edge => look.edge = subtitles::beside(&subtitles::EDGES, look.edge, on),
+                    Row::Position => {
+                        look.position = stepped(&subtitles::POSITIONS, look.position, way);
+                    }
                     _ => look.back = subtitles::beside(&subtitles::BACKS, look.back, on),
                 }
                 subtitles::pick(look, cx);
@@ -516,12 +639,16 @@ impl Settings {
         }
     }
 
-    /// A line of subtitles as they will be drawn, over something like a picture: each step
-    /// as much bigger than the last as it is on what plays.
-    fn sample(cx: &App) -> gpui::Div {
+    /// A line of subtitles as they will be drawn, over a picture: each step as much bigger
+    /// than the last as it is on what plays.
+    fn sample(&self, cx: &App) -> gpui::Div {
         let (look, sizes) = (subtitles::picked(cx), size::picked(cx));
         let [red, green, blue] = look.colour.rgb();
-        let colour = rgb(u32::from_be_bytes([0, red, green, blue]));
+        let colour = rgba(u32::from_be_bytes([red, green, blue, look.opacity.alpha()]));
+        let weight = match look.weight {
+            SubtitleWeight::Regular => FontWeight::NORMAL,
+            SubtitleWeight::Bold => FontWeight::BOLD,
+        };
         // A twentieth of the picture's height before the step (`app::size`).
         let high = SIDE * 9. / 16.;
         let points = high / 20. * SAMPLE_TIMES * sizes.subtitle_scale();
@@ -548,7 +675,7 @@ impl Settings {
             .px(sized(pad))
             .rounded(sized(2.))
             .text_size(sized(points))
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(weight)
             .when(look.back == SubtitleBack::Dim, |words| {
                 words.bg(rgba(theme::SHADE))
             })
@@ -562,12 +689,16 @@ impl Settings {
                     .child(SAMPLE)
             }))
             .child(div().relative().text_color(colour).child(SAMPLE));
+        // As far up from the bottom as on what plays: a little by themselves, and what
+        // was asked for more.
+        let up = high * (0.08 + look.position.raised());
         div()
             .debug_selector(|| "subtitle-sample".to_owned())
+            .relative()
             .w_full()
             .h(sized(high))
             .mb(sized(12.))
-            .pb(sized(high / 10.))
+            .pb(sized(up))
             .rounded(sized(12.))
             .overflow_hidden()
             .flex()
@@ -578,6 +709,15 @@ impl Settings {
                 rgb(theme::SHELF),
                 rgb(theme::PRESSED),
             ))
+            .children(self.plate.clone().map(|plate| {
+                img(plate)
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .rounded(sized(12.))
+                    .object_fit(ObjectFit::Cover)
+            }))
             .child(words)
     }
 }
@@ -708,7 +848,7 @@ impl Render for Settings {
                 .gap(sized(6.))
                 .debug_selector(|| "says".to_owned())
                 // The line of subtitles stands beside all that is about them.
-                .children(of_subtitles.then(|| Self::sample(cx)))
+                .children(of_subtitles.then(|| self.sample(cx)))
                 .children(selected.map(|row| {
                     div()
                         .text_size(sized(17.))
@@ -805,7 +945,7 @@ mod tests {
         let names: Vec<&str> = all.iter().map(|(name, _)| *name).collect();
         assert_eq!(names, ["Playback", "Subtitles", "General"]);
         let rows: Vec<Row> = all.iter().flat_map(|(_, rows)| rows.clone()).collect();
-        assert_eq!(rows.len(), 11);
+        assert_eq!(rows.len(), 14);
         for row in &rows {
             assert!(
                 !row.label().is_empty() && row.says().ends_with('.'),
@@ -827,6 +967,39 @@ mod tests {
         assert_eq!(fewer.len(), all.len());
         assert_eq!(fewer[0].1.len(), all[0].1.len() - 1);
         assert!(!fewer[0].1.contains(&Row::Passthrough));
+    }
+
+    #[test]
+    fn a_row_from_least_to_most_stops_at_its_ends() {
+        use subtitles::{POSITIONS, SubtitlePosition as Position};
+        assert_eq!(
+            ended(&POSITIONS, Position::Bottom),
+            Set::Turn("Bottom".to_owned(), false, true)
+        );
+        assert_eq!(
+            ended(&POSITIONS, Position::High),
+            Set::Turn("High".to_owned(), true, false)
+        );
+        assert_eq!(
+            stepped(&POSITIONS, Position::Bottom, Some(true)),
+            Position::Raised
+        );
+        assert_eq!(
+            stepped(&POSITIONS, Position::High, Some(true)),
+            Position::High
+        );
+        assert_eq!(
+            stepped(&POSITIONS, Position::Bottom, Some(false)),
+            Position::Bottom
+        );
+        // Picked, the first follows the last.
+        assert_eq!(stepped(&POSITIONS, Position::High, None), Position::Bottom);
+        // More of the letters is to the right, and all of them the end of it.
+        let all = subtitles::SubtitleOpacity::Full;
+        assert_eq!(
+            ended(&subtitles::OPACITIES, all),
+            Set::Turn("100%".to_owned(), true, false)
+        );
     }
 
     #[test]

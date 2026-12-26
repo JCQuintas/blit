@@ -17,8 +17,8 @@ use futures::channel::mpsc;
 use images::ImageRequest;
 use jellyfin::{
     ClientIdentity, CodeSignIn, Filters, Group, GroupId, GroupRepeat, GroupReport, ItemQuery,
-    Jellyfin, NowPlaying, PlayMethod, PlaybackSource, ServerClock, ServerInfo, ServerTime, Session,
-    SortBy, StreamChoice, Wanted,
+    Jellyfin, Limit, NowPlaying, PlayMethod, PlaybackSource, ServerClock, ServerInfo, ServerTime,
+    Session, SortBy, StreamChoice, Wanted,
 };
 use platform::storage::KvStore;
 use player::{
@@ -601,23 +601,28 @@ fn server_time(clock: &Mutex<ServerClock>, local: web_time::Instant) -> Option<S
     lock(clock).to_server(local)
 }
 
-/// The limits on quality a user can pick among, in bits per second, best first. `None` is
-/// what the server has, untouched if the player can play it.
-// ponytail: one ladder for everything. Offer only what is below the item's own bitrate when
+/// The limits on quality a user can pick among, best first, each by the size of picture
+/// it is known by: nobody thinks of a video in bits a second (docs/decisions/0075). A
+/// limit is how wide the picture is at most, in pixels, and the most bits a second, which
+/// is what is kept and what tells one limit from another. The width is the size's own,
+/// so that a film cut wide and low is still of its size. The bits are plenty for the
+/// size, 40 million for 1080p: a file of that size plays as it is, and a bigger one is
+/// converted to no more. The first is what the server has, untouched if the player can
+/// play it.
+// ponytail: one ladder for everything. Offer only what is below the item's own size when
 // rows that change nothing get in the way.
-const QUALITIES: [Option<u32>; 6] = [
-    None,
-    Some(20_000_000),
-    Some(8_000_000),
-    Some(4_000_000),
-    Some(2_000_000),
-    Some(1_000_000),
+const QUALITIES: [(&str, Option<u32>, Option<u32>); 5] = [
+    ("Original", None, None),
+    ("4K", Some(3840), Some(120_000_000)),
+    ("1080p", Some(1920), Some(40_000_000)),
+    ("720p", Some(1280), Some(8_000_000)),
+    ("480p", Some(854), Some(3_000_000)),
 ];
 
 /// What to offer when `in_use` is the limit: the ladder, and `in_use` in its place if it is
 /// not on it, as one given on the command line may not be.
 fn qualities(in_use: Option<u32>) -> Vec<Option<u32>> {
-    let mut all = QUALITIES.to_vec();
+    let mut all: Vec<Option<u32>> = QUALITIES.iter().map(|(.., bits)| *bits).collect();
     if !all.contains(&in_use) {
         all.push(in_use);
     }
@@ -625,14 +630,22 @@ fn qualities(in_use: Option<u32>) -> Vec<Option<u32>> {
     all
 }
 
-/// What a limit goes by in the list: said so that a row tells by itself what it is a
-/// choice of, among rows that are of other things.
+/// What a limit goes by: the size of picture it is known by, and for one that is of no
+/// size, as the command line's may be, the bits it is.
 fn quality_name(limit: Option<u32>) -> String {
-    match limit {
-        None => "Original quality".to_owned(),
-        Some(bits) if bits % 1_000_000 == 0 => format!("Up to {} Mbps", bits / 1_000_000),
-        Some(bits) => format!("Up to {:.1} Mbps", f64::from(bits) / 1e6),
+    let known = QUALITIES.iter().find(|(.., bits)| *bits == limit);
+    match (known, limit) {
+        (Some((name, ..)), _) => (*name).to_owned(),
+        (None, Some(bits)) if bits % 1_000_000 == 0 => format!("Up to {} Mbps", bits / 1_000_000),
+        (None, bits) => format!("Up to {:.1} Mbps", f64::from(bits.unwrap_or(0)) / 1e6),
     }
+}
+
+/// How wide a picture is at most under a limit: the width of the size it is known by, and
+/// none for a limit that is of no size.
+fn quality_width(limit: Option<u32>) -> Option<u32> {
+    let known = QUALITIES.iter().find(|(.., bits)| *bits == limit);
+    known.and_then(|(_, width, _)| *width)
 }
 
 impl Connection {
@@ -676,6 +689,16 @@ impl Connection {
 
     fn max_bitrate(&self) -> Option<u32> {
         Some(self.max_bitrate.load(Ordering::Relaxed)).filter(|bits| *bits > 0)
+    }
+
+    /// The user's limit on quality as the server is told it: the bits, and how wide the
+    /// picture is at most.
+    fn limit(&self) -> Limit {
+        let bitrate = self.max_bitrate();
+        Limit {
+            bitrate,
+            width: quality_width(bitrate),
+        }
     }
 
     /// The limits on quality there are to pick from, the highest first, each by the name
@@ -1235,14 +1258,14 @@ async fn negotiate(
     client: Arc<Jellyfin>,
     item: ItemId,
     capabilities: PlayerCapabilities,
-    max_bitrate: Option<u32>,
+    limit: Limit,
     start: Duration,
     mut wanted: tracks::Choice,
     picked: Option<Wanted>,
 ) -> Result<(LoadRequest, Agreed), String> {
     let ask = async |streams: Option<&Wanted>| {
         let (kind, can) = (MediaKind::Video, &capabilities);
-        let asked = client.playback_source_with(&item, kind, can, max_bitrate, streams);
+        let asked = client.playback_source_with(&item, kind, can, limit, streams);
         asked.await.map_err(|error| error.to_string())
     };
     // What small pictures there are of it is asked alongside. Playback does without them.
@@ -1656,7 +1679,7 @@ impl Source for Playing {
             self.connection.client.clone(),
             item.clone(),
             capabilities.clone(),
-            self.connection.max_bitrate(),
+            self.connection.limit(),
             // From where the user left off in this one.
             self.items
                 .borrow()
@@ -2301,28 +2324,42 @@ mod tests {
     fn the_qualities_on_offer_include_a_limit_of_ones_own() {
         let names =
             |in_use| -> Vec<String> { qualities(in_use).into_iter().map(quality_name).collect() };
-        let ladder = [
-            "Original quality",
-            "Up to 20 Mbps",
-            "Up to 8 Mbps",
-            "Up to 4 Mbps",
-            "Up to 2 Mbps",
-            "Up to 1 Mbps",
-        ];
+        // By the size of picture each is known by, the biggest first.
+        let ladder = ["Original", "4K", "1080p", "720p", "480p"];
         assert_eq!(names(None), ladder);
-        assert_eq!(names(Some(4_000_000)), ladder);
-        // One from the command line that is not on the ladder gets a row where it belongs.
+        assert_eq!(names(Some(8_000_000)), ladder);
+        // One from the command line that is of no size gets a row where it belongs, by
+        // the bits it is.
         assert_eq!(
             names(Some(2_500_000)),
-            [
-                "Original quality",
-                "Up to 20 Mbps",
-                "Up to 8 Mbps",
-                "Up to 4 Mbps",
-                "Up to 2.5 Mbps",
-                "Up to 2 Mbps",
-                "Up to 1 Mbps"
-            ]
+            ["Original", "4K", "1080p", "720p", "480p", "Up to 2.5 Mbps"]
+        );
+        assert_eq!(
+            names(Some(20_000_000)),
+            ["Original", "4K", "1080p", "Up to 20 Mbps", "720p", "480p"]
+        );
+    }
+
+    #[test]
+    fn a_limit_known_by_a_size_is_on_how_wide_the_picture_is() {
+        assert_eq!(
+            quality_width(None),
+            None,
+            "the original is as wide as it is"
+        );
+        assert_eq!(quality_width(Some(120_000_000)), Some(3840));
+        assert_eq!(quality_width(Some(40_000_000)), Some(1920));
+        assert_eq!(quality_width(Some(8_000_000)), Some(1280));
+        assert_eq!(quality_width(Some(3_000_000)), Some(854));
+        // One of no size is on the bits alone: the server makes of the picture what fits.
+        assert_eq!(quality_width(Some(100_000)), None);
+        // Wider goes with more bits, all the way down.
+        let sizes = QUALITIES.iter().skip(1);
+        let pairs: Vec<(u32, u32)> = sizes.map(|(_, w, b)| (w.unwrap(), b.unwrap())).collect();
+        assert!(
+            pairs
+                .windows(2)
+                .all(|two| two[0].0 > two[1].0 && two[0].1 > two[1].1)
         );
     }
 }

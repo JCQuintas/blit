@@ -477,9 +477,7 @@ enum MenuPick {
     SubtitleSizeFollows,
     /// The next colour for subtitles, the next thing around their letters, the next thing
     /// behind them (`crate::subtitles`).
-    SubtitleColour,
-    SubtitleEdge,
-    SubtitleBack,
+    SubtitleLook(crate::subtitles::Part),
     /// As fast as this one of [`SPEEDS`].
     Speed(usize),
     /// What the keys do, said on the screen from here on, or no longer.
@@ -941,17 +939,12 @@ impl PlayerView {
         self.look = look;
     }
 
-    /// The next colour, edge or back for subtitles, or the one before. The open list
-    /// stays: what was picked shows under the eyes, and the next press goes on.
-    fn look_step(&mut self, pick: MenuPick, forward: bool, cx: &mut Context<Self>) {
-        use crate::subtitles::{BACKS, COLOURS, EDGES, beside};
+    /// The next of one part of how subtitles look (their colour, their edge and the
+    /// rest), or the one before. The open list stays: what was picked shows under the
+    /// eyes, and the next press goes on.
+    fn look_step(&mut self, part: crate::subtitles::Part, forward: bool, cx: &mut Context<Self>) {
         let mut look = crate::subtitles::picked(cx);
-        match pick {
-            MenuPick::SubtitleColour => look.colour = beside(&COLOURS, look.colour, forward),
-            MenuPick::SubtitleEdge => look.edge = beside(&EDGES, look.edge, forward),
-            MenuPick::SubtitleBack => look.back = beside(&BACKS, look.back, forward),
-            _ => return,
-        }
+        part.step(&mut look, forward);
         crate::subtitles::pick(look, cx);
         self.take_sizes(cx);
         self.wake(cx);
@@ -998,9 +991,7 @@ impl PlayerView {
                 self.size_subtitles(Some(step), cx);
             }
             Some(MenuPick::Speed(_)) => self.speed_step(up, cx),
-            Some(
-                pick @ (MenuPick::SubtitleColour | MenuPick::SubtitleEdge | MenuPick::SubtitleBack),
-            ) => self.look_step(pick, up, cx),
+            Some(MenuPick::SubtitleLook(part)) => self.look_step(part, up, cx),
             _ => {}
         }
     }
@@ -1463,9 +1454,7 @@ impl PlayerView {
                     row.pick,
                     MenuPick::SubtitleSize(_)
                         | MenuPick::SubtitleSizeFollows
-                        | MenuPick::SubtitleColour
-                        | MenuPick::SubtitleEdge
-                        | MenuPick::SubtitleBack
+                        | MenuPick::SubtitleLook(_)
                 )
             });
             let on = rows.iter().position(|row| row.on).unwrap_or(0);
@@ -1949,29 +1938,14 @@ impl PlayerView {
                 });
             }
             // And how they look: each row goes on to the next when picked, and round.
-            use crate::subtitles::{BACKS, COLOURS, EDGES, name};
-            let look = self.look;
-            let looks = [
-                (
-                    "Colour",
-                    name(&COLOURS, look.colour),
-                    MenuPick::SubtitleColour,
-                ),
-                ("Edge", name(&EDGES, look.edge), MenuPick::SubtitleEdge),
-                (
-                    "Background",
-                    name(&BACKS, look.back),
-                    MenuPick::SubtitleBack,
-                ),
-            ];
-            for (at, (says, stands, pick)) in looks.into_iter().enumerate() {
+            for (at, part) in crate::subtitles::Part::ALL.into_iter().enumerate() {
                 rows.push(MenuEntry {
                     key: usize::MAX / 2 + 2 + at,
-                    selector: format!("subtitle-{}", says.to_lowercase()),
-                    name: says.to_owned(),
+                    selector: format!("subtitle-{}", part.name().to_lowercase()),
+                    name: part.name().to_owned(),
                     on: false,
-                    stands: Some(stands.to_owned()),
-                    pick,
+                    stands: Some(part.stands(self.look).to_owned()),
+                    pick: MenuPick::SubtitleLook(part),
                 });
             }
         }
@@ -2046,9 +2020,7 @@ impl PlayerView {
             MenuPick::SubtitleSize(step) => return self.size_subtitles(Some(step), cx),
             MenuPick::SubtitleSizeFollows => return self.size_subtitles(None, cx),
             MenuPick::Speed(index) => return self.set_speed(index, cx),
-            MenuPick::SubtitleColour | MenuPick::SubtitleEdge | MenuPick::SubtitleBack => {
-                return self.look_step(pick, true, cx);
-            }
+            MenuPick::SubtitleLook(part) => return self.look_step(part, true, cx),
             MenuPick::Company => return self.toggle_menu(Menu::Company, cx),
             // Asked of whoever holds the view, with the list staying: the row says what
             // came of it once the group has it.
@@ -2093,9 +2065,7 @@ impl PlayerView {
             | MenuPick::SubtitleSize(_)
             | MenuPick::SubtitleSizeFollows
             | MenuPick::Speed(_)
-            | MenuPick::SubtitleColour
-            | MenuPick::SubtitleEdge
-            | MenuPick::SubtitleBack => {}
+            | MenuPick::SubtitleLook(_) => {}
         }
         cx.notify();
     }
@@ -4634,12 +4604,12 @@ mod tests {
         assert!(cx.debug_bounds("track-none").is_some());
         // The ways to move go through the list and no further than its ends, and nothing
         // plays differently for it.
-        for _ in 0..6 {
+        for _ in 0..9 {
             press(B::Down, cx);
         }
-        // After how big they are, three rows of how they look: the last is the sixth.
-        assert_eq!(list(cx).1, 5);
-        for _ in 0..7 {
+        // After how big they are, six rows of how they look: the last is the ninth.
+        assert_eq!(list(cx).1, 8);
+        for _ in 0..10 {
             press(B::Up, cx);
         }
         press(B::Right, cx);
@@ -4789,9 +4759,11 @@ mod tests {
         hear(&view, &handle, cx);
         assert_eq!(handle.subtitle_look(), SubtitleLook::default());
 
-        // The last rows of their list: the colour, what is around the letters, what is
-        // behind them. Enter goes on to the next, and the list stays.
-        cx.simulate_keystrokes("shift-s down down down down down");
+        // The last rows of their list: the colour, how much of the letters there is and
+        // how heavy they are, what is around them, what is behind them, how high they
+        // stand. Enter goes on to the next, and the list stays.
+        // Down stops at the last of them, and the one behind the letters is before that.
+        cx.simulate_keystrokes("shift-s down down down down down down down down up");
         assert!(cx.debug_bounds("subtitle-background").is_some());
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
@@ -4802,12 +4774,19 @@ mod tests {
         cx.simulate_keystrokes("up right");
         cx.run_until_parked();
         assert_eq!(handle.subtitle_look().edge, SubtitleEdge::Shadow);
-        cx.simulate_keystrokes("up left");
+        cx.simulate_keystrokes("up up up left");
         cx.run_until_parked();
+        // And the rows that came later: the weight, and the last one, how high.
+        cx.simulate_keystrokes("down down enter down down down enter");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("subtitle-position").is_some());
         let look = SubtitleLook {
             colour: SubtitleColour::Green,
             edge: SubtitleEdge::Shadow,
             back: SubtitleBack::Dim,
+            weight: player::SubtitleWeight::Bold,
+            position: player::SubtitlePosition::Raised,
+            ..SubtitleLook::default()
         };
         assert_eq!(handle.subtitle_look(), look);
         assert_eq!(cx.update(|_, cx| crate::subtitles::picked(cx)), look);

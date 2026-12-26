@@ -86,7 +86,15 @@ fn cue(look: player::SubtitleLook) -> String {
         Back::Dim => "rgba(0,0,0,.5)",
         Back::Black => "#000",
     };
-    format!("color:#{red:02x}{green:02x}{blue:02x};text-shadow:{edge};background-color:{back};")
+    let alpha = f32::from(look.opacity.alpha()) / 255.;
+    let weight = match look.weight {
+        player::SubtitleWeight::Regular => 400,
+        player::SubtitleWeight::Bold => 700,
+    };
+    format!(
+        "color:rgba({red},{green},{blue},{alpha:.2});font-weight:{weight};\
+         text-shadow:{edge};background-color:{back};"
+    )
 }
 
 fn said(text: String) -> Option<String> {
@@ -186,6 +194,11 @@ impl Element {
     // ponytail: every line of the track, wherever its file put it, and back to the browser's
     // own choice afterwards. Keep a file's own places when subtitles come that have them.
     fn place(&self) {
+        // A line that shows is not always drawn where it is told to be just then: one the
+        // controls came over stayed under them, and told once more it went up (Chromium,
+        // seen 2026-12 in a page with no window). So nobody counts as told: the browser
+        // tells of this change, and whoever shows then is told again, once.
+        self.told.borrow_mut().clear();
         self.place_lines(false);
     }
 
@@ -201,7 +214,9 @@ impl Element {
         // a twentieth of the picture's height: so big are the letters by WebVTT's rules,
         // times what was asked for.
         let line = 0.05 * f64::from(self.scale.get());
-        let lines = (f64::from(self.covered.get()) / line).ceil();
+        // Clear of what covers the bottom, and as high as was asked: the more of the two.
+        let clear = self.covered.get().max(self.look.get().position.raised());
+        let lines = (f64::from(clear) / line).ceil();
         // The lines that show now: the next time says which of them came since.
         let mut showing = Vec::new();
         for subtitles in self.subtitles.borrow().iter() {
@@ -632,6 +647,8 @@ impl Player for HtmlPlayer {
     fn set_subtitle_look(&mut self, look: player::SubtitleLook) {
         self.element.look.set(look);
         self.element.size();
+        // How high the lines stand is of the look too.
+        self.element.place();
     }
 
     fn attach_surface(&mut self, surface: VideoSurface) -> Result<()> {

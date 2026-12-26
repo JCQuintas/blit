@@ -4,7 +4,10 @@
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{App, Global};
 use platform::storage::KvStore;
-pub use player::{SubtitleBack, SubtitleColour, SubtitleEdge, SubtitleLook};
+pub use player::{
+    SubtitleBack, SubtitleColour, SubtitleEdge, SubtitleLook, SubtitleOpacity, SubtitlePosition,
+    SubtitleWeight,
+};
 
 /// Under what the look is kept.
 const KEPT: &str = "subtitles";
@@ -25,6 +28,21 @@ pub const BACKS: [(SubtitleBack, &str); 3] = [
     (SubtitleBack::None, "None"),
     (SubtitleBack::Dim, "Dim"),
     (SubtitleBack::Black, "Black"),
+];
+pub const WEIGHTS: [(SubtitleWeight, &str); 2] = [
+    (SubtitleWeight::Regular, "Regular"),
+    (SubtitleWeight::Bold, "Bold"),
+];
+/// From least to most, as a row is set from left to right.
+pub const OPACITIES: [(SubtitleOpacity, &str); 3] = [
+    (SubtitleOpacity::Half, "50%"),
+    (SubtitleOpacity::ThreeQuarters, "75%"),
+    (SubtitleOpacity::Full, "100%"),
+];
+pub const POSITIONS: [(SubtitlePosition, &str); 3] = [
+    (SubtitlePosition::Bottom, "Bottom"),
+    (SubtitlePosition::Raised, "Raised"),
+    (SubtitlePosition::High, "High"),
 ];
 
 /// What `of` is called.
@@ -48,23 +66,88 @@ fn called<T: Copy>(all: &[(T, &'static str)], word: Option<&str>) -> Option<T> {
     found.map(|(one, _)| *one)
 }
 
-/// As it is kept: three words.
+/// One of the things there are to pick about how subtitles look.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Colour,
+    Opacity,
+    Weight,
+    Edge,
+    Back,
+    Position,
+}
+
+impl Part {
+    /// In the order they are listed.
+    pub const ALL: [Self; 6] = [
+        Self::Colour,
+        Self::Opacity,
+        Self::Weight,
+        Self::Edge,
+        Self::Back,
+        Self::Position,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Colour => "Colour",
+            Self::Opacity => "Opacity",
+            Self::Weight => "Weight",
+            Self::Edge => "Edge",
+            Self::Back => "Background",
+            Self::Position => "Position",
+        }
+    }
+
+    /// How `look` has it.
+    pub fn stands(self, look: SubtitleLook) -> &'static str {
+        match self {
+            Self::Colour => name(&COLOURS, look.colour),
+            Self::Opacity => name(&OPACITIES, look.opacity),
+            Self::Weight => name(&WEIGHTS, look.weight),
+            Self::Edge => name(&EDGES, look.edge),
+            Self::Back => name(&BACKS, look.back),
+            Self::Position => name(&POSITIONS, look.position),
+        }
+    }
+
+    /// The next of it in `look`, or the one before, and round.
+    pub fn step(self, look: &mut SubtitleLook, forward: bool) {
+        match self {
+            Self::Colour => look.colour = beside(&COLOURS, look.colour, forward),
+            Self::Opacity => look.opacity = beside(&OPACITIES, look.opacity, forward),
+            Self::Weight => look.weight = beside(&WEIGHTS, look.weight, forward),
+            Self::Edge => look.edge = beside(&EDGES, look.edge, forward),
+            Self::Back => look.back = beside(&BACKS, look.back, forward),
+            Self::Position => look.position = beside(&POSITIONS, look.position, forward),
+        }
+    }
+}
+
+/// As it is kept: a word to each part, the three there were at first before the rest.
 fn kept(look: SubtitleLook) -> String {
-    let (colour, edge, back) = (
+    let words = [
         name(&COLOURS, look.colour),
         name(&EDGES, look.edge),
         name(&BACKS, look.back),
-    );
-    format!("{colour} {edge} {back}").to_lowercase()
+        name(&WEIGHTS, look.weight),
+        name(&OPACITIES, look.opacity),
+        name(&POSITIONS, look.position),
+    ];
+    words.join(" ").to_lowercase()
 }
 
-/// What was kept, and for each word that cannot be read what nobody picked.
+/// What was kept, and for each word that cannot be read, or is not there because an
+/// earlier version kept fewer, what nobody picked.
 fn from_kept(text: &str) -> SubtitleLook {
     let mut words = text.split_whitespace();
     SubtitleLook {
         colour: called(&COLOURS, words.next()).unwrap_or_default(),
         edge: called(&EDGES, words.next()).unwrap_or_default(),
         back: called(&BACKS, words.next()).unwrap_or_default(),
+        weight: called(&WEIGHTS, words.next()).unwrap_or_default(),
+        opacity: called(&OPACITIES, words.next()).unwrap_or_default(),
+        position: called(&POSITIONS, words.next()).unwrap_or_default(),
     }
 }
 
@@ -130,11 +213,15 @@ mod tests {
             colour: SubtitleColour::Yellow,
             edge: SubtitleEdge::Shadow,
             back: SubtitleBack::Dim,
+            weight: SubtitleWeight::Bold,
+            opacity: SubtitleOpacity::ThreeQuarters,
+            position: SubtitlePosition::High,
         };
         cx.update(|cx| pick(yellow, cx));
         cx.run_until_parked();
         let kept = cx.foreground_executor().block_test(values.get(KEPT));
-        assert_eq!(kept, Ok(Some("yellow shadow dim".to_owned())));
+        let words = "yellow shadow dim bold 75% high";
+        assert_eq!(kept, Ok(Some(words.to_owned())));
 
         // Another run, with the same things kept.
         let next = TestAppContext::single();
@@ -149,7 +236,13 @@ mod tests {
         assert_eq!(read.colour, SubtitleColour::Cyan);
         assert_eq!(read.edge, SubtitleEdge::default());
         assert_eq!(read.back, SubtitleBack::Black);
+        assert_eq!(read.weight, SubtitleWeight::default(), "and is no weight");
         assert_eq!(from_kept(""), SubtitleLook::default());
+        // Three words are what an earlier version kept: the rest is what nobody picked.
+        let earlier = from_kept("yellow shadow dim");
+        assert_eq!(earlier.colour, SubtitleColour::Yellow);
+        assert_eq!(earlier.position, SubtitlePosition::Bottom);
+        assert_eq!(earlier.opacity, SubtitleOpacity::Full);
     }
 
     #[test]
