@@ -56,7 +56,8 @@ Jellyfin client on GPUI (desktop + web).
 - `.changeset/`, `package.json`, `tools/release/version.mjs`, `.github/workflows/release.yml`:
   how a release is made (docs/decisions/0061). A change that somebody using the programs
   would notice comes with a file in `.changeset/` (`npx changeset` after `npm ci`, or by
-  hand: `.changeset/README.md`). The version is `package.json`'s, raised by the pull request
+  hand: `.changeset/README.md`), which says it in one short line: what it brings, not
+  how, nor every part of it. The version is `package.json`'s, raised by the pull request
   the workflow opens; `node tools/release/version.mjs` writes it into `Cargo.toml` and
   `Cargo.lock` (`--check` says whether they agree), so it is not edited there by hand.
   Merging that pull request releases: pull `main` afterwards.
