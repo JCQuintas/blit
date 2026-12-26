@@ -29,7 +29,7 @@ const SIDE: f32 = 48.;
 const IN_ROW: f32 = 12.;
 
 /// The key context of the list.
-const CONTEXT: &str = "Files";
+pub(crate) const CONTEXT: &str = "Files";
 /// How high a row is, and how many a page up or down moves by.
 const ROW: f32 = 52.;
 const PAGE: usize = 10;
@@ -363,6 +363,7 @@ impl Render for Files {
         let says = [
             (pad::Button::Accept, "open"),
             (pad::Button::Back, "up a folder"),
+            (pad::Button::Start, "settings"),
         ];
         let keys = [("enter", "open"), ("backspace", "up a folder")];
         div()
@@ -405,9 +406,12 @@ impl Render for Files {
                     .px(sized(SIDE))
                     .flex()
                     .items_center()
+                    .justify_between()
                     .border_b_1()
                     .border_color(rgb(theme::LINE))
-                    .child(parts::wordmark(Mark::Blit, 22.)),
+                    .child(parts::wordmark(Mark::Blit, 22.))
+                    // What there is to set, at the bar's far end.
+                    .child(crate::root::settings_sign(cx)),
             )
             .child(
                 div()

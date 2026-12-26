@@ -230,10 +230,18 @@ label.over { display: block; font-size: 0.8125rem; font-weight: 600; color: var(
 .sets { display: flex; gap: 3rem; align-items: flex-start; }
 .sets .list { flex: 1; max-width: 40rem; }
 .set { min-height: 3rem; font-size: 1rem; font-weight: 600; }
-.set:focus-visible .end, .set:focus-visible .turn b { color: var(--text); }
-.turn { display: flex; align-items: center; gap: 0.25rem; }
-.turn .sign { opacity: 0; width: 1.75rem !important; }
-.set:focus-visible .turn .sign, .turn.go .sign { opacity: 1; }
+.set { position: relative; }
+.set:focus-visible .end, .set:focus-visible .turn b, .set:focus-visible .pick b { color: var(--text); }
+/* One of several: what it is, and the sign for the list of them all, which holds still. */
+.pick, .turn { display: flex; align-items: center; gap: 0.25rem; }
+.pick .sign, .turn .sign { width: 1.75rem !important; }
+/* A controller's ways to turn it, on the selected row only, as far apart as the longest. */
+.turn .sign { opacity: 0; }
+.turn b { text-align: center; }
+.set:focus-visible .turn .sign { opacity: 1; }
+/* All a row can be, under its end: the selection on one, a tick at what it is. */
+.options { position: absolute; top: 100%; right: 0.5rem; z-index: 30; min-width: 12.5rem; display: grid; text-align: left; font-size: 0.9375rem; font-weight: 500; color: var(--text); }
+.options .row.lit { background: var(--row-over); }
 .set .fixed { margin-right: 2rem; display: flex; }
 .sets .about { padding: 1.5rem 0.75rem 0; }
 .says { flex: none; width: 22rem; position: sticky; top: 2rem; display: grid; gap: 0.5rem; color: var(--text-quiet); line-height: 1.5; }
@@ -353,6 +361,8 @@ label.over { display: block; font-size: 0.8125rem; font-weight: 600; color: var(
 .start.held h1 { color: var(--volt); }
 .start .mark { margin-bottom: 1.5rem; }
 .start .btn { margin-top: 1.25rem; }
+/* What there is to set, in the corner: out of the way of the one thing to do. */
+.start .corner { position: absolute; top: 1.25rem; right: 1.5rem; display: flex; align-items: center; gap: 0.375rem; }
 .path { display: flex; align-items: center; gap: 0.375rem; color: var(--text-quiet); font-weight: 600; }
 .files { display: grid; gap: 0.125rem; margin: 0 -0.75rem; }
 .files .row { min-height: 3.25rem; font-size: 1rem; }

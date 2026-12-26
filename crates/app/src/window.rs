@@ -4604,12 +4604,12 @@ mod tests {
         assert!(cx.debug_bounds("track-none").is_some());
         // The ways to move go through the list and no further than its ends, and nothing
         // plays differently for it.
-        for _ in 0..9 {
+        for _ in 0..10 {
             press(B::Down, cx);
         }
-        // After how big they are, six rows of how they look: the last is the ninth.
-        assert_eq!(list(cx).1, 8);
-        for _ in 0..10 {
+        // After how big they are, seven rows of how they look: the last is the tenth.
+        assert_eq!(list(cx).1, 9);
+        for _ in 0..11 {
             press(B::Up, cx);
         }
         press(B::Right, cx);
@@ -4763,7 +4763,7 @@ mod tests {
         // how heavy they are, what is around them, what is behind them, how high they
         // stand. Enter goes on to the next, and the list stays.
         // Down stops at the last of them, and the one behind the letters is before that.
-        cx.simulate_keystrokes("shift-s down down down down down down down down up");
+        cx.simulate_keystrokes("shift-s down down down down down down down down down up");
         assert!(cx.debug_bounds("subtitle-background").is_some());
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
@@ -4771,13 +4771,17 @@ mod tests {
         assert!(view.read_with(cx, |this, _| this.menu.is_some()));
 
         // Right and left pick too, and go round.
-        cx.simulate_keystrokes("up right");
+        cx.simulate_keystrokes("up up right");
         cx.run_until_parked();
         assert_eq!(handle.subtitle_look().edge, SubtitleEdge::Shadow);
-        cx.simulate_keystrokes("up up up left");
+        // The edge's colour is the row after it.
+        cx.simulate_keystrokes("down left");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("subtitle-edge colour").is_some());
+        cx.simulate_keystrokes("up up up up left");
         cx.run_until_parked();
         // And the rows that came later: the weight, and the last one, how high.
-        cx.simulate_keystrokes("down down enter down down down enter");
+        cx.simulate_keystrokes("down down enter down down down down enter");
         cx.run_until_parked();
         assert!(cx.debug_bounds("subtitle-position").is_some());
         let look = SubtitleLook {
@@ -4786,6 +4790,7 @@ mod tests {
             back: SubtitleBack::Dim,
             weight: player::SubtitleWeight::Bold,
             position: player::SubtitlePosition::Raised,
+            edge_colour: player::SubtitleEdgeColour::Blue,
             ..SubtitleLook::default()
         };
         assert_eq!(handle.subtitle_look(), look);

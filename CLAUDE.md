@@ -73,7 +73,10 @@ Jellyfin client on GPUI (desktop + web).
   asked for, and `BLIT_PICK=<file>` is what would have been picked. Given a folder, or to somebody at a controller (`pad:accept`
   there), it lists what there is to play, to pick from (docs/decisions/0053; its keys are
   in `crates/blit/src/files.rs`, and a scripted run then says `screen=files`). What plays
-  to its end stays, on its last picture.
+  to its end stays, on its last picture. From either of those two screens `cmd-,`
+  (`ctrl-,` off macOS, `pad:start`, the sign at the top right, "Settings…" in a Mac's
+  menu bar) shows Blit's Settings, the screen Blitfin has (below) with two sections,
+  "Subtitles" and "General" (docs/decisions/0077), and a run says `screen=settings`.
   Blitfin, the Jellyfin client: `cargo run -p blitfin` shows a form to sign in the first
   time, by name and password or by a code that somebody signed in lets in, and goes back
   to that server afterwards (docs/decisions/0019, 0028, 0038). "Switch user" at home
@@ -121,17 +124,21 @@ Jellyfin client on GPUI (desktop + web).
   before it marks all of it: `down enter` after either (docs/decisions/0057). The list of
   more has "Settings" fourth from its end (`m end up up up enter`, or `cmd-,` from
   anywhere at the grid, `ctrl-,` off macOS): everything there is to set, on a screen of
-  its own (docs/decisions/0073; `crates/blitfin/src/settings.rs`). Its rows are in three
+  its own (docs/decisions/0073, 0077; the screen is `crates/app/src/settings.rs`, both
+  programs', and `crates/blitfin/src/settings.rs` Blitfin's rows). Its rows are in three
   sections named along the top, one shown at a time: `tab` and `shift-tab` go from
   section to section and round (`pad:rb`, `pad:lb`), and `up` from a section's first row
   is on the names, where `left` and `right` do. `up` and `down` go from
-  row to row there, `left` and `right` set the row one back or one on, `enter` sets it to
-  its next and round, `escape` goes back, and a scripted run says `screen=settings
+  row to row there, `left` and `right` set the row one back or one on, `enter` flips a
+  switch and on a row of several lists them all, as a click does (`up`, `down`, `enter`
+  to pick, `escape` to put the list away; a run then says `choosing="<name>"` too),
+  `pad:accept` sets a row to its next and round with no list, `escape` goes back, and a
+  scripted run says `screen=settings
   section="<name>" setting="<row>" set="<how>"`. "Playback": "Video quality" (by the size of
   the picture: "Original", "4K", "1080p", "720p", "480p"; docs/decisions/0075), "Skip
   intros and credits", "Play the next episode", "Jump back and forward", and outside a
   browser "Pass surround sound through". "Subtitles": "Size", "Colour", "Opacity",
-  "Weight", "Edge", "Background" and "Position", with a line of them beside the rows, on
+  "Weight", "Edge", "Edge colour", "Background" and "Position", with a line of them beside the rows, on
   a picture of the user's own (docs/decisions/0076). "General": "Size of everything" (six
   steps, docs/decisions/0058) and "Clear what is kept". A new setting is a row there, not
   a row of the list of more. The
@@ -204,13 +211,13 @@ Jellyfin client on GPUI (desktop + web).
   own if they have one (docs/decisions/0058; theirs is in the player's subtitle list,
   after the subtitles). Nothing is drawn bigger than the window has room for, so a step
   shows in a big window only: remove it before a scripted run that compares pictures.
-  `k-subtitles` is how subtitles look, six words: the colour, what is around the
-  letters, what is behind them, their weight, how much of them there is and how high
-  they stand (docs/decisions/0069, 0076; the last six rows of that list, "Colour",
-  "Opacity", "Weight", "Edge", "Background" and "Position", each going on to the next
-  when picked).
+  `k-subtitles` is how subtitles look, seven words: the colour, what is around the
+  letters, what is behind them, their weight, how much of them there is, how high
+  they stand and the colour of what is around them (docs/decisions/0069, 0076, 0077; the
+  last seven rows of that list, "Colour", "Opacity", "Weight", "Edge", "Edge colour",
+  "Background" and "Position", each going on to the next when picked).
   `k-sound` is how loud things play, in hundredths (docs/decisions/0062). Blit keeps that
-  too, and how subtitles look, and nothing else: under `dev.jcquintas.blit`, or where `BLIT_CONFIG_DIR` says. A
+  too, how subtitles look and `k-sizes`, and nothing else: under `dev.jcquintas.blit`, or where `BLIT_CONFIG_DIR` says. A
   scripted run plays at full volume and neither takes nor keeps it; in the player a wheel
   turns the volume, and the pointer goes away with the controls, which only a run by hand
   shows.

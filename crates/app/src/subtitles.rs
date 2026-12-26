@@ -5,8 +5,8 @@ use futures::{StreamExt as _, channel::mpsc};
 use gpui::{App, Global};
 use platform::storage::KvStore;
 pub use player::{
-    SubtitleBack, SubtitleColour, SubtitleEdge, SubtitleLook, SubtitleOpacity, SubtitlePosition,
-    SubtitleWeight,
+    SubtitleBack, SubtitleColour, SubtitleEdge, SubtitleEdgeColour, SubtitleLook, SubtitleOpacity,
+    SubtitlePosition, SubtitleWeight,
 };
 
 /// Under what the look is kept.
@@ -23,6 +23,13 @@ pub const EDGES: [(SubtitleEdge, &str); 3] = [
     (SubtitleEdge::Outline, "Outline"),
     (SubtitleEdge::Shadow, "Shadow"),
     (SubtitleEdge::None, "None"),
+];
+pub const EDGE_COLOURS: [(SubtitleEdgeColour, &str); 5] = [
+    (SubtitleEdgeColour::Black, "Black"),
+    (SubtitleEdgeColour::Grey, "Grey"),
+    (SubtitleEdgeColour::White, "White"),
+    (SubtitleEdgeColour::Red, "Red"),
+    (SubtitleEdgeColour::Blue, "Blue"),
 ];
 pub const BACKS: [(SubtitleBack, &str); 3] = [
     (SubtitleBack::None, "None"),
@@ -73,17 +80,19 @@ pub enum Part {
     Opacity,
     Weight,
     Edge,
+    EdgeColour,
     Back,
     Position,
 }
 
 impl Part {
     /// In the order they are listed.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Colour,
         Self::Opacity,
         Self::Weight,
         Self::Edge,
+        Self::EdgeColour,
         Self::Back,
         Self::Position,
     ];
@@ -94,33 +103,76 @@ impl Part {
             Self::Opacity => "Opacity",
             Self::Weight => "Weight",
             Self::Edge => "Edge",
+            Self::EdgeColour => "Edge colour",
             Self::Back => "Background",
             Self::Position => "Position",
         }
     }
 
+    /// What there is to pick for it, by name, in the order it is gone through.
+    pub fn names(self) -> Vec<&'static str> {
+        fn of<T>(all: &[(T, &'static str)]) -> Vec<&'static str> {
+            all.iter().map(|(_, name)| *name).collect()
+        }
+        match self {
+            Self::Colour => of(&COLOURS),
+            Self::Opacity => of(&OPACITIES),
+            Self::Weight => of(&WEIGHTS),
+            Self::Edge => of(&EDGES),
+            Self::EdgeColour => of(&EDGE_COLOURS),
+            Self::Back => of(&BACKS),
+            Self::Position => of(&POSITIONS),
+        }
+    }
+
+    /// Which of them `look` has.
+    pub fn at(self, look: SubtitleLook) -> usize {
+        fn at<T: Copy + PartialEq>(all: &[(T, &str)], of: T) -> usize {
+            all.iter().position(|(one, _)| *one == of).unwrap_or(0)
+        }
+        match self {
+            Self::Colour => at(&COLOURS, look.colour),
+            Self::Opacity => at(&OPACITIES, look.opacity),
+            Self::Weight => at(&WEIGHTS, look.weight),
+            Self::Edge => at(&EDGES, look.edge),
+            Self::EdgeColour => at(&EDGE_COLOURS, look.edge_colour),
+            Self::Back => at(&BACKS, look.back),
+            Self::Position => at(&POSITIONS, look.position),
+        }
+    }
+
+    /// Gives `look` the one at `at` of them, or the last for a place there is none at.
+    pub fn put(self, look: &mut SubtitleLook, at: usize) {
+        fn one<T: Copy>(all: &[(T, &str)], at: usize) -> T {
+            all[at.min(all.len() - 1)].0
+        }
+        match self {
+            Self::Colour => look.colour = one(&COLOURS, at),
+            Self::Opacity => look.opacity = one(&OPACITIES, at),
+            Self::Weight => look.weight = one(&WEIGHTS, at),
+            Self::Edge => look.edge = one(&EDGES, at),
+            Self::EdgeColour => look.edge_colour = one(&EDGE_COLOURS, at),
+            Self::Back => look.back = one(&BACKS, at),
+            Self::Position => look.position = one(&POSITIONS, at),
+        }
+    }
+
+    /// Whether it goes from least to most: such a one stops at its ends where it is set
+    /// by going on and back, and the others go round.
+    pub fn ends(self) -> bool {
+        matches!(self, Self::Opacity | Self::Position)
+    }
+
     /// How `look` has it.
     pub fn stands(self, look: SubtitleLook) -> &'static str {
-        match self {
-            Self::Colour => name(&COLOURS, look.colour),
-            Self::Opacity => name(&OPACITIES, look.opacity),
-            Self::Weight => name(&WEIGHTS, look.weight),
-            Self::Edge => name(&EDGES, look.edge),
-            Self::Back => name(&BACKS, look.back),
-            Self::Position => name(&POSITIONS, look.position),
-        }
+        self.names()[self.at(look)]
     }
 
     /// The next of it in `look`, or the one before, and round.
     pub fn step(self, look: &mut SubtitleLook, forward: bool) {
-        match self {
-            Self::Colour => look.colour = beside(&COLOURS, look.colour, forward),
-            Self::Opacity => look.opacity = beside(&OPACITIES, look.opacity, forward),
-            Self::Weight => look.weight = beside(&WEIGHTS, look.weight, forward),
-            Self::Edge => look.edge = beside(&EDGES, look.edge, forward),
-            Self::Back => look.back = beside(&BACKS, look.back, forward),
-            Self::Position => look.position = beside(&POSITIONS, look.position, forward),
-        }
+        let (at, count) = (self.at(*look), self.names().len());
+        let by = if forward { 1 } else { count - 1 };
+        self.put(look, (at + by) % count);
     }
 }
 
@@ -133,6 +185,7 @@ fn kept(look: SubtitleLook) -> String {
         name(&WEIGHTS, look.weight),
         name(&OPACITIES, look.opacity),
         name(&POSITIONS, look.position),
+        name(&EDGE_COLOURS, look.edge_colour),
     ];
     words.join(" ").to_lowercase()
 }
@@ -148,6 +201,7 @@ fn from_kept(text: &str) -> SubtitleLook {
         weight: called(&WEIGHTS, words.next()).unwrap_or_default(),
         opacity: called(&OPACITIES, words.next()).unwrap_or_default(),
         position: called(&POSITIONS, words.next()).unwrap_or_default(),
+        edge_colour: called(&EDGE_COLOURS, words.next()).unwrap_or_default(),
     }
 }
 
@@ -216,11 +270,12 @@ mod tests {
             weight: SubtitleWeight::Bold,
             opacity: SubtitleOpacity::ThreeQuarters,
             position: SubtitlePosition::High,
+            edge_colour: SubtitleEdgeColour::Blue,
         };
         cx.update(|cx| pick(yellow, cx));
         cx.run_until_parked();
         let kept = cx.foreground_executor().block_test(values.get(KEPT));
-        let words = "yellow shadow dim bold 75% high";
+        let words = "yellow shadow dim bold 75% high blue";
         assert_eq!(kept, Ok(Some(words.to_owned())));
 
         // Another run, with the same things kept.

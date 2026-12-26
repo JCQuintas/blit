@@ -4,7 +4,7 @@ Status: accepted (2026-12-26). Asked for: "seems the subtitles options dont full
 background dim vs black seem same, thouigh it could be the example background, also we
 need them to have more config options. Also add an actual image as the preview
 background". Adds to 0069 (the colour, the edge, the background) and to 0073 (the line of
-subtitles beside Settings' rows).
+subtitles beside Settings' rows). 0077 adds the edge's colour, a seventh word kept.
 
 ## What was wrong
 

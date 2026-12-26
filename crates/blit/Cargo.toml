@@ -25,3 +25,9 @@ log.workspace = true
 platform = { path = "../platform" }
 player = { path = "../player" }
 url.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+# The root is driven in tests through GPUI's own test window.
+gpui = { git = "https://github.com/zed-industries/zed", rev = "e442ac5b7dd64dba7b898dcce325ec5ef79b0d11", features = [
+    "test-support",
+] }

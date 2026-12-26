@@ -239,6 +239,31 @@ pub struct SubtitleLook {
     pub weight: SubtitleWeight,
     pub opacity: SubtitleOpacity,
     pub position: SubtitlePosition,
+    pub edge_colour: SubtitleEdgeColour,
+}
+
+/// What colour the line around the letters is, or their shadow.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SubtitleEdgeColour {
+    #[default]
+    Black,
+    Grey,
+    White,
+    Red,
+    Blue,
+}
+
+impl SubtitleEdgeColour {
+    /// Red, green and blue.
+    pub fn rgb(self) -> [u8; 3] {
+        match self {
+            Self::Black => [0, 0, 0],
+            Self::Grey => [0x60, 0x60, 0x60],
+            Self::White => [0xff, 0xff, 0xff],
+            Self::Red => [0xc8, 0x1e, 0x1e],
+            Self::Blue => [0x1e, 0x46, 0xc8],
+        }
+    }
 }
 
 /// How heavy the letters are.
@@ -318,10 +343,10 @@ impl SubtitleColour {
 /// What tells the letters from the picture around them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SubtitleEdge {
-    /// A dark line around each letter.
+    /// A line around each letter.
     #[default]
     Outline,
-    /// A dark shadow under each.
+    /// A shadow under each.
     Shadow,
     None,
 }

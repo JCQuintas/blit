@@ -8,7 +8,9 @@
 
 use std::rc::Rc;
 
+use futures::{StreamExt as _, channel::mpsc};
 use gpui::{App, Div, Global, Rems, Window, div, prelude::*, px, rems, rgb};
+use platform::storage::KvStore;
 
 use crate::theme;
 
@@ -85,6 +87,34 @@ impl Sizes {
             subtitles: steps.next().flatten(),
         }
     }
+}
+
+/// Under what the sizes picked are kept.
+const KEPT: &str = "sizes";
+
+/// Takes the sizes an earlier run kept in `values`, and keeps there whatever is picked
+/// from then on. Until they are read, everything is drawn as at first.
+pub fn keep(values: impl KvStore + 'static, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        match values.get(KEPT).await {
+            Ok(Some(kept)) => cx.update(|cx| pick(Sizes::from_kept(&kept), cx)),
+            Ok(None) => {}
+            Err(problem) => log::warn!("the sizes picked before could not be read: {problem}"),
+        }
+        let (changed, mut changes) = mpsc::unbounded();
+        cx.update(|cx| {
+            cx.observe_global::<Sizes>(move |cx| {
+                changed.unbounded_send(picked(cx)).ok();
+            })
+            .detach();
+        });
+        while let Some(sizes) = changes.next().await {
+            if let Err(problem) = values.set(KEPT, &sizes.kept()).await {
+                log::warn!("the sizes were not kept: {problem}");
+            }
+        }
+    })
+    .detach();
 }
 
 /// What is picked now.

@@ -441,14 +441,18 @@ impl Player for MpvPlayer {
         };
         self.set("sub-outline-size", outline);
         self.set("sub-shadow-offset", shadow);
+        let [red, green, blue] = look.edge_colour.rgb();
+        let edge = format!("{red:02X}{green:02X}{blue:02X}");
+        self.set("sub-outline-color", &format!("#FF{edge}"));
         // The one colour is the shadow's without a box and the box's with one; alpha first.
+        // So a shadow has the edge's colour only while there is no box.
         let (style, back) = match look.back {
-            Back::None => ("outline-and-shadow", "#C0000000"),
-            Back::Dim => ("background-box", "#80000000"),
-            Back::Black => ("background-box", "#FF000000"),
+            Back::None => ("outline-and-shadow", format!("#C0{edge}")),
+            Back::Dim => ("background-box", "#80000000".to_owned()),
+            Back::Black => ("background-box", "#FF000000".to_owned()),
         };
         self.set("sub-border-style", style);
-        self.set("sub-back-color", back);
+        self.set("sub-back-color", &back);
     }
 
     fn select_track(&mut self, kind: TrackKind, id: Option<TrackId>) {
@@ -904,8 +908,8 @@ mod tests {
     #[test]
     fn mpv_takes_how_subtitles_are_to_look() {
         use player::{
-            Player as _, SubtitleBack, SubtitleColour, SubtitleEdge, SubtitleLook, SubtitleOpacity,
-            SubtitlePosition, SubtitleWeight,
+            Player as _, SubtitleBack, SubtitleColour, SubtitleEdge, SubtitleEdgeColour,
+            SubtitleLook, SubtitleOpacity, SubtitlePosition, SubtitleWeight,
         };
         let mut player = super::MpvPlayer::without_output(|_| {}).unwrap();
         let said = |player: &super::MpvPlayer, name: &str| player.core.get_string(name);
@@ -919,6 +923,30 @@ mod tests {
             weight: SubtitleWeight::Bold,
             opacity: SubtitleOpacity::Half,
             position: SubtitlePosition::Raised,
+            edge_colour: SubtitleEdgeColour::Blue,
+        });
+        assert_eq!(
+            said(&player, "sub-outline-color").as_deref(),
+            Some("#FF1E46C8")
+        );
+        // Without a box the shadow is the edge's colour too.
+        player.set_subtitle_look(SubtitleLook {
+            edge: SubtitleEdge::Shadow,
+            edge_colour: SubtitleEdgeColour::Red,
+            ..SubtitleLook::default()
+        });
+        assert_eq!(
+            said(&player, "sub-back-color").as_deref(),
+            Some("#C0C81E1E")
+        );
+        player.set_subtitle_look(SubtitleLook {
+            colour: SubtitleColour::Yellow,
+            edge: SubtitleEdge::Shadow,
+            back: SubtitleBack::Dim,
+            weight: SubtitleWeight::Bold,
+            opacity: SubtitleOpacity::Half,
+            position: SubtitlePosition::Raised,
+            edge_colour: SubtitleEdgeColour::Blue,
         });
         // mpv says a colour back as it was told it, alpha first: half of the letters.
         assert_eq!(said(&player, "sub-color").as_deref(), Some("#80FFE64D"));
@@ -944,6 +972,10 @@ mod tests {
         assert_eq!(said(&player, "sub-color").as_deref(), Some("#FFFFFFFF"));
         assert_eq!(said(&player, "sub-bold").as_deref(), Some("no"));
         assert_eq!(size(&player, "sub-pos"), Some(100.));
+        assert_eq!(
+            said(&player, "sub-outline-color").as_deref(),
+            Some("#FF000000")
+        );
         assert_eq!(size(&player, "sub-outline-size"), Some(2.));
         assert_eq!(
             said(&player, "sub-border-style").as_deref(),

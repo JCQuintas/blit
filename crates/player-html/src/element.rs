@@ -74,12 +74,14 @@ fn time(seconds: f64) -> Option<Duration> {
 fn cue(look: player::SubtitleLook) -> String {
     use player::{SubtitleBack as Back, SubtitleEdge as Edge};
     let [red, green, blue] = look.colour.rgb();
+    let [r, g, b] = look.edge_colour.rgb();
+    let line = format!("#{r:02x}{g:02x}{b:02x}");
     let edge = match look.edge {
-        Edge::Outline => {
-            "-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 0 3px #000"
-        }
-        Edge::Shadow => "2px 2px 3px #000",
-        Edge::None => "none",
+        Edge::Outline => format!(
+            "-1px -1px 0 {line},1px -1px 0 {line},-1px 1px 0 {line},1px 1px 0 {line},0 0 3px {line}"
+        ),
+        Edge::Shadow => format!("2px 2px 3px {line}"),
+        Edge::None => "none".to_owned(),
     };
     let back = match look.back {
         Back::None => "transparent",

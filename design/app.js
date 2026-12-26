@@ -303,7 +303,7 @@ function player(_, state) {
       ${row("", "Off")}${row("", "English", `<span class="tick">${tick}</span>`)}${row("", "Português")}${row("", "English<small>Only what is not in English</small>")}
       <div class="sep"></div>${row("size", "Size", steps(3))}
       ${row("", "Colour", "Yellow")}${row("", "Opacity", "100%")}${row("", "Weight", "Regular")}
-      ${row("", "Edge", "Shadow")}${row("", "Background", "Dim")}${row("", "Position", "Bottom")}</aside>`,
+      ${row("", "Edge", "Shadow")}${row("", "Edge colour", "Black")}${row("", "Background", "Dim")}${row("", "Position", "Bottom")}</aside>`,
     options: el`<aside class="sheet" data-scope><header><h2>Options</h2></header>
       <div class="group">Quality</div>
       ${row("", "Original", `<span class="tick">${tick}</span>`)}
@@ -366,8 +366,16 @@ const BOARD = ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm._@"];
 // Up and down go from row to row, left and right change the one the selection is on, as
 // in a game's settings; a switch flips when picked. Beside the rows, what the selected
 // one does, and for how subtitles look a line of them as they will be drawn. How each row
-// is set ends at one line: the ways to turn one stand outside it, on the selected row only.
-const turn = (value) => `<span class="turn">${sign("back", 0.875)}<b>${value}</b>${sign("forth", 0.875)}</span>`;
+// is set ends at one line.
+// A row of several, for a pointer and the keys: what it is, and the sign that says there
+// is a list of them all, which picking the row opens under its end (docs/decisions/0077).
+// The sign stands where it stands whatever the row is set to.
+const pick = (value, all, on) =>
+  `<span class="pick"><b>${value}</b>${sign("down", 0.875)}</span>` +
+  (all ? `<span class="options panel">${all.map((name) => `<span class="row ${name === on ? "lit" : ""}">${name}${name === value ? `<span class="end tick">${tick}</span>` : ""}</span>`).join("")}</span>` : "");
+// For a controller, which goes through them where they stand: the ways to turn it, on the
+// selected row only, as far apart as the longest of them needs, so that they hold still.
+const turn = (value, room = 7) => `<span class="turn">${sign("back", 0.875)}<b style="min-width:${room}rem">${value}</b>${sign("forth", 0.875)}</span>`;
 const fixed = (end) => `<span class="fixed">${end}</span>`;
 const set = (label, end, on) => `<button class="row set" data-f ${on ? "data-first" : ""}><span>${label}</span><span class="end">${end}</span></button>`;
 
@@ -376,30 +384,38 @@ const set = (label, end, on) => `<button class="row set" data-f ${on ? "data-fir
 // right go from section to section; tab, and a controller's two upper buttons, do from
 // anywhere.
 const SECTIONS = ["Playback", "Subtitles", "General"];
+const QUALITIES = ["Original", "4K", "1080p", "720p", "480p"];
 
-function settings(_, state) {
-  const at = { subtitles: "Subtitles", general: "General" }[state] ?? "Playback";
+// Both programs have the screen (docs/decisions/0077): Blit's is how subtitles look and
+// how big everything is, with nothing about a server.
+function settings(_, state, blit) {
+  const names = blit ? SECTIONS.slice(1) : SECTIONS;
+  const at = { subtitles: "Subtitles", general: "General" }[state] ?? names[0];
+  // With a controller in use a row of several is gone through where it stands.
+  const pad = state === "pad", open = state === "list";
+  const one = (value, room) => (pad ? turn(value, room) : pick(value));
   const rows = {
     Playback: [
-      set("Video quality", turn("1080p"), true),
+      set("Video quality", open ? pick("1080p", QUALITIES, "720p") : one("1080p", 5), true),
       set("Skip intros and credits", fixed(toggle(true))),
       set("Play the next episode", fixed(toggle(true))),
-      set("Jump back and forward", turn("10 seconds")),
+      set("Jump back and forward", one("10 seconds", 6)),
       set("Pass surround sound through", fixed(toggle(false))),
     ],
     Subtitles: [
       set("Size", fixed(steps(3))),
-      set("Colour", turn("Yellow"), true),
-      set("Opacity", turn("100%")),
-      set("Weight", turn("Regular")),
-      set("Edge", turn("Shadow")),
-      set("Background", turn("Dim")),
-      set("Position", turn("Bottom")),
+      set("Colour", pick("Yellow"), true),
+      set("Opacity", pick("100%")),
+      set("Weight", pick("Regular")),
+      set("Edge", pick("Shadow")),
+      set("Edge colour", pick("Black")),
+      set("Background", pick("Dim")),
+      set("Position", pick("Bottom")),
     ],
     General: [
       set("Size of everything", fixed(steps(3)), true),
-      set("Clear what is kept", `<span class="turn go">Pictures and answers${sign("forth", 0.875)}</span>`),
-      `<p class="quiet small about">Blitfin 0.2.0 · Marta on ${SERVER.address}</p>`,
+      blit ? "" : set("Clear what is kept", `<span class="pick go">Pictures and answers${sign("forth", 0.875)}</span>`),
+      `<p class="quiet small about">${blit ? "Blit 0.2.0" : `Blitfin 0.2.0 · Marta on ${SERVER.address}`}</p>`,
     ],
   }[at];
   const says = {
@@ -408,12 +424,13 @@ function settings(_, state) {
     General: ["Size of everything", "How big everything is drawn: bigger for a television across the room. Nothing gets bigger than the window has room for."],
   }[at];
   const to = { Playback: "", Subtitles: "?subtitles", General: "?general" };
+  const screen = blit ? "blit-settings" : "settings";
   return el`<main class="page settings">
     <div class="page-head">
-      <a class="ib" href="#/home" data-f aria-label="Back">${sign("back", 1.375)}</a>
+      <a class="ib" href="#/${blit ? "blit" : "home"}" data-f aria-label="Back">${sign("back", 1.375)}</a>
       <h1>Settings</h1>
     </div>
-    <div class="nav sections">${SECTIONS.map((name) => `<a href="#/settings${to[name]}" data-f ${name === at ? 'aria-current="page"' : ""}>${name}</a>`)}</div>
+    <div class="nav sections">${names.map((name) => `<a href="#/${screen}${name === names[0] ? "" : to[name]}" data-f ${name === at ? 'aria-current="page"' : ""}>${name}</a>`)}</div>
     <div class="sets">
       <div class="list">${rows}</div>
       <aside class="says">
@@ -487,7 +504,9 @@ const who = () => el`<div class="whos">
 
 function blit(_, state) {
   const held = state === "held", pad = state === "pad";
-  return el`<div class="start ${held ? "held" : ""}"><div class="in">
+  return el`<div class="start ${held ? "held" : ""}">
+    <span class="corner">${pad ? '<span class="pad">Menu</span>' : ""}<a class="ib" href="#/blit-settings" data-f aria-label="Settings">${sign("options")}</a></span>
+    <div class="in">
     ${mark("blit", 6.5)}
     <h1>${held ? "Drop to play" : "Play a video"}</h1>
     <p class="soft">${held ? "A folder opens as a list." : pad ? "Pick one from your folders." : "Drop a file or a folder here, or open one."}</p>
@@ -496,7 +515,8 @@ function blit(_, state) {
 }
 
 const files = () =>
-  el`<header class="bar solid"><a class="brand" href="#/blit" data-f>${lockup("blit")}</a></header>
+  el`<header class="bar solid"><a class="brand" href="#/blit" data-f>${lockup("blit")}</a>
+    <div class="end"><a class="ib" href="#/blit-settings" data-f aria-label="Settings">${sign("options")}</a></div></header>
   <main class="page">
     <div class="page-head"><h1>Films</h1><span class="path">${["Volumes", "Media"].map((part) => `${part}${sign("forth", 0.875)}`)}Films</span></div>
     <div class="files">
@@ -559,16 +579,16 @@ const brand = () =>
 
 // ---- Which screen, and the mock's own way between them ----
 
-const SCREENS = { home, library, item: about, search, settings, player, server, signin, code, who, blit, files, brand };
+const SCREENS = { home, library, item: about, search, settings, "blit-settings": (id, state) => settings(id, state, true), player, server, signin, code, who, blit, files, brand };
 const INDEX = [
   ["Blitfin", null], ["home", "Home"], ["home?menu", "Home · the user's menu"], ["home?keys", "Home · keys, asked for"], ["home?pad", "Home · a controller's line"],
   ["home?leave", "Home · signing out"], ["home?loading", "Home · waiting"], ["home?together", "Home · watch together"], ["home?group", "Home · in a group"], ["home?add", "Home · adding to what a group plays"], ["library", "A library"], ["library?menu", "A library · more"], ["library?filter", "A library · filter"],
   ["library?genre", "A library · genres"], ["library?sort", "A library · sort"], ["library?letter", "A library · letters"], ["library?narrowed", "A library · narrowed"],
-  ["item/quiet-orbit", "A film's page"], ["item/harbor-lights", "A series' page"], ["search", "Search"], ["search?none", "Search · nothing found"], ["settings", "Settings"], ["settings?subtitles", "Settings · subtitles"], ["settings?general", "Settings · general"],
+  ["item/quiet-orbit", "A film's page"], ["item/harbor-lights", "A series' page"], ["search", "Search"], ["search?none", "Search · nothing found"], ["settings", "Settings"], ["settings?list", "Settings · all a row can be"], ["settings?pad", "Settings · a controller"], ["settings?subtitles", "Settings · subtitles"], ["settings?general", "Settings · general"],
   ["server", "Choose a server"], ["who", "Who is watching"], ["signin", "Sign in"], ["signin?board", "Sign in · a controller types"], ["code", "Sign in · by a code"],
   ["The player", null], ["player", "Playing"], ["player?paused", "Paused"], ["player?peek", "Seeking"], ["player?audio", "Audio"],
   ["player?subtitles", "Subtitles"], ["player?options", "Options"], ["player?skip", "Skip intro"], ["player?next", "What is next"], ["player?group", "Watching together"],
-  ["Blit", null], ["blit", "Start"], ["blit?held", "Start · a file held over it"], ["blit?pad", "Start · a controller"], ["files", "A folder"],
+  ["Blit", null], ["blit", "Start"], ["blit?held", "Start · a file held over it"], ["blit?pad", "Start · a controller"], ["files", "A folder"], ["blit-settings", "Settings"], ["blit-settings?general", "Settings · general"],
   ["The brand", null], ["brand", "Marks, colour, type, parts"],
 ];
 

@@ -740,7 +740,7 @@ themselves, on no television, with no real controller.
   blocks under it, its first row lit, and beside the rows what that row does. `cmd-,` (`ctrl-,` off macOS) from home, from a
   library and from a page opens it too, and on a Mac "Settings…" under "Blitfin" in the
   menu bar, which is grey on the form to sign in and in the player.
-- [ ] The sections: a click on "Subtitles" shows its seven rows and nothing else, on
+- [ ] The sections: a click on "Subtitles" shows its eight rows and nothing else, on
   "General" its two and the line that says the version and who is signed in. `tab` and
   `shift-tab` go from one to the next and round, from any row. Up from a section's first
   row: the white line is around the section's name and no row is lit; left and right
@@ -749,11 +749,12 @@ themselves, on no television, with no real controller.
 - [ ] Up and down: every row of the section in turn. Left and right on a row of several: one back, one on, and
   no further than either end for the quality, the jump, and the subtitles' opacity and
   position; round for their other looks.
-  `enter` and a click: the next, and round. The arrows beside what is lit, by click.
+  `enter` and a click: the list of all of them (0077, below).
 - [ ] A switch: `enter`, `space`, a click flip it; right is on, left is off.
-- [ ] The subtitles' seven rows: the line beside them, there for all of them, stands on a
+- [ ] The subtitles' eight rows: the line beside them, there for all of them, stands on a
   picture from the library and changes with each, its size, its colour, how much of the
-  letters there is, how heavy they are, what is around them, what is behind them ("Dim"
+  letters there is, how heavy they are, what is around them and in which colour, what is
+  behind them ("Dim"
   lets the picture through, "Black" does not), how high it stands. Play something with
   subtitles: they are as the line was. (0076)
 - [ ] "Size of everything" up to the last step: the screen grows and the lit row stays in
@@ -780,6 +781,40 @@ themselves, on no television, with no real controller.
 - [ ] `?` shows what the keys do here, and the lit row stays in view above the line.
 - [ ] While in Settings, another client sends something to play, or a group one is in
   starts something: the player comes, and going back from it lands at the grid.
+
+## A row of several lists them all, and Blit's Settings (0077)
+
+Seen in GPUI's test window (the keys, a click, a controller's presses; Blit's sign, key
+and start button) and, Blitfin's, in pictures of the page in a browser without a window.
+Blit's Settings in no window of its own, on no system; no real controller.
+
+- [ ] Settings, "Video quality", a click on the row: all five under its end, a tick at
+  what is set. The pointer over another lights that one and no row behind the list; a
+  click picks it and the list goes. Open it again and click beside it: it goes, nothing
+  is set, and the row that was under the click is not pressed.
+- [ ] The same by the keys: `enter` lists, `up` and `down` go through and stop at the
+  ends, `enter` picks, `escape` puts it away and a second `escape` leaves Settings.
+  `left` and `right` on the row still set it without the list.
+- [ ] The small arrow down at the end of every row of several stands in one column, and
+  stays there while the row goes from "480p" to "Original".
+- [ ] The last row of a section that fills the window, its list opened: all of the list
+  is inside the window.
+- [ ] With a controller: no list. Accept is the next and round; on the lit row a sign
+  back and a sign on, which do not move as the name between them changes. Press a key:
+  the arrow down is back.
+- [ ] "Edge colour": the line beside the rows has its outline, or its shadow, in the
+  colour picked. Play something with subtitles, in mpv and in a browser: the same there.
+  With "Edge" at "Shadow" and a background behind the words, the background is what
+  shows.
+- [ ] Blit, started with nothing: the sign at the top right, `cmd-,` (`ctrl-,` off
+  macOS), and on a Mac "Settings…" under "Blit" in the menu bar each show Settings, with
+  "Subtitles" and "General". Back is the start again, and `enter` there asks for a file.
+- [ ] Blit's list of files: the sign at the end of its bar, and a controller's start
+  button (said in the line at the bottom). Back is the list, on the row it was on.
+- [ ] Blit, "Size of everything" at a higher step in a big window: all of Blit is drawn
+  bigger, the player's controls too. Quit and start: kept. The subtitles' look set here
+  is how a file's subtitles are drawn.
+- [ ] Blit while something plays: `cmd-,` does nothing, and the menu's entry is grey.
 
 ## The selection is where the pointer is (0074)
 

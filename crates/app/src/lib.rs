@@ -15,6 +15,7 @@ pub mod parts;
 mod picture;
 pub mod scrollbar;
 mod seek_bar;
+pub mod settings;
 mod shot;
 pub mod size;
 pub mod sound;

@@ -3,7 +3,8 @@
 Status: accepted (2026-12-26). Asked for: "allow configuring the legend size (as well as
 any other setting) from global "settings" screen. Find possible settings that the user
 might want to use in this kind of programs, like global max bitrate, etc". The legend is
-the subtitles.
+the subtitles. The screen is `app::settings` since 0077, Blit's as well, and a row of
+several lists them all there.
 
 Until now what could be set lay where it had first been needed. The list under the face
 had a switch for skipping intros and a row of steps for the size of everything

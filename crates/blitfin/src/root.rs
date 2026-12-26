@@ -7,11 +7,12 @@ use crate::{
     kept, nearby,
     remote::Heard,
     server::{self, ByCode, Connection, GroupCall, Listed, Playing, Refused},
-    settings::{self, Settings},
+    settings,
     sign_in::{self, Filled, SignInForm},
     together::{self, Watching},
 };
 use app::parts::{self, Fill, Mark};
+use app::settings::{Left, Settings};
 use app::{
     Back, Check, Company, Finished, GroupWish, Icon, PlayerOptions, PlayerView, Request, legend,
     pad, size, size::sized, theme,
@@ -23,7 +24,6 @@ use gpui::{
     Subscription, Task, Window, actions, div, prelude::*, rgb,
 };
 use jellyfin::{GroupMessage, ItemQuery, PlayOrder, Refusal, RemoteCommand, RemoteKey};
-use platform::storage::KvStore as _;
 use player::{CommandSource, GroupAuthority, LocalAuthority, PlaybackCommand, TrackKind};
 use std::time::Duration;
 use web_time::Instant;
@@ -125,47 +125,6 @@ const TIME_TAKEN_AT_FIRST: (usize, Duration) = (3, Duration::from_secs(1));
 /// What is said over the screen about a group goes under this.
 const TOGETHER: &str = "Watching together";
 
-/// Under what the sizes picked are kept (docs/decisions/0058).
-const SIZES: &str = "sizes";
-
-/// Takes the sizes an earlier run kept, and keeps whatever is picked from then on. Out of
-/// the way: until they are read, everything is drawn as at first.
-fn keep_sizes(cx: &mut App) {
-    cx.spawn(async move |cx| {
-        let kept = match kept::values() {
-            Ok(values) => values
-                .get(SIZES)
-                .await
-                .map_err(|problem| problem.to_string()),
-            Err(problem) => Err(problem),
-        };
-        match kept {
-            Ok(kept) => {
-                let sizes = size::Sizes::from_kept(kept.as_deref().unwrap_or_default());
-                cx.update(|cx| size::pick(sizes, cx));
-            }
-            Err(problem) => log::warn!("the sizes picked before could not be read: {problem}"),
-        }
-        cx.update(|cx| {
-            cx.observe_global::<size::Sizes>(|cx| {
-                let picked = size::picked(cx).kept();
-                cx.spawn(async move |_| {
-                    let kept = match kept::values() {
-                        Ok(values) => values.set(SIZES, &picked).await,
-                        Err(problem) => return log::warn!("the sizes are not kept: {problem}"),
-                    };
-                    if let Err(problem) = kept {
-                        log::warn!("the sizes were not kept: {problem}");
-                    }
-                })
-                .detach();
-            })
-            .detach();
-        });
-    })
-    .detach();
-}
-
 impl Root {
     pub(crate) fn new(
         args: ServerArgs,
@@ -176,7 +135,7 @@ impl Root {
         app::field::bind_keys(cx);
         browse::bind_keys(cx);
         sign_in::bind_keys(cx);
-        settings::bind_keys(cx);
+        app::settings::bind_keys(cx);
         cx.bind_keys([KeyBinding::new(SETTINGS_KEY, OpenSettings, None)]);
         // Where a program's settings are looked for on a Mac: under its name in the menu bar.
         app::menu_bar(
@@ -185,7 +144,10 @@ impl Root {
             Vec::new(),
             cx,
         );
-        keep_sizes(cx);
+        match kept::values() {
+            Ok(values) => size::keep(values, cx),
+            Err(problem) => log::warn!("the sizes will not be kept: {problem}"),
+        }
         match kept::values() {
             Ok(values) => app::sound::keep(values, cx),
             Err(problem) => log::warn!("how loud it is will not be kept: {problem}"),
@@ -477,8 +439,8 @@ impl Root {
         let (Screen::Browsing, Some(connection)) = (&self.screen, self.connection.clone()) else {
             return;
         };
-        let view = cx.new(|cx| Settings::new(connection, cx));
-        let left = cx.subscribe_in(&view, window, |this, _, _: &settings::Left, window, cx| {
+        let view = cx.new(|cx| settings::new(connection, cx));
+        let left = cx.subscribe_in(&view, window, |this, _, _: &Left, window, cx| {
             this.browse(window, cx);
         });
         window.focus(&view.read(cx).focus_handle(), cx);
