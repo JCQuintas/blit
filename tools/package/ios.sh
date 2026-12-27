@@ -37,11 +37,12 @@ version="$(node -p "require('./package.json').version")"
 # package for Android has.
 code="$(node -p "const [a, b, c] = require('./package.json').version.split('.').map(Number); a * 10000 + b * 100 + c")"
 
-# The icon is the one picture every package takes its own from (docs/decisions/0059):
-# what the project compiles is made here, around that picture.
+# The icon is made from the one drawing every package takes its own from
+# (docs/decisions/0059), as iOS wants one: from edge to edge, nothing see-through. What
+# the project compiles is made here, around that picture.
 icons="$out/Assets.xcassets/AppIcon.appiconset"
 mkdir -p "$icons"
-cp tools/package/icons/blitfin.png "$icons/icon.png"
+xcrun swift tools/package/ios/icon.swift tools/package/icons/blitfin.svg "$icons/icon.png"
 echo '{"info":{"author":"xcode","version":1}}' > "$out/Assets.xcassets/Contents.json"
 echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' > "$icons/Contents.json"
 

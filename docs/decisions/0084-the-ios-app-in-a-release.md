@@ -39,8 +39,8 @@ warning, and the release has `Blitfin-0.3.0.ipa`, 5.5 MB.
 ## Known to be missing
 
 - The file on a device: untried, with any of those tools.
-- TestFlight and the store, which take the paid programme, an icon with nothing
-  see-through in it, and Apple's review.
+- TestFlight and the store, which take the paid programme and Apple's review. (The
+  icon they ask for, with nothing see-through in it, is there since 2026-12-27: 0059.)
 
 ## How it was checked
 

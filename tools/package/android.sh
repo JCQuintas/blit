@@ -2,8 +2,9 @@
 # Makes Blitfin's page into an Android package (docs/decisions/0080): target/web inside an
 # app that shows it in the system's WebView, for phones and televisions.
 # usage: web/build.sh && tools/package/android.sh      into target/package/Blitfin-<version>.apk
-# Needs: a JDK, 17 or later (JAVA_HOME, or `javac` on the path), and an Android SDK with a
-# platform and build-tools (ANDROID_HOME, or where Homebrew puts the command-line tools):
+# Needs: a JDK, 17 or later (JAVA_HOME, or `javac` on the path), Python 3, and an Android
+# SDK with a platform and build-tools (ANDROID_HOME, or where Homebrew puts the
+# command-line tools):
 #   sdkmanager "platform-tools" "build-tools;36.1.0" "platforms;android-36"
 # With the SDK's own tools in the order Gradle runs them, and no Gradle.
 # The package is one for trying: it can be looked into from a computer, and it is signed
@@ -40,9 +41,11 @@ code="$(node -p "const [a, b, c] = require('./package.json').version.split('.').
 api="${platform##*-}"
 
 rm -rf "$work"
-mkdir -p "$work/res/mipmap-xxxhdpi" "$work/res/drawable" "$work/assets" "$work/classes" "$work/dex" "$out"
-# The icon is the one picture every package takes its own from (docs/decisions/0059).
-cp tools/package/icons/blitfin.png "$work/res/mipmap-xxxhdpi/icon.png"
+mkdir -p "$work/res/drawable" "$work/assets" "$work/classes" "$work/dex" "$out"
+# The icon is made from the one drawing every package takes its own from
+# (docs/decisions/0059), as Android wants one: the blocks over the tile's colour, for a
+# launcher to cut to its own shape.
+python3 "$from/icon.py" tools/package/icons/blitfin.svg "$work/res"
 cp "$from/banner.xml" "$work/res/drawable/banner.xml"
 cp -R target/web "$work/assets/web"
 cp "$from/page.js" "$work/assets/page.js"

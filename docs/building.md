@@ -175,7 +175,7 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@21 tools/package/android.sh   # target/packa
 adb install -r target/package/Blitfin-<version>.apk               # onto a device that allows it
 ```
 
-It needs a JDK, 17 or later (`brew install openjdk@21`), and an Android SDK (`brew install
+It needs a JDK, 17 or later (`brew install openjdk@21`), Python 3, and an Android SDK (`brew install
 --cask android-commandlinetools`) with three parts, whose licence `sdkmanager` asks to be
 accepted:
 

@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- What a television's launcher shows for the app, 16 by 9: the icon on its own ground. -->
+<!-- What a television's launcher shows for the app, 16 by 9: the icon on its own ground,
+     which tools/package/android/icon.py takes from the icon's drawing. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
-        <color android:color="#0b0b0d" />
+        <color android:color="@color/ground" />
     </item>
     <item
         android:drawable="@mipmap/icon"

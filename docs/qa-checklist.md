@@ -655,6 +655,10 @@ where an icon shows.
   at; there was no desktop to show it.
 - [ ] The page in a browser: the icon in the tab, among the bookmarks, and on a
   tablet's home screen after "Add to Home Screen".
+- [ ] The app on an Android phone and on an iPhone: the icon on the home screen and in
+  the list of apps fills its shape, dark, with no white about it. On Android with
+  "Themed icons" on: the blocks alone, in the system's colours. On a television: the
+  banner. Seen in the emulator and the simulator only.
 
 ## How big everything is (0058)
 

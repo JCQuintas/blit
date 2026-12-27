@@ -64,8 +64,7 @@ system's WKWebView. Nothing of the screens is the app's.
 
 - **An app on a device.** One is built (below), signed by nobody, and a release has
   it as a file (0084). Signed with an account of Apple's it goes onto a device: not
-  tried. For TestFlight and the store it also takes an icon with nothing see-through
-  in it, which the one picture is not.
+  tried.
 - **The keyboard.** It comes for a finger's touch only, so it never came. How the form
   stands over it (0081: laid out in the part of the page that shows) is as GPUI's side
   for a browser is written for Safari, and unseen.
@@ -117,9 +116,12 @@ first launch"), and:
   asking Apple for what that takes, is Xcode's to do and wants one; and one way to build
   is less to keep than two. `tools/package/ios.sh` builds it with `xcodebuild`, with no
   window.
-- **The icon is a catalog** the script makes under `target/` around the one picture
-  (0059), which Xcode cuts to the sizes. The project finds it there, so the script runs
-  once before the project is built from Xcode's window.
+- **The icon is a catalog** the script makes under `target/` around one picture, which
+  Xcode cuts to the sizes. The picture is made from the icon's drawing by `icon.swift`
+  (0059, "A phone's own": the tile from edge to edge, nothing see-through; the one
+  picture with its margin stood in a white frame on the home screen). The project finds
+  the catalog there, so the script runs once before the project is built from Xcode's
+  window.
 - **`tools/package/ios.sh --device` builds for an iPhone or iPad.** With `IOS_TEAM`, the
   team of an account Xcode is signed in to, Xcode signs it and asks Apple for what that
   takes. Without, it is signed by nobody, which shows that it builds. No team is

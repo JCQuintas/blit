@@ -66,3 +66,22 @@ they were. The pictures were drawn anew from the drawings, the icons for Windows
 from those (`ico.py`), and the ground behind the icon on a television's launcher
 (`tools/package/android/banner.xml`) is the tile's. Every package takes its icon from
 these files when it is made, so the next release has them.
+
+## A phone's own (2026-12-27)
+
+The picture has its tile in a margin, see-through around it, as macOS wants an icon. A
+phone does not: Android's launcher set the picture on a white plate, tile and all, and
+iOS filled the margin white, a frame around the tile. Each is given what it asks for,
+made from Blitfin's drawing when the package is made, so there is still one drawing:
+
+- **Android** takes the blocks alone as a drawing of its own, three quarters their size
+  (what a launcher's shape always shows), over the tile's colour, which the launcher
+  cuts to its shape, and the blocks alone again for a launcher that colours icons
+  itself (`tools/package/android/icon.py`). The banner's ground is that same colour.
+- **iOS** takes a picture of 1024 by 1024 with the tile grown to its edges and nothing
+  see-through (`tools/package/ios/icon.swift`), and rounds the corners itself. That is
+  also the icon TestFlight and the store ask for.
+
+Seen in the SDK's emulator's list of apps (Android 16) and on a simulated iPhone's home
+screen (iOS 26.3): the tile fills the icon's shape in both, with no white about it. Not
+seen on a device, nor coloured by a launcher.

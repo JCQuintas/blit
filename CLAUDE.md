@@ -56,8 +56,9 @@ Jellyfin client on GPUI (desktop + web).
   `ghcr.io/jcquintas/blitfin` (the job `image` of the release workflow).
 - `tools/package/android.sh`: Blitfin's page as an Android package, for phones and
   televisions (docs/decisions/0080): `target/web` inside an app that shows it in the
-  system's WebView (`tools/package/android/`: the manifest, `Main.java`, and `page.js`,
-  which the app runs in the page). With a JDK (`JAVA_HOME`) and the SDK's own tools, no
+  system's WebView (`tools/package/android/`: the manifest, `Main.java`, `page.js`,
+  which the app runs in the page, and `icon.py`, which makes its icon from the
+  drawing). With a JDK (`JAVA_HOME`), Python 3 and the SDK's own tools, no
   Gradle; `docs/building.md` says what to install. A release has it (`--release`, the job
   `android` of the release workflow), signed with the key that is among the
   repository's secrets (docs/decisions/0082). There a remote's middle
@@ -67,8 +68,9 @@ Jellyfin client on GPUI (desktop + web).
   `http://10.0.2.2:8096` from in there.
 - `tools/package/ios.sh`: Blitfin's page as an iOS app, for iPhone and iPad
   (docs/decisions/0083): `target/web` inside an app that shows it in the system's
-  WKWebView (`tools/package/ios/`: `Main.swift`, `Info.plist`, and `Blitfin.xcodeproj`,
-  written by hand, which the script builds with `xcodebuild`). The app it makes is for
+  WKWebView (`tools/package/ios/`: `Main.swift`, `Info.plist`, `icon.swift`, which makes
+  its icon from the drawing, and `Blitfin.xcodeproj`, written by hand, which the script
+  builds with `xcodebuild`). The app it makes is for
   Xcode's simulator; `--device` makes one for an iPhone or iPad, signed by the team
   `IOS_TEAM` names or by nobody, and a file of it, `target/package/Blitfin-<version>.ipa`.
   A release has that file signed by nobody (docs/decisions/0084; the job `ios` of the
