@@ -39,10 +39,16 @@ Made once, on the owner's machine, and put where the job finds it:
 
 ```sh
 keytool -genkeypair -keystore blitfin.keystore -storetype PKCS12 -alias blitfin \
-  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Blitfin"   # asks for a password
+  -keyalg RSA -keysize 4096 -validity 100000 -dname "CN=Blitfin"  # asks for a password
 base64 -i blitfin.keystore | gh secret set ANDROID_KEYSTORE
 gh secret set ANDROID_KEYSTORE_PASSWORD                            # asks for the same one
 ```
+
+`-validity` is in days. An update installs only while the key it is signed with is
+good, and that cannot be made longer afterwards, so it is as long as will ever matter:
+100000 days, to the year 2300, where Android's own guide has 10000. Tried with a key
+made for the trial and deleted after it: `apksigner` takes the package for signed, and
+an Android 16 installs it.
 
 The file and its password are then kept somewhere safe, away from the repository.
 Without them no update can be signed: whoever has the app would have to take it off and
