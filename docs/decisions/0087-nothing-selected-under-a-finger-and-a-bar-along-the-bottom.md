@@ -111,6 +111,35 @@ for a page under 640 pixels wide, and draws no selection where the pointer is a 
 - **A selection that stays where a touch was**, for a keyboard to go on from: a touch
   opens what it touches.
 
+### Settings' sections too (the same day)
+
+Asked after the first of it was in:
+
+> did you also change the settings to also have parts in the bottom bar?
+
+It had not been: Settings kept its sections' names along its top, the one bar across a
+top that was left. In a narrow window they are a bar along the bottom now, as Blitfin's
+is there and as high: `parts::tab`s that share its width, a sign over each name
+(`Section::new` takes the sign: play, subtitles, options), the one that shows white with
+the three blocks. Both programs' Settings, which is one screen.
+
+For the keys and a controller the names are past a section's last row as well as before
+its first (`around`), and up from them is the last row; `tab` and a controller's upper
+buttons go from section to section as before. The two signs for those buttons, which
+stood beside the names, are left out there: the bar is all names.
+
+Settings does not have Blitfin's bar under it. It is a screen that is gone into and
+come back from, with its way back at its top left.
+
+| Run | Result |
+|---|---|
+| `cargo test`: `names_along_the_bottom_are_past_the_last_row_too` | down from the last row is on the names, up from them the last row |
+| a browser without a window, as a phone's, 412 by 915: Settings from the list of more, each name touched | "Playback", "Subtitles", "General" along the bottom, the one touched lit and its rows shown; no row lit |
+| the same with a pointer and keys, 500 by 800: up, right, up, down, `tab` | the line around "Playback"; "Subtitles" and its rows; its last row, "Position"; the names again; "General" |
+| the same with a pretend controller: down four times, right, the right upper button, up | the line around "Playback"; "Subtitles"; "General"; its last row |
+| 1280 by 720 | as before: the names along the top |
+| the design page as a phone's: Settings, and its "Subtitles" | the bar with a sign over each name; at 1440 by 810 as before |
+
 ## Known to be missing
 
 - A television. Its WebView has no screen to touch, so `by_finger()` should say no and

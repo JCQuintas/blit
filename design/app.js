@@ -464,7 +464,7 @@ function settings(_, state, blit) {
       <a class="ib" href="#/${blit ? "blit" : "home"}" data-f aria-label="Back">${sign("back", 1.375)}</a>
       <h1>Settings</h1>
     </div>
-    <div class="nav sections">${names.map((name) => `<a href="#/${screen}${name === names[0] ? "" : to[name]}" data-f ${name === at ? 'aria-current="page"' : ""}>${name}</a>`)}</div>
+    <div class="nav sections">${names.map((name) => `<a href="#/${screen}${name === names[0] ? "" : to[name]}" data-f ${name === at ? 'aria-current="page"' : ""}>${sign({ Playback: "play", Subtitles: "subtitles" }[name] ?? "options", 1.375)}<span>${name}</span></a>`)}</div>
     <div class="sets">
       <div class="list">${rows}</div>
       <aside class="says">

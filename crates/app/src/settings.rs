@@ -3,6 +3,8 @@
 //! The rows are in sections, whose names stand along the top, and one section shows at a
 //! time. Up and down go from row to row, and up from the first onto the names; left and
 //! right change the row the selection is on, or on the names go from section to section.
+//! In a narrow window, a phone held upright, the names are a bar along the bottom, a
+//! sign over each (docs/decisions/0087): past the last row as well as before the first.
 //!
 //! A row of several lists them all to pick from, for a pointer and for the keys; a
 //! controller goes through them where they stand, one press to the next.
@@ -78,6 +80,8 @@ const WIDE: f32 = 960.;
 /// How high a window without that room has to be for the line of subtitles over the rows:
 /// a phone held upright, not one held wide.
 const TALL: f32 = 600.;
+/// How high the names are as a bar along the bottom of a narrow window: Blitfin's there.
+const TABS: f32 = 56.;
 
 /// How big a way to turn a row is, to click, and how far from what it turns.
 const TURN: f32 = 28.;
@@ -221,6 +225,8 @@ impl Row {
 /// Some rows under one name. Few sections, each with enough in it to be worth going to.
 pub struct Section {
     name: &'static str,
+    /// What stands over its name where the names are a bar along the bottom.
+    sign: Icon,
     rows: Vec<Row>,
     /// Said under the rows: whose settings these are, and of what.
     under: Option<String>,
@@ -229,9 +235,10 @@ pub struct Section {
 }
 
 impl Section {
-    pub fn new(name: &'static str, rows: Vec<Row>) -> Self {
+    pub fn new(name: &'static str, sign: Icon, rows: Vec<Row>) -> Self {
         Self {
             name,
+            sign,
             rows,
             under: None,
             sample: false,
@@ -305,7 +312,7 @@ pub fn subtitle_section() -> Section {
     }));
     Section {
         sample: true,
-        ..Section::new("Subtitles", rows)
+        ..Section::new("Subtitles", Icon::Subtitles, rows)
     }
 }
 
@@ -331,6 +338,18 @@ fn above(selected: Option<usize>) -> Option<usize> {
 fn below(selected: Option<usize>, count: usize) -> Option<usize> {
     let last = count.checked_sub(1)?;
     Some(selected.map_or(0, |at| (at + 1).min(last)))
+}
+
+/// One up or down among `count` rows where the names are along the bottom: they are past
+/// the last row as well as before the first, and up from them is the last row.
+fn around(selected: Option<usize>, count: usize, down: bool) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    match (selected, down) {
+        (Some(at), true) if at >= last => None,
+        (None, false) => Some(last),
+        (at, true) => below(at, count),
+        (at, false) => above(at),
+    }
 }
 
 /// The place one on from `at` among `count`, or one back, and no further than either end
@@ -388,6 +407,8 @@ pub struct Settings {
     /// of them the selection is on.
     list: Option<(usize, usize)>,
     scroll: ScrollHandle,
+    /// As of the last render: the window is a narrow one, with the names along its bottom.
+    narrow: bool,
     /// The picture the line of subtitles stands on: what subtitles are for is to be read
     /// on a picture. The one the programs carry, until a program has a better.
     plate: Arc<Image>,
@@ -404,6 +425,7 @@ impl Settings {
             selected: Some(0),
             list: None,
             scroll: ScrollHandle::new(),
+            narrow: false,
             plate: Arc::new(Image::from_bytes(
                 ImageFormat::Jpeg,
                 SAMPLE_PICTURE.to_vec(),
@@ -570,10 +592,25 @@ impl Settings {
     fn select(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
         let last = self.rows().len().saturating_sub(1);
         self.selected = index.map(|at| at.min(last));
-        // The last row comes with what stands under it.
-        let child = self.selected.map_or(0, |at| at + usize::from(at == last));
-        self.scroll.scroll_to_item(child);
+        match self.selected {
+            // The last row comes with what stands under it.
+            Some(at) => self.scroll.scroll_to_item(at + usize::from(at == last)),
+            // Names along the bottom are in view whatever the rows show.
+            None if self.narrow => {}
+            None => self.scroll.scroll_to_item(0),
+        }
         cx.notify();
+    }
+
+    /// Up or down was pressed, outside a list.
+    fn step(&mut self, down: bool, cx: &mut Context<Self>) {
+        let count = self.rows().len();
+        let to = match (self.narrow, down) {
+            (true, _) => around(self.selected, count, down),
+            (false, true) => below(self.selected, count),
+            (false, false) => above(self.selected),
+        };
+        self.select(to, cx);
     }
 
     /// The pointer came over the row at `index`: the selection is where it is, and nothing
@@ -590,6 +627,7 @@ impl Settings {
     fn show(&mut self, index: usize, cx: &mut Context<Self>) {
         self.list = None;
         self.section = index.min(self.sections.len().saturating_sub(1));
+        self.scroll.scroll_to_item(0);
         self.select(self.selected.map(|_| 0), cx);
     }
 
@@ -850,6 +888,8 @@ impl Render for Settings {
         parts::selecting(window);
         let width = f32::from(window.viewport_size().width) / size::times(window);
         let wide = width >= WIDE;
+        self.narrow = width < size::NARROW;
+        let narrow = self.narrow;
         // Less around everything in a narrow window, where the way back has no edge to
         // stand in.
         let edge = size::edge(width);
@@ -874,7 +914,18 @@ impl Render for Settings {
         // that shows while the selection is on the names.
         let names = self.sections.iter().enumerate().map(|(at, section)| {
             let on = at == self.section;
-            let place = parts::place(("section", at), section.name, on)
+            let place = if narrow {
+                let colour = if on { theme::TEXT } else { theme::TEXT_QUIET };
+                parts::tab(
+                    ("section", at),
+                    section.sign.sized(22., colour),
+                    section.name,
+                    on,
+                )
+            } else {
+                parts::place(("section", at), section.name, on)
+            };
+            let place = place
                 .debug_selector(move || format!("section-{at}"))
                 .on_click(cx.listener(move |this, _, _, cx| this.show(at, cx)));
             parts::ringed(place, on && selected.is_none(), 8.)
@@ -885,17 +936,36 @@ impl Render for Settings {
         let bumpers = bumpers
             .into_iter()
             .filter_map(|button| legend::press(button, cx));
-        let names = div()
-            .flex_none()
-            .pl(sized(edge - INSET))
-            .pr(sized(edge))
-            .pb(sized(16.))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(sized(4.))
-            .children(names)
-            .child(div().pl(sized(8.)).flex().gap(sized(6.)).children(bumpers));
+        let names = if narrow {
+            // A bar along the bottom, as Blitfin's is there, the names sharing its width.
+            div()
+                .debug_selector(|| "sections".to_owned())
+                .flex_none()
+                .w_full()
+                .h(sized(TABS))
+                .flex()
+                .items_center()
+                .border_t_1()
+                .border_color(rgb(theme::LINE))
+                .children(names)
+        } else {
+            div()
+                .flex_none()
+                .pl(sized(edge - INSET))
+                .pr(sized(edge))
+                .pb(sized(16.))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(sized(4.))
+                .children(names)
+                .child(div().pl(sized(8.)).flex().gap(sized(6.)).children(bumpers))
+        };
+        let (top, bottom) = if narrow {
+            (None, Some(names))
+        } else {
+            (Some(names), None)
+        };
         let mut list = Vec::new();
         for (at, row) in self.rows().to_vec().into_iter().enumerate() {
             let on = Some(at) == self.selected;
@@ -1030,12 +1100,12 @@ impl Render for Settings {
             .key_context(CONTEXT)
             .on_action(cx.listener(|this, _: &Up, _, cx| {
                 if !this.step_in_list(false, cx) {
-                    this.select(above(this.selected), cx);
+                    this.step(false, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &Down, _, cx| {
                 if !this.step_in_list(true, cx) {
-                    this.select(below(this.selected, this.rows().len()), cx);
+                    this.step(true, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &Less, _, cx| this.sideways(false, cx)))
@@ -1071,7 +1141,7 @@ impl Render for Settings {
                 cx.listener(|_, _, _, cx| cx.emit(Left)),
             )
             .child(head)
-            .child(names)
+            .children(top)
             .children(over)
             .child(
                 div()
@@ -1100,6 +1170,7 @@ impl Render for Settings {
                     .overflow_hidden()
                     .child(line)
             }))
+            .children(bottom)
             .children(behind)
     }
 }
@@ -1151,6 +1222,24 @@ mod tests {
     }
 
     #[test]
+    fn names_along_the_bottom_are_past_the_last_row_too() {
+        assert_eq!(around(Some(3), 4, true), None, "onto the names");
+        assert_eq!(
+            around(None, 4, false),
+            Some(3),
+            "and up from them, the last row"
+        );
+        assert_eq!(around(None, 4, true), Some(0));
+        assert_eq!(
+            around(Some(0), 4, false),
+            None,
+            "as where they are along the top"
+        );
+        assert_eq!(around(Some(1), 4, true), Some(2));
+        assert_eq!(around(None, 0, true), None);
+    }
+
+    #[test]
     fn what_both_programs_have_says_what_it_does() {
         let subtitles = subtitle_section();
         assert!(subtitles.sample);
@@ -1173,7 +1262,8 @@ mod tests {
     fn shown(cx: &mut TestAppContext) -> (Entity<Settings>, &mut VisualTestContext) {
         cx.update(bind_keys);
         let (view, cx) = cx.add_window_view(|window, cx| {
-            let general = Section::new("General", vec![size_row()]).under("Of a test".to_owned());
+            let general = Section::new("General", Icon::Options, vec![size_row()])
+                .under("Of a test".to_owned());
             let view = Settings::new(vec![subtitle_section(), general], cx);
             window.focus(&view.focus_handle(), cx);
             view

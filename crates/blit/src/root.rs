@@ -319,8 +319,8 @@ impl Root {
             return;
         }
         let version = env!("CARGO_PKG_VERSION");
-        let general =
-            Section::new("General", vec![settings::size_row()]).under(format!("Blit {version}"));
+        let general = Section::new("General", Icon::Options, vec![settings::size_row()])
+            .under(format!("Blit {version}"));
         let sections = vec![settings::subtitle_section(), general];
         let view = cx.new(|cx| Settings::new(sections, cx));
         let _left = cx.subscribe_in(&view, window, |this, _, _: &Left, window, cx| {

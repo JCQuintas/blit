@@ -1052,8 +1052,11 @@ iPhone app and a television, not at all.
   start"; at home it has no row about a card.
 - [ ] In a group ("More", "Watch together", "Start a group"): the bar has the group's
   sign, lit, before "More", and touching it lists what to do about the group.
-- [ ] The phone on its side: the bar across the top again, and still no white line
-  under a finger.
+- [ ] Settings, upright: its sections ("Playback", "Subtitles", "General") are a bar
+  along the bottom, a sign over each; one touched shows its rows and is lit. Blitfin's
+  own bar is not there, and the sign at the top left goes back.
+- [ ] The phone on its side: the bar across the top again, Settings' names along its
+  top, and still no white line under a finger.
 - [ ] A keyboard or a controller joined to the phone, one press: the white line is
   there. Up from the first row and down past the last are on the bar along the bottom,
   left and right go along it, enter on "Libraries" lists them. One touch, and the line

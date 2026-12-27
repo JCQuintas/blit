@@ -192,7 +192,9 @@ Jellyfin client on GPUI (desktop + web).
   programs', and `crates/blitfin/src/settings.rs` Blitfin's rows). Its rows are in three
   sections named along the top, one shown at a time: `tab` and `shift-tab` go from
   section to section and round (`pad:rb`, `pad:lb`), and `up` from a section's first row
-  is on the names, where `left` and `right` do. `up` and `down` go from
+  is on the names, where `left` and `right` do. In a narrow window the names are a bar
+  along the bottom, a sign over each (docs/decisions/0087), and `down` past a section's
+  last row is on them as well. `up` and `down` go from
   row to row there, `left` and `right` set the row one back or one on, `enter` flips a
   switch and on a row of several lists them all, as a click does (`up`, `down`, `enter`
   to pick, `escape` to put the list away; a run then says `choosing="<name>"` too),

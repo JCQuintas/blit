@@ -6,7 +6,10 @@ use crate::{
     browse,
     server::{self, Connection},
 };
-use app::settings::{self, Row, Section, Settings};
+use app::{
+    Icon,
+    settings::{self, Row, Section, Settings},
+};
 use domain::{ImageKind, ItemKind, MediaItem};
 use gpui::{Context, Image};
 use images::ImageRequest;
@@ -130,10 +133,10 @@ fn sections(connection: &Connection, passes: bool) -> Vec<Section> {
     // subtitles.
     let (server, user) = connection.who();
     let version = env!("CARGO_PKG_VERSION");
-    let general = Section::new("General", vec![settings::size_row(), clear])
+    let general = Section::new("General", Icon::Options, vec![settings::size_row(), clear])
         .under(format!("Blitfin {version} · {user} on {server}"));
     vec![
-        Section::new("Playback", playback),
+        Section::new("Playback", Icon::Play, playback),
         settings::subtitle_section(),
         general,
     ]
