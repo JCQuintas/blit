@@ -1750,12 +1750,8 @@ impl Browse {
         Opt::ALL
             .into_iter()
             .filter(|option| match option {
-                Opt::Search
-                | Opt::Together
-                | Opt::Settings
-                | Opt::Keys
-                | Opt::Switch
-                | Opt::SignOut => true,
+                Opt::Search | Opt::Together | Opt::Settings | Opt::Switch | Opt::SignOut => true,
+                Opt::Keys => platform::keyboard(),
                 Opt::Letter => level.sortable && self.order == Order::Name,
                 Opt::Filter | Opt::Order => level.sortable,
                 Opt::FromStart => self.card_item(level.selected).is_some_and(playable),

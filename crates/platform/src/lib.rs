@@ -32,3 +32,39 @@ pub fn own_volume() -> bool {
     let own = false;
     own
 }
+
+/// Whether the screen can be turned on its side from here ([`turn`]): in that app on a
+/// phone, which may be held upright with its own turning switched off. The app says.
+pub fn turns() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    let turns = web_sys::window()
+        .and_then(|window| js::part(&window, "blitfinApp"))
+        .and_then(|app| js::call(&app, "turns", &[]))
+        .is_some_and(|turns| turns.is_truthy());
+    #[cfg(not(target_arch = "wasm32"))]
+    let turns = false;
+    turns
+}
+
+/// Turns the screen on its side, whichever way the device is held, or gives it back to
+/// the device to turn as it does. Nothing where [`turns`] says no.
+pub fn turn(#[cfg_attr(not(target_arch = "wasm32"), expect(unused_variables))] wide: bool) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(app) = web_sys::window().and_then(|window| js::part(&window, "blitfinApp")) {
+        js::call(&app, "turn", &[wide.into()]);
+    }
+}
+
+/// Whether there are keys to learn: not in that app, on a phone or a television, nor in
+/// a page where a finger is the pointer. Nothing there offers to say what the keys do.
+pub fn keyboard() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    let by_finger = web_sys::window().is_some_and(|window| {
+        js::call(&window, "matchMedia", &["(pointer: coarse)".into()])
+            .and_then(|asked| js_sys::Reflect::get(&asked, &"matches".into()).ok())
+            .is_some_and(|matches| matches.is_truthy())
+    });
+    #[cfg(not(target_arch = "wasm32"))]
+    let by_finger = false;
+    !own_volume() && !by_finger
+}

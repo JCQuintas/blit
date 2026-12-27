@@ -991,3 +991,19 @@ the player's list. In no window of the programs themselves.
 - [ ] Blit, given a folder: one row lit, the one under the pointer.
 - [ ] The form to sign in: the pointer over a face or a server takes the keys out of no
   field.
+
+## No keys offered, and the turn button (0085)
+
+Tried in the emulator and the simulator. A phone in a hand, never.
+
+- [ ] The app on a phone, its own turning switched off, held upright: play something,
+  touch the picture, touch the sign at the bar's right end (a phone and an arrow). The
+  screen stands on its side with the whole bar; either side up as the phone is held, on
+  Android. Touch it again: upright. Turn, then go back: the grid is upright.
+- [ ] The same with the phone's turning free: nothing odd when the phone is turned by
+  hand while the button has it on its side; on an iPhone, "Turn back" while held on its
+  side stands it upright until the phone is moved (known).
+- [ ] On a television and on a tablet: no such sign on the bar.
+- [ ] In the apps and in a phone's browser: no "Keyboard shortcuts" in the list under the
+  face nor in the player's options, and no key after a button's name. On a desk, in a
+  program and in a browser: both rows still there, and `?` still shows the keys.

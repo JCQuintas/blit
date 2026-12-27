@@ -158,6 +158,9 @@ Jellyfin client on GPUI (desktop + web).
   list of options: docs/decisions/0063). `tab` puts the keys on the bar's buttons
   (docs/decisions/0081): `left` and `right` along it, `enter` presses the one they are
   on, `up`, `tab` or `escape` is the picture again, and a run says `bar=<button>`.
+  In the app on a phone the bar ends in "Turn sideways" (`bar=turn`), which stands the
+  screen on its side whatever the phone's own turning is set to, until it is pressed
+  again or the player ends (docs/decisions/0085; `platform::turns`, `platform::turn`).
   Inside the app for Android `up` and `down` do what `tab` does and are not the volume
   (`platform::own_volume`): a remote has nothing else. Its lists (`shift-a` audio, `shift-s`
   subtitles, `shift-q` options) are panels over the controls' right end
@@ -168,7 +171,9 @@ Jellyfin client on GPUI (desktop + web).
   `escape` goes back: "Quality" (where the source has any), "Speed", "Subtitle
   appearance" (their size and how they look; `shift-q down enter` in Blit), then the
   switches "Pass sound through to a receiver" and "Picture in picture" (`t`, the
-  window small above the others), and "Keyboard shortcuts". A run
+  window small above the others), and "Keyboard shortcuts" (not where there are no
+  keys, `platform::keyboard`: in the apps and a phone's browser, docs/decisions/0085;
+  the list of more leaves it out there too, and is a row shorter). A run
   says `list=` with the row the keys are on. The
   grid's keys are in `crates/blitfin/src/browse.rs`. `up` from its first row is on the
   bar along the top (docs/decisions/0081; a run says `bar=home`, `bar=library-<n>`,

@@ -6,7 +6,8 @@
 // - a finger drawn in from the left edge, which is the page's `escape`: an iPhone has no
 //   other way back;
 // - the display kept on while something plays (page.js, the one the app for Android has),
-//   which the page asks for through `blitfinApp`.
+//   and the screen turned on its side for what plays, on an iPhone: the page asks for
+//   both through `blitfinApp`.
 import UIKit
 import WebKit
 
@@ -72,8 +73,16 @@ final class Page: UIViewController, WKURLSchemeHandler, WKScriptMessageHandler,
     /// Where the page's files are, inside the app.
     private let files = Bundle.main.bundleURL.appendingPathComponent("web", isDirectory: true)
 
+    /// The page asked for the screen on its side (`blitfinApp.turn`): while it is, on
+    /// its side is the only way the screen stands, however the iPhone is held and
+    /// whether or not it is kept from turning.
+    private var turned = false
+
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        turned ? .landscape : super.supportedInterfaceOrientations
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -87,10 +96,14 @@ final class Page: UIViewController, WKURLSchemeHandler, WKScriptMessageHandler,
         configuration.mediaTypesRequiringUserActionForPlayback = []
         // `blitfinApp` as the page knows it, before the page starts, and what stands in
         // for the browser's hold on the display.
+        // An iPad is turned by whoever holds it, and beside another app not at all.
+        let turns = UIDevice.current.userInterfaceIdiom == .phone
         var additions = """
             window.blitfinApp = {
               awake: (on) => webkit.messageHandlers.blitfin.postMessage({ awake: !!on }),
               leave: () => {},
+              turns: () => \(turns),
+              turn: (wide) => webkit.messageHandlers.blitfin.postMessage({ turn: !!wide }),
             };
             """
         if let more = Bundle.main.url(forResource: "page", withExtension: "js"),
@@ -211,6 +224,17 @@ final class Page: UIViewController, WKURLSchemeHandler, WKScriptMessageHandler,
         guard let said = message.body as? [String: Any] else { return }
         if let awake = said["awake"] as? Bool {
             UIApplication.shared.isIdleTimerDisabled = awake
+        }
+        if let wide = said["turn"] as? Bool {
+            turned = wide
+            // On its side is then the only way it may stand, and it goes there by itself.
+            setNeedsUpdateOfSupportedInterfaceOrientations()
+            // Back, it would stay as it is, a way it may still stand: upright is asked
+            // for, and whoever holds it otherwise turns it from there.
+            if !wide {
+                view.window?.windowScene?.requestGeometryUpdate(
+                    .iOS(interfaceOrientations: .portrait))
+            }
         }
         #if targetEnvironment(simulator)
             if let line = said["log"] as? String { Trial.note(line) }

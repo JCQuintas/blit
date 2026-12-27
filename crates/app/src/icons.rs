@@ -49,6 +49,8 @@ icons! {
     Muted => "muted.svg",
     Fullscreen => "fullscreen.svg",
     Windowed => "windowed.svg",
+    /// A phone turned on its side.
+    Turn => "turn.svg",
     Back => "back.svg",
     /// On through a list, or into what a row leads to.
     Forth => "forth.svg",

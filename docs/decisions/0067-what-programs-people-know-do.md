@@ -136,6 +136,7 @@ browser was not looked at again.
 - The list of filters opens at the far end of the line, as every list does, not under the
   word that opened it.
 - "Keyboard shortcuts" is a row for somebody at a controller too, to whom it shows
-  nothing while the controller is in use.
+  nothing while the controller is in use. (Not where there are no keys at all, a phone
+  or a television: ADR 0085.)
 - Bigger from the start on a television (ADR 0066, left there too): the guidelines found
   ask for text of about 26 to 30 pixels at 1080p.

@@ -84,7 +84,8 @@ files as `http://localhost/` (safe by its name, and plain `http` as a server at 
 takes "back" for `escape`, keeps the display on while something plays, makes room for
 the system's keyboard, and brings it for a remote's middle key on a field
 (docs/decisions/0081). The page learns of the app by `blitfinApp` on its
-window, and asks it one thing: to be left, when somebody goes back from home.
+window, and asks it to be left, when somebody goes back from home, and on a phone to
+stand the screen on its side for what plays (docs/decisions/0085).
 
 ## As an iOS app
 
@@ -96,7 +97,9 @@ the screen's corners and its notch leave, a finger drawn in from the left edge i
 `escape`, and the display stays on while something plays. The page finds `blitfinApp`
 there as well.
 
-In either app the player has no line for the volume: the device has keys for it.
+In either app the player has no line for the volume: the device has keys for it. On a
+phone its bar ends in a button that turns the screen on its side, and nothing in either
+offers to say what the keys do (docs/decisions/0085).
 
 ## What the address can say
 

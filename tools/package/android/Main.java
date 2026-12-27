@@ -4,12 +4,15 @@
 //
 // - the files, handed out under a name of their own, `.wasm` as what it is;
 // - Android's "back", which is the page's `escape`, and a remote's middle key, its `enter`;
-// - the display kept on while something plays (page.js), and leaving the app when
-//   somebody goes back from home: the page asks for both through `blitfinApp`.
+// - the display kept on while something plays (page.js), leaving the app when
+//   somebody goes back from home, and the screen turned on its side for what plays:
+//   the page asks for all three through `blitfinApp`.
 package dev.jcquintas.blitfin;
 
 import android.app.Activity;
+import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -169,6 +172,28 @@ public final class Main extends Activity {
         @JavascriptInterface
         public void leave() {
             runOnUiThread(() -> moveTaskToBack(true));
+        }
+
+        /**
+         * Whether there is a screen to turn: not a television's, which stands as it
+         * stands, nor a big one's, where Android leaves the turning to whoever holds it
+         * (from Android 16 an app is not asked there).
+         */
+        @JavascriptInterface
+        public boolean turns() {
+            return !getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+                    && getResources().getConfiguration().smallestScreenWidthDp < 600;
+        }
+
+        /**
+         * The screen on its side, whichever of the two the device is held nearer to and
+         * whatever its own turning is set to; or as the device has it again.
+         */
+        @JavascriptInterface
+        public void turn(final boolean wide) {
+            runOnUiThread(() -> setRequestedOrientation(wide
+                    ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED));
         }
     }
 

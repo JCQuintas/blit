@@ -456,6 +456,7 @@ enum BarButton {
     Subtitles,
     Audio,
     Options,
+    Turn,
     Fullscreen,
 }
 
@@ -472,6 +473,7 @@ impl BarButton {
             Self::Subtitles => "subtitles",
             Self::Audio => "audio",
             Self::Options => "quality",
+            Self::Turn => "turn",
             Self::Fullscreen => "fullscreen",
         }
     }
@@ -514,7 +516,10 @@ impl Render for Tip {
             .font_family(theme::FONT)
             .text_color(rgb(theme::TEXT))
             .child(self.0)
-            .child(crate::legend::cap(self.1));
+            // The key where there are keys: a finger's touch brings the name too.
+            .when(platform::keyboard() && !self.1.is_empty(), |name| {
+                name.child(crate::legend::cap(self.1))
+            });
         div()
             .when(self.2, |tip| tip.pb(sized(TIP_LIFT)))
             .child(name)
@@ -749,6 +754,9 @@ pub struct PlayerView {
     can_mini: bool,
     /// The window fills the screen, as of when it was last drawn.
     fullscreen: bool,
+    /// The screen was turned on its side from here (`platform::turn`), and is given back
+    /// when this ends.
+    turned: bool,
     /// Where an item is to go on from once it has been located again, as after a change of
     /// quality.
     go_on_from: Option<(QueueId, Duration)>,
@@ -899,6 +907,7 @@ impl PlayerView {
             mini: None,
             can_mini: crate::on_top::ALLOWED,
             fullscreen: false,
+            turned: false,
             go_on_from: None,
             located: HashMap::new(),
             covered: 0.,
@@ -1534,6 +1543,8 @@ impl PlayerView {
             (B::Subtitles, self.wide && offered(B::Subtitles)),
             (B::Audio, self.wide && offered(B::Audio)),
             (B::Options, offered(B::Options)),
+            // On a phone, whose whole screen the app has: the screen on its side instead.
+            (B::Turn, platform::turns()),
             (B::Fullscreen, picture::can_fullscreen()),
         ]
         .into_iter()
@@ -1586,6 +1597,12 @@ impl PlayerView {
             BarButton::Next => self.press(PlaybackCommand::Next, cx),
             BarButton::Mute => self.toggle_mute(CommandSource::LocalUi, cx),
             BarButton::Fullscreen => self.toggle_fullscreen(window, cx),
+            BarButton::Turn => {
+                self.turned = !self.turned;
+                platform::turn(self.turned);
+                self.wake(cx);
+                cx.notify();
+            }
             BarButton::Subtitles | BarButton::Audio | BarButton::Options => {
                 if let Some(list) = button.list() {
                     self.toggle_menu(list, cx);
@@ -2160,11 +2177,14 @@ impl PlayerView {
                     });
                 }
                 // Where what the keys do is to be found by somebody who does not know its
-                // key: it is said nowhere unasked (docs/decisions/0067).
-                rows.push(MenuEntry {
-                    stands: Some(crate::legend::KEY.to_owned()),
-                    ..MenuEntry::new(6, "keys", "Keyboard shortcuts", MenuPick::Keys)
-                });
+                // key: it is said nowhere unasked (docs/decisions/0067). Where there are
+                // keys, that is: not on a phone or a television.
+                if platform::keyboard() {
+                    rows.push(MenuEntry {
+                        stands: Some(crate::legend::KEY.to_owned()),
+                        ..MenuEntry::new(6, "keys", "Keyboard shortcuts", MenuPick::Keys)
+                    });
+                }
                 rows
             }
             Menu::Qualities => {
@@ -2634,6 +2654,9 @@ impl PlayerView {
     /// does the same; this is for when the view outlives what it played, as at quitting.
     pub fn stop(&mut self) {
         self.awake = None;
+        if std::mem::take(&mut self.turned) {
+            platform::turn(false);
+        }
         #[cfg(target_os = "linux")]
         if let Some(picture) = &mut self.picture {
             picture.keep_awake(false);
@@ -2943,6 +2966,9 @@ impl PlayerView {
                 B::Subtitles => (Icon::Subtitles, "Subtitles", "shift-s"),
                 B::Audio => (Icon::Audio, "Audio", "shift-a"),
                 B::Options => (Icon::Options, "Options", "shift-q"),
+                // No key: where the screen turns there are none.
+                B::Turn if self.turned => (Icon::Turn, "Turn back", ""),
+                B::Turn => (Icon::Turn, "Turn sideways", ""),
                 B::Fullscreen if full => (Icon::Windowed, "Leave full screen", "f"),
                 B::Fullscreen => (Icon::Fullscreen, "Full screen", "f"),
             };

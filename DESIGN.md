@@ -449,7 +449,7 @@ A line 5px high and fully round: Track for what is left, Volt Lime for what was 
 
 ### The legend and caps
 
-The line that says what to press (`legend::line`): a plate in Over with a Hairline, 12px corners, 13px words in Soft Grey, 18px between pairs. A key is a cap in a Strong Line frame (22px high, 5px corners, Bold 12px). A controller's button is a round cap, Ink on Screen White, and on a white button Screen White on Ink. The line is there for somebody at a controller, and for somebody at the keys only after `?`.
+The line that says what to press (`legend::line`): a plate in Over with a Hairline, 12px corners, 13px words in Soft Grey, 18px between pairs. A key is a cap in a Strong Line frame (22px high, 5px corners, Bold 12px). A controller's button is a round cap, Ink on Screen White, and on a white button Screen White on Ink. The line is there for somebody at a controller, and for somebody at the keys only after `?`. Where there are no keys, in the apps for a phone and a television and in a phone's browser, nothing offers them: no "Keyboard shortcuts" in a list, no cap after a button's name (docs/decisions/0085).
 
 ### Faces
 
