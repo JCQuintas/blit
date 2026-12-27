@@ -67,8 +67,10 @@ Jellyfin client on GPUI (desktop + web).
   `http://10.0.2.2:8096` from in there.
 - `tools/package/ios.sh`: Blitfin's page as an iOS app, for iPhone and iPad
   (docs/decisions/0083): `target/web` inside an app that shows it in the system's
-  WKWebView (`tools/package/ios/`: `Main.swift` and `Info.plist`). With Xcode's compiler
-  and no project. The app it makes is for Xcode's simulator and nothing else, and it is
+  WKWebView (`tools/package/ios/`: `Main.swift`, `Info.plist`, and `Blitfin.xcodeproj`,
+  written by hand, which the script builds with `xcodebuild`). The app it makes is for
+  Xcode's simulator; `--device` makes one for an iPhone or iPad, signed by the team
+  `IOS_TEAM` names or by nobody (it then runs nowhere, and shows that it builds). It is
   in no release. It is tried in the simulator with no window: `simctl boot`, `install`,
   `launch`, `io <device> screenshot`, on a device made for the trial (`simctl create`)
   and deleted after it, and never `open -a Simulator`. Nothing there can be touched from

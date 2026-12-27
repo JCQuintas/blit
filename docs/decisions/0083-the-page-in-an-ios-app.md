@@ -5,7 +5,8 @@ and an iPad of iOS 26.3, started with no window and steered through the page: si
 home, playing a file and a conversion, going back, held upright and on its side. **It has
 run on no real device, and no finger has touched it**, the keyboard included. Asked for
 with "then work on ios probably?", and to what was proposed: "Start iOS and use the
-simulator".
+simulator". Since 2026-12-27 it is built from a project of Xcode's, for a device too
+(below: "A project after all").
 
 ## Which way
 
@@ -18,9 +19,10 @@ system's WKWebView. Nothing of the screens is the app's.
 
 ## Decided
 
-- **One file of Swift and no project** (`tools/package/ios/Main.swift`, `Info.plist`),
-  put together by `tools/package/ios.sh` with Xcode's compiler, as the package for
-  Android is with the SDK's tools and no Gradle.
+- **One file of Swift** (`tools/package/ios/Main.swift`, `Info.plist`), made into the
+  app by `tools/package/ios.sh`. At first with Xcode's compiler and no project, as the
+  package for Android is made with the SDK's tools and no Gradle; now from a project
+  (below).
 - **The files go by a scheme of the app's own**, `blitfin://localhost/`. A WKWebView is
   not handed `http://localhost` to answer for, as Android's is. A page under such a
   scheme counts as safe, and is still let ask a server over plain http, which a page
@@ -60,10 +62,10 @@ system's WKWebView. Nothing of the screens is the app's.
 
 ## Known to be missing
 
-- **An app for a device.** That is signed with an account of Apple's, the owner's, and
-  put on a device or sent to TestFlight from Xcode, which wants a project (and for the
-  store an icon with nothing see-through in it, in a catalog). A project was written
-  and is not in the repository: nothing could build it here (below).
+- **An app on a device.** One is built (below), signed by nobody. Signed with an
+  account of Apple's, the owner's, it goes onto a device: not tried. For TestFlight and
+  the store it also takes an icon with nothing see-through in it, which the one picture
+  is not.
 - **The keyboard.** It comes for a finger's touch only, so it never came. How the form
   stands over it (0081: laid out in the part of the page that shows) is as GPUI's side
   for a browser is written for Safari, and unseen.
@@ -101,11 +103,33 @@ dots to a point, safe (`isSecureContext`), with WebGPU, and finds `blitfinApp`.
 
 No sound was heard: the simulator ran with nobody listening.
 
-## This machine's Xcode
+## A project after all (2026-12-27)
 
-Xcode 27.2 here has not finished its first launch: the simulator's framework is 1051
-where it wants 1174. Until it has (`sudo xcodebuild -runFirstLaunch`, with the owner's
-password), `xcodebuild` builds no project, `actool` compiles no icons, and `xcrun
-simctl` stops at a dialog that asks for an administrator. The compiler works, which is
-why the script uses it alone, and the simulator's own tool does, asked directly:
-`/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/Resources/bin/simctl`.
+On the first day Xcode here had not finished its first launch (`sudo xcodebuild
+-runFirstLaunch`, with the owner's password): `xcodebuild` built no project, `actool`
+compiled no icons, and `xcrun simctl` stopped at a dialog that asks for an
+administrator. So the script used the compiler alone. The owner finished it ("ran the
+first launch"), and:
+
+- **The app is built from a project**, `tools/package/ios/Blitfin.xcodeproj`, written by
+  hand: one target, the one file of Swift, `Info.plist`, and by their places `target/web`,
+  the `page.js` of the app for Android, and the icon. Signing an app for a device, and
+  asking Apple for what that takes, is Xcode's to do and wants one; and one way to build
+  is less to keep than two. `tools/package/ios.sh` builds it with `xcodebuild`, with no
+  window.
+- **The icon is a catalog** the script makes under `target/` around the one picture
+  (0059), which Xcode cuts to the sizes. The project finds it there, so the script runs
+  once before the project is built from Xcode's window.
+- **`tools/package/ios.sh --device` builds for an iPhone or iPad.** With `IOS_TEAM`, the
+  team of an account Xcode is signed in to, Xcode signs it and asks Apple for what that
+  takes. Without, it is signed by nobody, which shows that it builds. No team is
+  written in the project: whoever picks one in Xcode's window keeps that out of a
+  commit.
+- What is only for trying the app (`Trial`) is in no app for a device: looked for in
+  the program built for one, and not there.
+
+Checked: the project builds for the simulator and for a device (arm64, signed by
+nobody) with no warning. The simulator's app from it, on an iPhone 17 of iOS 26.3
+with no window: the page starts safe with WebGPU, signs in to the test server, plays a
+film (854 by 480), holds the display meanwhile, and its icon is on the home screen.
+**Signing was not tried**, nor a device: both take the owner's account.

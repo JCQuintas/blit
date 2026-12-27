@@ -89,7 +89,7 @@ window, and asks it one thing: to be left, when somebody goes back from home.
 ## As an iOS app
 
 And inside an app for iPhone and iPad, in the system's WKWebView (docs/decisions/0083;
-`docs/building.md` says how it is made, and that it runs in Xcode's simulator only so
+`docs/building.md` says how it is made; it has run in Xcode's simulator only so
 far). There the files go by a scheme of the app's own, `blitfin://localhost/`, which
 counts as safe and may still ask a server over plain http. The page stands inside what
 the screen's corners and its notch leave, a finger drawn in from the left edge is its

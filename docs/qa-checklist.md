@@ -895,7 +895,8 @@ and the pretend ones ran without sound.
 ## The page in an iOS app (0083)
 
 The app ran in Xcode's simulator with no window, steered through the page. No finger has
-touched it and it has been on no device; an app for a device does not exist yet.
+touched it and it has been on no device: one for a device is built, and takes signing
+with an account of Apple's to run on one (`docs/building.md`, "iOS").
 
 - [ ] In the Simulator's own window: the app starts on the form, inside the screen's
   corners and its notch. A field touched brings the keyboard, the field stays in view
@@ -909,8 +910,9 @@ touched it and it has been on no device; an app for a device does not exist yet.
 - [ ] The display stays on while something plays, and goes off as usual otherwise.
 - [ ] Closed and opened again: still signed in.
 - [ ] On an iPad: the same, any way up.
-- [ ] On a real iPhone, once there is an app for one: the system asks whether the app
-  may reach the network at home, and a server there on `http://` then answers.
+- [ ] On a real iPhone, signed with a team (`docs/building.md` has the two ways): it
+  installs and starts, the system asks whether the app may reach the network at home,
+  and a server there on `http://` then answers.
 
 ## A remote control reaches everything (0081)
 

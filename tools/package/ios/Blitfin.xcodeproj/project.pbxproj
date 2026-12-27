@@ -1,0 +1,223 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		B11F00000000000000000101 /* Main.swift in Sources */ = {isa = PBXBuildFile; fileRef = B11F00000000000000000001 /* Main.swift */; };
+		B11F00000000000000000103 /* web in Resources */ = {isa = PBXBuildFile; fileRef = B11F00000000000000000003 /* web */; };
+		B11F00000000000000000104 /* page.js in Resources */ = {isa = PBXBuildFile; fileRef = B11F00000000000000000004 /* page.js */; };
+		B11F00000000000000000105 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B11F00000000000000000005 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		B11F00000000000000000001 /* Main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Main.swift; sourceTree = "<group>"; };
+		B11F00000000000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B11F00000000000000000003 /* web */ = {isa = PBXFileReference; lastKnownFileType = folder; name = web; path = ../../../target/web; sourceTree = SOURCE_ROOT; };
+		B11F00000000000000000004 /* page.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = page.js; path = ../android/page.js; sourceTree = SOURCE_ROOT; };
+		B11F00000000000000000005 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = ../../../target/package/ios/Assets.xcassets; sourceTree = SOURCE_ROOT; };
+		B11F00000000000000000006 /* Blitfin.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Blitfin.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		B11F00000000000000000201 = {
+			isa = PBXGroup;
+			children = (
+				B11F00000000000000000001 /* Main.swift */,
+				B11F00000000000000000002 /* Info.plist */,
+				B11F00000000000000000203 /* From elsewhere */,
+				B11F00000000000000000202 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		B11F00000000000000000202 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B11F00000000000000000006 /* Blitfin.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		B11F00000000000000000203 /* From elsewhere */ = {
+			isa = PBXGroup;
+			children = (
+				B11F00000000000000000003 /* web */,
+				B11F00000000000000000004 /* page.js */,
+				B11F00000000000000000005 /* Assets.xcassets */,
+			);
+			name = "From elsewhere";
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		B11F00000000000000000301 /* Blitfin */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B11F00000000000000000502 /* Build configuration list for PBXNativeTarget "Blitfin" */;
+			buildPhases = (
+				B11F00000000000000000401 /* Sources */,
+				B11F00000000000000000402 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Blitfin;
+			productName = Blitfin;
+			productReference = B11F00000000000000000006 /* Blitfin.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		B11F00000000000000000302 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2720;
+			};
+			buildConfigurationList = B11F00000000000000000501 /* Build configuration list for PBXProject "Blitfin" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = B11F00000000000000000201;
+			productRefGroup = B11F00000000000000000202 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				B11F00000000000000000301 /* Blitfin */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		B11F00000000000000000402 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B11F00000000000000000103 /* web in Resources */,
+				B11F00000000000000000104 /* page.js in Resources */,
+				B11F00000000000000000105 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		B11F00000000000000000401 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B11F00000000000000000101 /* Main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		B11F00000000000000000601 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		B11F00000000000000000602 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		B11F00000000000000000603 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 0;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.jcquintas.blitfin;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		B11F00000000000000000604 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 0;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.jcquintas.blitfin;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		B11F00000000000000000501 /* Build configuration list for PBXProject "Blitfin" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B11F00000000000000000601 /* Debug */,
+				B11F00000000000000000602 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B11F00000000000000000502 /* Build configuration list for PBXNativeTarget "Blitfin" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B11F00000000000000000603 /* Debug */,
+				B11F00000000000000000604 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = B11F00000000000000000302 /* Project object */;
+}

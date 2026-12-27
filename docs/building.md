@@ -208,17 +208,33 @@ without one.
 
 ## iOS
 
-Blitfin's page goes into an iOS app too, for iPhone and iPad (docs/decisions/0083), with
-Xcode's compiler and no project:
+Blitfin's page goes into an iOS app too, for iPhone and iPad (docs/decisions/0083), from
+a project of Xcode's that the script builds with no window
+(`tools/package/ios/Blitfin.xcodeproj`):
 
 ```sh
 web/build.sh
 tools/package/ios.sh          # target/package/ios/Blitfin.app, for Xcode's simulator
+tools/package/ios.sh --device # the same for an iPhone or iPad, signed by nobody
 ```
 
-It needs Xcode. The app is for the simulator only: one for a device is signed with an
-account of Apple's, which this does not do. To try it with no window (a device of its
-own for the trial; `simctl list devicetypes` and `runtimes` say what there is):
+It needs Xcode, with its first launch finished (`sudo xcodebuild -runFirstLaunch`).
+
+An app runs on a device only when signed with an account of Apple's, which nobody here
+has tried. Two ways, both after `tools/package/ios.sh` ran once (it makes the icon the
+project looks for) and with the account signed in to Xcode (Settings, Accounts):
+
+- In Xcode's window: `open tools/package/ios/Blitfin.xcodeproj`, the target "Blitfin",
+  "Signing & Capabilities", pick the team; then the device at the top, and Run. Xcode
+  writes the team into the project: keep that out of a commit.
+- From a command line: `IOS_TEAM=<the team's ten letters and digits>
+  tools/package/ios.sh --device`, then `xcrun devicectl device install app --device
+  <the device's name> target/package/ios/Blitfin.app`.
+
+The device has to allow it first (Settings, Privacy & Security, Developer Mode).
+
+To try the simulator's app with no window (a device of its own for the trial; `simctl
+list devicetypes` and `runtimes` say what there is):
 
 ```sh
 device=$(xcrun simctl create blitfin-try "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-26-3)
@@ -238,9 +254,7 @@ page complains of goes to `tmp/page.log`, and `blitfinTrial.wide(true)` in the p
 turns the device on its side.
 
 Where Xcode has not finished its first launch, `xcrun simctl` stops and asks for an
-administrator: `sudo xcodebuild -runFirstLaunch` finishes it. The simulator's own tool
-does without, asked directly:
-`/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/Resources/bin/simctl`.
+administrator, and the project does not build.
 
 ## Before a commit
 

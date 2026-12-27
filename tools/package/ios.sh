@@ -1,51 +1,55 @@
 #!/usr/bin/env bash
 # Makes Blitfin's page into an iOS app (docs/decisions/0083): target/web inside an app that
 # shows it in the system's WKWebView, for iPhone and iPad.
-# usage: web/build.sh && tools/package/ios.sh      into target/package/ios/Blitfin.app
-# Needs Xcode, so a Mac. With Xcode's compiler and nothing else of it, and no project: the
-# app is one file of Swift and the page's files beside it.
-# The app this makes runs in Xcode's simulator and on nothing else: one for a device is
-# signed with an account of Apple's, which is the owner's and not done here.
+# usage: web/build.sh && tools/package/ios.sh      for Xcode's simulator
+#        tools/package/ios.sh --device             for an iPhone or iPad
+# Either into target/package/ios/Blitfin.app. Needs Xcode, so a Mac, and builds the
+# project beside the app's one file of Swift (tools/package/ios/Blitfin.xcodeproj).
+# An app for a device runs on one only when signed with an account of Apple's: IOS_TEAM
+# says which team's (its ten letters and digits, of an account Xcode is signed in to).
+# Without it the app is signed by nobody, which shows that it builds and runs nowhere.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 [ -f target/web/index.html ] || { echo "the page is not built: web/build.sh" >&2; exit 1; }
-sdk="$(xcrun --sdk iphonesimulator --show-sdk-path 2>/dev/null)" || { echo "no Xcode with an iOS SDK" >&2; exit 1; }
+xcodebuild -version >/dev/null 2>&1 || { echo "no Xcode" >&2; exit 1; }
 
-from=tools/package/ios
+kind=iphonesimulator
+where="Xcode's simulator"
+signing=()
+if [ "${1:-}" = --device ]; then
+  kind=iphoneos
+  if [ -n "${IOS_TEAM:-}" ]; then
+    where="a device, signed by team $IOS_TEAM"
+    # Xcode asks Apple for what the signing takes, as it does from its own window.
+    signing=(DEVELOPMENT_TEAM="$IOS_TEAM" -allowProvisioningUpdates)
+  else
+    where="a device, signed by nobody: it runs nowhere"
+    signing=(CODE_SIGNING_ALLOWED=NO)
+  fi
+fi
+
 out=target/package/ios
-app="$out/Blitfin.app"
-least=16.0
 version="$(node -p "require('./package.json').version")"
 # The number Apple tells one build of a version from the next by: the same one the
 # package for Android has.
 code="$(node -p "const [a, b, c] = require('./package.json').version.split('.').map(Number); a * 10000 + b * 100 + c")"
 
+# The icon is the one picture every package takes its own from (docs/decisions/0059):
+# what the project compiles is made here, around that picture.
+icons="$out/Assets.xcassets/AppIcon.appiconset"
+mkdir -p "$icons"
+cp tools/package/icons/blitfin.png "$icons/icon.png"
+echo '{"info":{"author":"xcode","version":1}}' > "$out/Assets.xcassets/Contents.json"
+echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' > "$icons/Contents.json"
+
+xcodebuild -quiet -project tools/package/ios/Blitfin.xcodeproj -target Blitfin \
+  -configuration Release -sdk "$kind" \
+  SYMROOT="$PWD/$out/build" OBJROOT="$PWD/$out/build/parts" \
+  MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$code" ${signing[@]+"${signing[@]}"} build
+
+app="$out/Blitfin.app"
 rm -rf "$app"
-mkdir -p "$app"
-# For the processor of the machine it is built on, which is the simulator's too.
-xcrun --sdk iphonesimulator swiftc -O -swift-version 5 -parse-as-library -module-name Blitfin \
-  -sdk "$sdk" -target "$(uname -m)-apple-ios$least-simulator" -o "$app/Blitfin" "$from/Main.swift"
-
-cp -R target/web "$app/web"
-# What stands in for a browser's hold on the display is the same in both apps.
-cp tools/package/android/page.js "$app/page.js"
-# The icon is the one picture every package takes its own from (docs/decisions/0059).
-icon() { sips -z "$1" "$1" tools/package/icons/blitfin.png --out "$app/$2" >/dev/null; }
-icon 120 'AppIcon60x60@2x.png'
-icon 180 'AppIcon60x60@3x.png'
-icon 152 'AppIcon76x76@2x~ipad.png'
-icon 167 'AppIcon83.5x83.5@2x~ipad.png'
-
-cp "$from/Info.plist" "$app/Info.plist"
-set_key() { /usr/libexec/PlistBuddy -c "$1" "$app/Info.plist"; }
-set_key "Set :CFBundleShortVersionString $version"
-set_key "Set :CFBundleVersion $code"
-set_key "Set :MinimumOSVersion $least"
-set_key "Add :CFBundleSupportedPlatforms array"
-set_key "Add :CFBundleSupportedPlatforms:0 string iPhoneSimulator"
-# Signed by nobody, which is all a simulator asks for.
-codesign --force --sign - "$app" 2>/dev/null
-
-printf '%s: %s, version %s (%s), for the simulator of iOS %s and later\n' "$app" \
-  "$(du -sh "$app" | cut -f1 | tr -d ' ')" "$version" "$code" "$least"
+cp -R "$out/build/Release-$kind/Blitfin.app" "$app"
+printf '%s: %s, version %s (%s), for %s\n' "$app" \
+  "$(du -sh "$app" | cut -f1 | tr -d ' ')" "$version" "$code" "$where"

@@ -4,3 +4,7 @@ node_modules/
 __pycache__/
 
 .impeccable/
+
+# What Xcode keeps of whoever opened the project.
+xcuserdata/
+*.xcodeproj/project.xcworkspace/
