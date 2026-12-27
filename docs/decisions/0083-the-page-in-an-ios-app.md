@@ -135,3 +135,35 @@ nobody) with no warning. The simulator's app from it, on an iPhone 17 of iOS 26.
 with no window: the page starts safe with WebGPU, signs in to the test server, plays a
 film (854 by 480), holds the display meanwhile, and its icon is on the home screen.
 **Signing was not tried**, nor a device: both take the owner's account.
+
+## A page whose process ended (2026-12-27)
+
+Found while trying 0086: the app, put on the simulated iPhone anew and started, showed
+its ground and nothing else, and stayed so until it was closed and started again. The
+simulator's log said why: the process WebKit runs the page in had ended ("process
+crashed and the client did not handle it, not reloading"), and a web view whose process
+ended shows nothing until it is told to load again. The crash was in the system's own
+engine (JavaScriptCore, as it filled a table of the page's WebAssembly; a check of a
+pointer), three times within three seconds on one start, once on another, and then not:
+nothing of the page's.
+
+A device does the same far more often for another reason: iOS ends the page's process
+of an app that is not in front when it wants the memory, and whoever comes back finds
+an empty screen.
+
+- **The app starts the page again** when it is told the process ended
+  (`webViewWebContentProcessDidTerminate`): from its beginning, which is home for
+  somebody signed in, since the page keeps that. What the page had asked of the app is
+  let go first: the display kept on, the screen on its side (0085).
+- **Five times within a minute and it is left alone**, as before: a page that fails
+  every time is not started for ever.
+- What played is not gone back to. The server knows where it stopped, and home has it
+  under "Continue watching".
+
+The Android app is not changed: a WebView whose process ends takes the app with it
+unless the app says otherwise, and the app started again shows the page.
+
+Checked on the simulated iPhone (iOS 26.3), the app put there anew each time: before,
+the ground and nothing else, and no answer from the page; after, the page's process
+ended three times and the fourth showed home, and on the next trial once and then home.
+Not tried: the process ended by iOS for memory, which takes a device.

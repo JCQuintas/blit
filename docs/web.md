@@ -95,7 +95,7 @@ far, and a release has it as a file nobody signed, docs/decisions/0084). There t
 counts as safe and may still ask a server over plain http. The page stands inside what
 the screen's corners and its notch leave, a finger drawn in from the left edge is its
 `escape`, and the display stays on while something plays. The page finds `blitfinApp`
-there as well.
+there as well. When iOS ends the process the page runs in, the app starts the page again.
 
 In either app the player has no line for the volume: the device has keys for it. On a
 phone its bar ends in a button that turns the screen on its side, and nothing in either

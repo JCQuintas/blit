@@ -918,6 +918,8 @@ with an account of Apple's to run on one (`docs/building.md`, "iOS").
 - [ ] Turned on its side and back: the page follows, and what plays plays on.
 - [ ] The display stays on while something plays, and goes off as usual otherwise.
 - [ ] Closed and opened again: still signed in.
+- [ ] Left behind other apps that take much memory (a game, the camera) for a while,
+  and come back to: the page, from home if iOS had ended it, and not an empty screen.
 - [ ] On an iPad: the same, any way up.
 - [ ] On a real iPhone, signed with a team (`docs/building.md` has the two ways): it
   installs and starts, the system asks whether the app may reach the network at home,

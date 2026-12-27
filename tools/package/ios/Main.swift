@@ -77,6 +77,8 @@ final class Page: UIViewController, WKURLSchemeHandler, WKScriptMessageHandler,
     /// its side is the only way the screen stands, however the iPhone is held and
     /// whether or not it is kept from turning.
     private var turned = false
+    /// When the page's process ended of late.
+    private var ended: [Date] = []
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
@@ -146,10 +148,17 @@ final class Page: UIViewController, WKURLSchemeHandler, WKScriptMessageHandler,
         back.edges = .left
         view.addGestureRecognizer(back)
 
+        #if targetEnvironment(simulator)
+            Trial.listen(to: web)
+        #endif
+        load()
+    }
+
+    /// Shows the page from its beginning.
+    private func load() {
         var address = home + "index.html"
         #if targetEnvironment(simulator)
             address += Trial.query
-            Trial.listen(to: web)
         #endif
         if let address = URL(string: address) {
             web.load(URLRequest(url: address))
@@ -215,6 +224,32 @@ final class Page: UIViewController, WKURLSchemeHandler, WKScriptMessageHandler,
         decisionHandler(action.request.url?.scheme == scheme ? .allow : .cancel)
     }
 
+    /// iOS ends the page's process when it is short of memory, mostly while the app is
+    /// not in front, and the system's engine failing ends it too (seen in the simulator
+    /// as the page's program was set up, three times in a row and not a fourth). Its
+    /// place would stay empty: the page starts again, and what it had asked of the app
+    /// is let go. One that ended five times within a minute is left alone.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        UIApplication.shared.isIdleTimerDisabled = false
+        turn(false)
+        ended = ended.filter { $0.timeIntervalSinceNow > -60 } + [Date()]
+        if ended.count <= 5 { load() }
+    }
+
+    /// Stands the screen on its side for what plays, or lets it stand as it is held.
+    private func turn(_ wide: Bool) {
+        guard wide != turned else { return }
+        turned = wide
+        // On its side is then the only way it may stand, and it goes there by itself.
+        setNeedsUpdateOfSupportedInterfaceOrientations()
+        // Back, it would stay as it is, a way it may still stand: upright is asked
+        // for, and whoever holds it otherwise turns it from there.
+        if !wide {
+            view.window?.windowScene?.requestGeometryUpdate(
+                .iOS(interfaceOrientations: .portrait))
+        }
+    }
+
     // What the page asks of the app.
 
     func userContentController(
@@ -225,17 +260,7 @@ final class Page: UIViewController, WKURLSchemeHandler, WKScriptMessageHandler,
         if let awake = said["awake"] as? Bool {
             UIApplication.shared.isIdleTimerDisabled = awake
         }
-        if let wide = said["turn"] as? Bool {
-            turned = wide
-            // On its side is then the only way it may stand, and it goes there by itself.
-            setNeedsUpdateOfSupportedInterfaceOrientations()
-            // Back, it would stay as it is, a way it may still stand: upright is asked
-            // for, and whoever holds it otherwise turns it from there.
-            if !wide {
-                view.window?.windowScene?.requestGeometryUpdate(
-                    .iOS(interfaceOrientations: .portrait))
-            }
-        }
+        if let wide = said["turn"] as? Bool { turn(wide) }
         #if targetEnvironment(simulator)
             if let line = said["log"] as? String { Trial.note(line) }
             if said["awake"] != nil {
