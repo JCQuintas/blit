@@ -534,12 +534,12 @@ function signin(_, state) {
   </div>`;
 }
 
-const code = () => el`<div class="whos">
+const code = (id, state) => el`<div class="whos">
   <div class="brand">${lockup("blitfin")}</div>
   <div style="text-align:center;display:grid;gap:.5rem"><h1>Enter this code</h1>
     <p class="soft" style="max-width:26rem">On a device that is signed in to ${SERVER.name}: Settings, then Quick Connect. This screen goes on by itself.</p></div>
-  <div class="digits num">${[..."482913"].map((digit) => `<b>${digit}</b>`)}</div>
-  <div class="loading">${mark("blitfin", 1.75)}</div>
+  <div class="digits num">${[...(state === "asking" ? "      " : "482913")].map((digit) => `<b>${digit}</b>`)}</div>
+  <div class="loading">${mark("blitfin", 1.75)}<span class="quiet">${state === "asking" ? `Asking ${SERVER.name} for a code` : "Waiting to be let in"}</span></div>
   <a class="btn plain" href="#/signin" data-f data-first>Give up</a>
 </div>`;
 
@@ -638,7 +638,7 @@ const INDEX = [
   ["home?leave", "Home · signing out"], ["home?loading", "Home · waiting"], ["home?together", "Home · watch together"], ["home?group", "Home · in a group"], ["home?add", "Home · adding to what a group plays"], ["library", "A library"], ["library?menu", "A library · more"], ["library?filter", "A library · filter"],
   ["library?genre", "A library · genres"], ["library?sort", "A library · sort"], ["library?letter", "A library · letters"], ["library?narrowed", "A library · narrowed"],
   ["item/quiet-orbit", "A film's page"], ["item/harbor-lights", "A series' page"], ["search", "Search"], ["search?none", "Search · nothing found"], ["settings", "Settings"], ["settings?list", "Settings · all a row can be"], ["settings?pad", "Settings · a controller"], ["settings?subtitles", "Settings · subtitles"], ["settings?general", "Settings · general"],
-  ["server", "Choose a server"], ["who", "Who is watching"], ["signin", "Sign in"], ["signin?board", "Sign in · a controller types"], ["code", "Sign in · by a code"],
+  ["server", "Choose a server"], ["who", "Who is watching"], ["signin", "Sign in"], ["signin?board", "Sign in · a controller types"], ["code", "Sign in · by a code"], ["code?asking", "Sign in · a code asked for"],
   ["The player", null], ["player", "Playing"], ["player?paused", "Paused"], ["player?peek", "Seeking"], ["player?audio", "Audio"],
   ["player?subtitles", "Subtitles"], ["player?options", "Options"], ["player?quality", "Options · quality"], ["player?speed", "Options · speed"], ["player?look", "Options · subtitle appearance"], ["player?skip", "Skip intro"], ["player?next", "What is next"], ["player?group", "Watching together"],
   ["Blit", null], ["blit", "Start"], ["blit?held", "Start · a file held over it"], ["blit?pad", "Start · a controller"], ["files", "A folder"], ["blit-settings", "Settings"], ["blit-settings?general", "Settings · general"],

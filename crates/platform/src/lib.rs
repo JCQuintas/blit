@@ -1,7 +1,8 @@
 //! What the app needs from the operating system or the browser, behind interfaces that both can
 //! implement. So far: storage, keeping the display awake, the system's place for what
-//! plays, and which disks there are.
+//! plays, which disks there are, and a browser's own way back.
 
+pub mod back;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod disks;
 #[cfg(target_arch = "wasm32")]

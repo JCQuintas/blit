@@ -48,6 +48,10 @@ const SETTINGS_KEY: &str = if cfg!(target_os = "macos") {
 
 /// The key context of that screen.
 const FAILED: &str = "Failed";
+/// How often at most the key that goes back is pressed for one going back of a browser's,
+/// and how long after one the next comes.
+const BACK_PRESSES: usize = 8;
+const BACK_APART: Duration = Duration::from_millis(80);
 
 enum Screen {
     Connecting,
@@ -186,7 +190,54 @@ impl Root {
             failed: cx.focus_handle(),
         };
         this.connect(args, window, cx);
+        // A browser's own way back goes back in here (docs/decisions/0089): the key for
+        // it once for each step, and no more often than could be steps, since a press may
+        // only put away what no step was counted for.
+        let (went, mut heard) = mpsc::unbounded();
+        platform::back::hear(move |to| {
+            let _ = went.unbounded_send(to);
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(to) = heard.next().await {
+                for _ in 0..BACK_PRESSES {
+                    let pressed = cx.update(|window, cx| {
+                        let deeper = this
+                            .read_with(cx, |this, cx| this.depth(cx) > to)
+                            .unwrap_or(false);
+                        if let (true, Ok(key)) = (deeper, Keystroke::parse("escape")) {
+                            window.dispatch_keystroke(key, cx);
+                        }
+                        deeper
+                    });
+                    if !pressed.unwrap_or(false) {
+                        break;
+                    }
+                    // What a press brings about may take a moment: the player hears
+                    // from the browser that the whole screen is no longer its own.
+                    cx.background_executor().timer(BACK_APART).await;
+                }
+                // Where that ended up, should it be elsewhere: forward leads nowhere.
+                let _ = this.read_with(cx, |this, cx| platform::back::deep(this.depth(cx)));
+            }
+        })
+        .detach();
         this
+    }
+
+    /// How many steps in from its first screen the user is: what a browser's own way
+    /// back goes through one at a time (docs/decisions/0089).
+    fn depth(&self, cx: &App) -> usize {
+        let grid = || {
+            let browse = self.browse.as_ref();
+            browse.map_or(0, |(browse, _)| browse.read(cx).depth())
+        };
+        match &self.screen {
+            Screen::SigningIn { form, .. } => form.read(cx).depth(),
+            Screen::Browsing => grid(),
+            Screen::Settings { view, .. } => grid() + 1 + view.read(cx).depth(),
+            Screen::Playing { .. } => grid() + 1,
+            Screen::Connecting | Screen::SigningOut | Screen::Failed(_) => 0,
+        }
     }
 
     /// Signs in as `args` say and goes on from there: to what the command line asked to be
@@ -1168,6 +1219,8 @@ impl Render for Root {
             _ => false,
         };
         size::fit(window, tall, cx);
+        // A browser's history is as deep as the user is in here.
+        platform::back::deep(self.depth(cx));
         // What is waited for: the mark, building itself, and under it what for.
         let line = |text: String, colour: u32| {
             div()

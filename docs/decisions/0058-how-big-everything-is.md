@@ -32,7 +32,8 @@ chosen size, if not, then size controls it".
   the window's width over 640 or its height over 360, whichever is less, and never for
   less than 1: a step picked for a television does not leave a window on a desk with one
   card and half a list. The form to sign in, and any screen while the on-screen keys are
-  up, count the height over 520: so much they take.
+  up, count the height over 520: so much they take. (A window under 640 wide, a phone
+  held upright, has a rule of its own since: docs/decisions/0089.)
 - **A screen writes no pixels for a length.** It writes `app::size::sized(points)`, which
   grows with the step, and the root of a window calls `app::size::fit` as it draws, which
   sets what the framework's own unit is. Arithmetic on the window's size divides by

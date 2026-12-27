@@ -86,7 +86,8 @@ more drawing when that changes.
 - **A library's head** in a narrow window ends in two signs, the filter's on Volt Wash
   while something narrows, and says how many it has under its name. Both stay in the
   list under the face as well: the keys and a controller get to them there.
-- **A grid of wide pictures** is two across in a narrow window, and no more.
+- **A grid of wide pictures** is two across in a narrow window, and no more. (A list
+  downward since: docs/decisions/0089.)
 - **A list that came up from the bar** has the Veil over the rest.
 - **The bar's names** are 12 points, the smallest the type has, and the face is as big
   as the signs beside it.
@@ -96,7 +97,8 @@ they shared a class with the player's lists. They have their own now.
 
 ## Not taken
 
-Each is something the review found, left for the owner to ask for:
+Each is something the review found, left for the owner to ask for. The first, the
+second and the fourth were asked for next: docs/decisions/0089.
 
 - **A browser's own back** in a phone's browser leaves the page. It takes an entry in
   the browser's history for each level and each open list: a piece of work of its own.

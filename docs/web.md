@@ -104,8 +104,15 @@ window, in an app or in a browser, and the screens are laid out for one
 (docs/decisions/0086), with the bar along the bottom. Under a finger nothing is selected:
 the white line and the lit row are for the keys, a controller and a pointer
 (docs/decisions/0087), and in the player a touch on the picture brings the controls
-without pausing (docs/decisions/0088). A browser's own way back still leaves the page:
-nothing here writes its history yet.
+without pausing (docs/decisions/0088).
+
+A browser's own way back, its button or a phone's edge, goes back in Blitfin
+(docs/decisions/0089; `crates/platform/src/back.rs`): the page puts a place into the
+browser's history for each step in from the first screen, all under the one address,
+and presses the key that goes back when the browser goes back one. From the first
+screen it leaves the page, as it should. Forward leads nowhere. A browser without a
+window has no such button: `js:history.back()` among `look.mjs`'s steps is what there
+is, and `js:history.state` says how many steps in the browser has the page (`blitfin`).
 
 ## What the address can say
 

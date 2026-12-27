@@ -40,6 +40,12 @@ const LEAST_TALL: f32 = 520.;
 /// it there, and what stood side by side stands one under the other.
 pub const NARROW: f32 = 640.;
 
+/// The least a narrow window's screens are laid out for (tried at 280), and how many times
+/// as big the last step draws them at most. Their cards go by the window's width, so it is
+/// what is written and what is pressed that grows.
+const LEAST_NARROW: f32 = 300.;
+const MOST_NARROW: f32 = 1.5;
+
 /// How far from the edges of a window `width` wide a screen begins. A narrow one has
 /// none to spare.
 pub fn edge(width: f32) -> f32 {
@@ -183,10 +189,25 @@ pub fn after(step: usize) -> usize {
 /// draws.
 pub fn fit(window: &mut Window, tall: bool, cx: &App) {
     let size = window.viewport_size();
-    let high = if tall { LEAST_TALL } else { LEAST.1 };
-    let room = (f32::from(size.width) / LEAST.0).min(f32::from(size.height) / high);
-    let times = SCREEN[picked(cx).screen.min(STEPS - 1)].min(room).max(1.);
+    let (width, height) = (f32::from(size.width), f32::from(size.height));
+    let times = scale(picked(cx).screen, width, height, tall);
     window.set_rem_size(px(UNIT * times));
+}
+
+/// How many times as big as at first a window `width` by `height` draws at `step`.
+fn scale(step: usize, width: f32, height: f32, tall: bool) -> f32 {
+    let step = step.min(STEPS - 1);
+    // A narrow window, a phone held upright, has no room for a television's steps and
+    // is laid out for less than the least window: its steps are spread over the room it
+    // has, so that each of them does something there. By its width alone: a phone's
+    // keyboard takes of its height, and nothing is to shrink while somebody types.
+    if width < NARROW {
+        let room = (width / LEAST_NARROW).clamp(1., MOST_NARROW);
+        return 1. + (room - 1.) * step as f32 / (STEPS - 1) as f32;
+    }
+    let high = if tall { LEAST_TALL } else { LEAST.1 };
+    let room = (width / LEAST.0).min(height / high);
+    SCREEN[step].min(room).max(1.)
 }
 
 /// A length that grows with the step: `points` pixels at the first.
@@ -318,10 +339,41 @@ mod tests {
             fit(window, true, cx);
             assert!((times(window) - 540. / LEAST_TALL).abs() < 1e-4);
         });
-        window.simulate_resize(gpui::size(px(400.), px(300.)));
+        // A narrow one has no room at the first step only.
+        window.simulate_resize(gpui::size(px(300.), px(300.)));
         window.update(|window, cx| {
             fit(window, true, cx);
             assert_eq!(times(window), 1.);
         });
+    }
+
+    #[test]
+    fn every_step_does_something_in_a_narrow_window() {
+        // A phone held upright: each step bigger than the one before, the last as big as
+        // leaves the screens the least they are laid out for.
+        for width in [360., 412., 430.] {
+            let steps: Vec<f32> = (0..STEPS)
+                .map(|step| scale(step, width, 915., false))
+                .collect();
+            assert_eq!(steps[0], 1.);
+            assert!(
+                steps.windows(2).all(|pair| pair[1] > pair[0] + 0.01),
+                "{steps:?}"
+            );
+            assert!(
+                (width / steps[STEPS - 1] - LEAST_NARROW).abs() < 0.01,
+                "{width}"
+            );
+        }
+        // Whatever its height, and whether a form is on it: a keyboard takes of both.
+        assert_eq!(scale(5, 412., 400., true), scale(5, 412., 915., false));
+        // No bigger than half as big again, however near to wide; and a window too
+        // narrow for any of it draws as at first.
+        assert_eq!(scale(5, 639., 800., false), MOST_NARROW);
+        assert_eq!(scale(5, 280., 600., false), 1.);
+        // A wide one goes by the steps themselves, as far as it has room.
+        assert_eq!(scale(5, 1920., 1080., false), 3.);
+        assert_eq!(scale(5, 960., 540., false), 1.5);
+        assert_eq!(scale(5, 640., 360., false), 1.);
     }
 }

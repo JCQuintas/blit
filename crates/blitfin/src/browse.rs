@@ -242,37 +242,32 @@ impl Shape {
         self.height * wider + 6. + NAME_HEIGHT + GAP
     }
 
+    /// Whether cards of this shape stand one under the other in a window `width` wide,
+    /// each a small picture with its words beside it: the wide ones in a narrow window, a
+    /// phone held upright, where a picture as wide as the screen leaves room for three
+    /// of them and two side by side for no words (docs/decisions/0089).
+    fn listed(self, width: f32) -> bool {
+        width < NARROW && self == WIDE
+    }
+
     /// How many times as big the cards of a row of `columns` are drawn in a window `width`
     /// wide, so that the row ends as far from the right edge as it begins from the left.
     fn wider(self, width: f32, columns: usize) -> f32 {
-        let gaps = columns.saturating_sub(1) as f32 * GAP;
-        ((width - 2. * edge(width) - gaps) / columns.max(1) as f32 / self.width)
-            .max(self.least(width))
-    }
-
-    /// How small a card of a grid may be drawn, of its shape, for one more to fit: in a
-    /// narrow window smaller, so that a phone held upright has three posters across, and
-    /// two wide ones, not one as wide as the screen.
-    fn least(self, width: f32) -> f32 {
-        if width >= NARROW {
-            1.
-        } else if self == WIDE {
-            0.5
-        } else {
-            0.85
+        // In a list a card's picture is as wide as a list's are, whatever the window.
+        if self.listed(width) {
+            return LIST_PICTURE / self.width;
         }
+        let gaps = columns.saturating_sub(1) as f32 * GAP;
+        ((width - 2. * edge(width) - gaps) / columns.max(1) as f32 / self.width).max(least(width))
     }
 
     /// How many cards fit side by side in a window `width` wide. Never none.
     fn columns(self, width: f32) -> usize {
-        let room = width - 2. * edge(width) + GAP;
-        let columns = ((room / (self.width * self.least(width) + GAP)).floor() as usize).max(1);
-        // Of wide ones a narrow window has two across, and no more.
-        if width < NARROW && self == WIDE {
-            columns.min(2)
-        } else {
-            columns
+        if self.listed(width) {
+            return 1;
         }
+        let room = width - 2. * edge(width) + GAP;
+        ((room / (self.width * least(width) + GAP)).floor() as usize).max(1)
     }
 
     /// How many times as big a card of a row that goes sideways is drawn in a window
@@ -291,6 +286,16 @@ impl Shape {
     }
 }
 
+/// How small a card of a grid may be drawn, of its shape, for one more to fit: in a narrow
+/// window somewhat smaller, so that a phone held upright has three posters across.
+fn least(width: f32) -> f32 {
+    if width < NARROW { 0.85 } else { 1. }
+}
+
+/// How wide the picture of a card is that has its words beside it, in a list downward,
+/// and how high such a card's row is in a grid.
+const LIST_PICTURE: f32 = 128.;
+const LIST_ROW: f32 = 88.;
 /// Room for two lines of a name, each this high.
 const NAME_HEIGHT: f32 = 2. * NAME_LINE;
 const NAME_LINE: f32 = 20.;
@@ -433,15 +438,16 @@ fn picture_of(item: &MediaItem, shape: Shape) -> Option<(&ItemImage, ImageKind)>
             .map(|primary| (primary, ImageKind::Primary)))
 }
 
-/// The cards as they are laid out: each section's in rows of `columns`. Sections are given by
-/// how many cards they have; what comes back is which cards each row holds.
-fn rows(sections: &[usize], columns: usize) -> Vec<Range<usize>> {
+/// The cards as they are laid out, for the keys to go through. Each section is given by
+/// how many cards it has and how many of them stand in a row; what comes back is which
+/// cards each row holds.
+fn rows_by(sections: &[(usize, usize)]) -> Vec<Range<usize>> {
     let mut rows = Vec::new();
     let mut first = 0;
-    for count in sections {
+    for (count, columns) in sections {
         let end = first + count;
         while first < end {
-            let next = first.saturating_add(columns).min(end);
+            let next = first.saturating_add(*columns).min(end);
             rows.push(first..next);
             first = next;
         }
@@ -2701,6 +2707,19 @@ impl Browse {
         self.pictured() || self.level().search.is_some()
     }
 
+    /// Whether the section of a page that begins with the card `first` is a list
+    /// downward, not a row that goes sideways: its episodes, in a narrow window.
+    fn lists(&self, first: usize) -> bool {
+        let episodes = |item: &MediaItem| item.kind == ItemKind::Episode;
+        self.narrow && self.level().about.is_some() && self.card_item(first).is_some_and(episodes)
+    }
+
+    /// Whether the card at `index` is in such a list.
+    fn in_list(&self, index: usize) -> bool {
+        self.place(index)
+            .is_some_and(|(_, at)| self.lists(index - at))
+    }
+
     /// Whether where the user is begins with a picture across the window, under the bar:
     /// home and a page.
     fn pictured(&self) -> bool {
@@ -3170,7 +3189,9 @@ impl Browse {
             if self.at_home() {
                 let child = if section == 0 { 0 } else { section + 1 };
                 self.home_scroll.scroll_to_item(child);
-            } else {
+            } else if !self.in_list(selected) {
+                // A list is higher than the window: its row is brought into view as
+                // the selection is, in `reveal_selected`.
                 self.level().page_scroll.scroll_to_item(section);
             }
             self.reveal = true;
@@ -3211,6 +3232,10 @@ impl Browse {
             return cx.notify();
         }
         let selected = self.level().selected;
+        // A list has no left and no right.
+        if self.in_list(selected) {
+            return;
+        }
         let target = selected.saturating_add_signed(by);
         // A row that goes sideways ends where its section does.
         let section = |index| self.place(index).map(|(section, _)| section);
@@ -3241,14 +3266,23 @@ impl Browse {
         if self.leave_field(cx) {
             return;
         }
-        let counts: Vec<usize> = self.sections().iter().map(|(_, count)| *count).collect();
-        // A row that goes sideways has all of its section.
-        let columns = if self.in_rows() {
-            usize::MAX
-        } else {
-            self.columns
-        };
-        let rows = rows(&counts, columns);
+        // A row that goes sideways has all of its section, and a list one card to a row.
+        let in_rows = self.in_rows();
+        let mut first = 0;
+        let sections: Vec<(usize, usize)> = self
+            .sections()
+            .iter()
+            .map(|(_, count)| {
+                let columns = match (in_rows, self.lists(first)) {
+                    (false, _) => self.columns,
+                    (true, true) => 1,
+                    (true, false) => usize::MAX,
+                };
+                first += count;
+                (*count, columns)
+            })
+            .collect();
+        let rows = rows_by(&sections);
         match vertical(&rows, self.level().selected, down) {
             Some(target) => self.select(target, cx),
             // Up from the first row of what was found is the field again.
@@ -3955,6 +3989,12 @@ impl Browse {
         }
     }
 
+    /// How many steps in from home the user is: a level for each, and one for a list that
+    /// is open. What a browser's own way back counts (docs/decisions/0089).
+    pub(crate) fn depth(&self) -> usize {
+        self.levels.len() - 1 + usize::from(self.choice.is_some())
+    }
+
     /// Back up one level. From home there is none: an app the page is shown in is told.
     fn back(&mut self, cx: &mut Context<Self>) {
         // A list that is open goes first, then the keys from the bar to where they were.
@@ -4112,6 +4152,20 @@ impl Browse {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
+        self.card_as(index, shape, wider, false, window, cx)
+    }
+
+    /// A card, its words under its picture, or `beside` it in a list downward: there it
+    /// is as wide as the list, and says how long it is and what it is about as well.
+    fn card_as(
+        &mut self,
+        index: usize,
+        shape: Shape,
+        wider: f32,
+        beside: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
         let picture = self
             .want_picture(index, shape, wider, window, cx)
             .and_then(|key| self.pictures.get(&key));
@@ -4125,6 +4179,12 @@ impl Browse {
             index == self.level().selected && !in_box && self.on_bar.is_none() && self.selecting;
         let (progress, played) = (progress(item), item.user_data.played);
         let favourite = item.user_data.favorite;
+        // For a list: how long it is, and what it is about. Somebody's is their part.
+        let runtime = item.runtime;
+        let plot = item
+            .overview
+            .clone()
+            .filter(|_| item.kind != ItemKind::Person);
         // Away from its season, an episode says which series it is of.
         let level = self.level();
         // On its season's page it is in its season.
@@ -4293,11 +4353,6 @@ impl Browse {
             .id(("card", index))
             .debug_selector(|| format!("card-{index}"))
             .group("card")
-            .flex_none()
-            .w(sized(shape.width * wider))
-            .flex()
-            .flex_col()
-            .gap(sized(6.))
             .cursor_pointer()
             .on_hover(cx.listener(move |this, over, window, cx| {
                 this.point_at(index, *over && parts::selecting(window), cx);
@@ -4307,7 +4362,63 @@ impl Browse {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, _, _, cx| this.about(index, cx)),
-            )
+            );
+        if beside {
+            let quiet = rgb(theme::TEXT_QUIET);
+            // How long it is, then what a card says under its name.
+            let line: Vec<String> = [runtime.map(length), under].into_iter().flatten().collect();
+            let words = div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(sized(2.))
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(sized(15.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(name),
+                )
+                .children((!line.is_empty()).then(|| {
+                    div()
+                        .truncate()
+                        .text_size(sized(13.))
+                        .text_color(quiet)
+                        .child(line.join("  ·  "))
+                }))
+                .children(plot.map(|plot| {
+                    div()
+                        .line_clamp(2)
+                        .text_ellipsis()
+                        .text_size(sized(13.))
+                        .line_height(sized(18.))
+                        .text_color(quiet)
+                        .child(plot)
+                }));
+            return Some(
+                // As wide as what is between the window's edges, however long what it
+                // says: a row of a list that is drawn row by row has no width to go by.
+                card.flex_none()
+                    .w(sized(self.width - 2. * edge(self.width)))
+                    .flex()
+                    .items_center()
+                    .gap(sized(12.))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(sized(shape.width * wider))
+                            .child(picture),
+                    )
+                    .child(words),
+            );
+        }
+        let card = card
+            .flex_none()
+            .w(sized(shape.width * wider))
+            .flex()
+            .flex_col()
+            .gap(sized(6.))
             .child(picture)
             .child(
                 div()
@@ -4329,7 +4440,7 @@ impl Browse {
                             // A name alone may take both lines.
                             .map(|name| {
                                 if lone {
-                                    name.line_clamp(2)
+                                    name.line_clamp(2).text_ellipsis()
                                 } else {
                                     name.truncate()
                                 }
@@ -4358,12 +4469,19 @@ impl Browse {
         let (columns, wider) = (self.columns, self.wider);
         let edge = edge(self.width);
         let count = self.card_count();
+        // In a narrow window the wide ones are a list: a playlist's.
+        let listed = shape.listed(self.width);
+        let high = if listed {
+            LIST_ROW
+        } else {
+            shape.row_height(wider)
+        };
         let rows = rows
             .map(|row| {
                 let cards = (row * columns..count.min((row + 1) * columns))
-                    .filter_map(|index| self.card(index, shape, wider, window, cx));
+                    .filter_map(|index| self.card_as(index, shape, wider, listed, window, cx));
                 div()
-                    .h(sized(shape.row_height(wider)))
+                    .h(sized(high))
                     .px(sized(edge))
                     // Room over the cards for the line around the one the keys are on.
                     .pt(sized(GAP / 2.))
@@ -4374,6 +4492,59 @@ impl Browse {
             .collect();
         self.forget_old_pictures(window, cx);
         rows
+    }
+
+    /// A section as a list downward under its name: a card to a row, its picture small
+    /// at the left and what is said of it beside (docs/decisions/0089). A season's
+    /// episodes in a narrow window, where a row that goes sideways shows two at a time
+    /// and their names alone.
+    fn listing(
+        &mut self,
+        section: usize,
+        name: String,
+        cards: Range<usize>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        // Where its rows are, for the keys to bring one into view: it goes nowhere itself.
+        let scroll = self
+            .level_mut()
+            .rows
+            .entry(name.clone())
+            .or_default()
+            .clone();
+        scroll.set_offset(gpui::Point::default());
+        let wider = LIST_PICTURE / WIDE.width;
+        let rows: Vec<_> = cards
+            .filter_map(|index| self.card_as(index, WIDE, wider, true, window, cx))
+            .collect();
+        div()
+            .flex_none()
+            .pb(sized(ROWS_APART))
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .h(sized(40.))
+                    .px(sized(edge(self.width)))
+                    .flex()
+                    .items_center()
+                    .text_size(sized(18.))
+                    .font_weight(FontWeight::BOLD)
+                    .child(name),
+            )
+            .child(
+                div()
+                    .id(("list", section))
+                    .debug_selector(move || format!("list-{section}"))
+                    .px(sized(edge(self.width)))
+                    .py(sized(8.))
+                    .flex()
+                    .flex_col()
+                    .gap(sized(GAP))
+                    .track_scroll(&scroll)
+                    .children(rows),
+            )
     }
 
     /// A section as a row that goes sideways under its name: at home, and on a page. Its
@@ -4484,6 +4655,22 @@ impl Browse {
         let Some(card) = row.bounds_for_item(column) else {
             return;
         };
+        // In a list it is the page that goes: up or down as far as brings the row whole
+        // into view, clear of the band the page's way back stands in.
+        if self.in_list(self.level().selected) {
+            let page = self.level().page_scroll.clone();
+            let (view, mut offset) = (page.bounds(), page.offset());
+            let band = sized(56.).to_pixels(window.rem_size());
+            // With room for the line around it.
+            let room = sized(8.).to_pixels(window.rem_size());
+            if card.top() < view.top() + band + room {
+                offset.y += view.top() + band + room - card.top();
+            } else if card.bottom() + room > view.bottom() {
+                offset.y -= card.bottom() + room - view.bottom();
+            }
+            offset.y = offset.y.min(px(0.));
+            return page.set_offset(offset);
+        }
         let (view, mut offset) = (row.bounds(), row.offset());
         let edge = sized(edge(self.width)).to_pixels(window.rem_size());
         if card.left() + offset.x < view.left() + edge {
@@ -4652,6 +4839,7 @@ impl Browse {
                         div()
                             .max_w(sized(430.))
                             .line_clamp(2)
+                            .text_ellipsis()
                             .text_color(rgb(theme::TEXT_SOFT))
                             .child(plot)
                     }))
@@ -4749,6 +4937,10 @@ impl Browse {
                 Some(ItemKind::Person) => FACE,
                 _ => POSTER,
             };
+            if self.lists(cards.start) {
+                shelves.push(self.listing(section, name, cards, window, cx));
+                continue;
+            }
             let wider = shape.in_row(self.width);
             shelves.push(self.shelf(section, name, cards, shape, wider, window, cx));
         }
@@ -4771,7 +4963,7 @@ impl Browse {
                 None => (said.as_str(), None),
             };
             words = words
-                .child(parts::title(name, 56.).line_clamp(2))
+                .child(parts::title(name, 56.).line_clamp(2).text_ellipsis())
                 .children(under.map(|under| {
                     div()
                         .text_size(sized(18.))
@@ -4792,13 +4984,13 @@ impl Browse {
                         .clone()
                         .map(|line| div().font_weight(FontWeight::SEMIBOLD).child(line)),
                 )
-                .children(
-                    details
-                        .item
-                        .overview
-                        .clone()
-                        .map(|plot| div().line_clamp(3).text_color(soft).child(plot)),
-                );
+                .children(details.item.overview.clone().map(|plot| {
+                    div()
+                        .line_clamp(3)
+                        .text_ellipsis()
+                        .text_color(soft)
+                        .child(plot)
+                }));
         } else {
             words = words.child(facts);
         }
@@ -4825,6 +5017,7 @@ impl Browse {
                     .child(
                         div()
                             .line_clamp(2)
+                            .text_ellipsis()
                             .text_size(sized(14.))
                             .text_color(soft)
                             .child(said),
@@ -5904,6 +6097,27 @@ pub(crate) mod tests {
         }
     }
 
+    /// Sections that all have `columns` cards to a row.
+    fn rows(sections: &[usize], columns: usize) -> Vec<Range<usize>> {
+        let sections: Vec<_> = sections.iter().map(|count| (*count, columns)).collect();
+        rows_by(&sections)
+    }
+
+    #[test]
+    fn a_list_among_rows_is_gone_through_card_by_card() {
+        // A page in a narrow window: its own card, three episodes one under the other,
+        // and a row of two that goes sideways.
+        let page = rows_by(&[(1, usize::MAX), (3, 1), (2, usize::MAX)]);
+        assert_eq!(page, [0..1, 1..2, 2..3, 3..4, 4..6]);
+        let downward: Vec<_> =
+            std::iter::successors(Some(0), |at| vertical(&page, *at, true)).collect();
+        assert_eq!(downward, [0, 1, 2, 3, 4]);
+        // Up from the row's second card is the list's last, and on up through it.
+        assert_eq!(vertical(&page, 5, false), Some(3));
+        assert_eq!(vertical(&page, 3, false), Some(2));
+        assert_eq!(vertical(&page, 1, false), Some(0));
+    }
+
     #[test]
     fn as_many_cards_as_fit_and_never_none() {
         // 960 wide: 48 at either edge leaves 864, which seven posters of 108 and six gaps of
@@ -5918,13 +6132,14 @@ pub(crate) mod tests {
         assert_eq!(POSTER.columns(16. + 91.8 + 16.), 1);
         assert_eq!(POSTER.columns(16. + 91.8 + 12. + 91.8 + 16.), 2);
         assert_eq!(POSTER.columns(16. + 91.8 + 12. + 90.8 + 16.), 1);
-        // Of wide ones it has two across, not one as wide as the screen, and no more
-        // however near to wide it is; each as wide as half of what is between the edges.
+        // Of wide ones it has a list, one to a row, each picture as wide as a list's
+        // whatever the window; a window that is not narrow has them side by side.
         for width in [320., 360., 412., 500., 639.] {
-            assert_eq!(WIDE.columns(width), 2, "{width}");
-            let card = WIDE.width * WIDE.wider(width, 2);
-            assert!((2. * card + GAP - (width - 32.)).abs() < 0.01, "{width}");
+            assert!(WIDE.listed(width) && !POSTER.listed(width), "{width}");
+            assert_eq!(WIDE.columns(width), 1, "{width}");
+            assert_eq!(WIDE.width * WIDE.wider(width, 1), LIST_PICTURE, "{width}");
         }
+        assert!(!WIDE.listed(640.));
         assert_eq!(WIDE.columns(640.), 2);
         // And of what goes sideways it shows that it goes on.
         let across =

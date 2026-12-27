@@ -116,7 +116,8 @@ Jellyfin client on GPUI (desktop + web).
   menu bar) shows Blit's Settings, the screen Blitfin has (below) with two sections,
   "Subtitles" and "General" (docs/decisions/0077), and a run says `screen=settings`.
   Blitfin, the Jellyfin client: `cargo run -p blitfin` shows a form to sign in the first
-  time, by name and password or by a code that somebody signed in lets in, and goes back
+  time, by name and password or by a code that somebody signed in lets in (the code's
+  screen is there while the code is asked for, and a run says `code=asked`), and goes back
   to that server afterwards (docs/decisions/0019, 0028, 0038). "Switch user" at home
   (`ctrl-shift-s`) goes to the form without signing out, and the form offers who signed in
   before, to go back to without a password (docs/decisions/0040). It also offers the servers
@@ -248,7 +249,9 @@ Jellyfin client on GPUI (desktop + web).
   its row is about going on: home's "Continue watching" and "Next up", a season's
   episodes on its page, and in a playlist (docs/decisions/0070; `shift-enter` plays a
   card from its start wherever it is). A series' page
-  has its seasons as the first of those rows, a season's its episodes,
+  has its seasons as the first of those rows, a season's its episodes (in a narrow
+  window a list downward, as a narrow grid of wide pictures is, a playlist's:
+  docs/decisions/0089; `down` goes a row at a time there and `left` and `right` nowhere),
   and `enter` on the page's own card plays the episode that comes next. One more `down`
   from a page's last row brings its foot into view ("About": who made it, what its file
   holds). `end` is
@@ -282,7 +285,9 @@ Jellyfin client on GPUI (desktop + web).
   `k-sizes` is the step everything is drawn at, 0 to 5, and after a space the subtitles'
   own if they have one (docs/decisions/0058; theirs is the first row of "Subtitle
   appearance", from the player's options). Nothing is drawn bigger than the window has room for, so a step
-  shows in a big window only: remove it before a scripted run that compares pictures.
+  shows in a big window, and in one under `app::size::NARROW` wide, where the steps go
+  up to the width over 300 (docs/decisions/0089): remove it before a scripted run that
+  compares pictures.
   `k-subtitles` is how subtitles look, seven words: the colour, what is around the
   letters, what is behind them, their weight, how much of them there is, how high
   they stand and the colour of what is around them (docs/decisions/0069, 0076, 0077; the
@@ -321,7 +326,11 @@ Jellyfin client on GPUI (desktop + web).
   controllers plugged in are taken for, without a window.
 - What differs in a browser goes behind what is there for it, not into the screens:
   `crates/player-html` (the player), `crates/blitfin/src/network.rs` (what runs requests) and
-  `kept.rs` (where things are kept), `crates/platform`, and `crates/app/src/picture.rs`. A
+  `kept.rs` (where things are kept), `crates/platform`, and `crates/app/src/picture.rs`.
+  A browser's own way back goes back in Blitfin (docs/decisions/0089): each screen says
+  how many steps in it is (`depth`), `Root::depth` adds them up, and
+  `platform::back` keeps the browser's history as deep. A new place to go back from
+  is counted there. A
   browser's player picks no tracks inside a file (`PlayerCapabilities::picks_no_tracks`):
   other audio and subtitles that are pictures come by asking the server again. `std`'s clock
   panics there: `web_time::Instant`.

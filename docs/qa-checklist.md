@@ -1082,7 +1082,7 @@ iPhone app, not at all for this.
 - [ ] A library: two signs at its head's end. The first lists what narrows it and has a
   green ground while something does; the second lists the orders. How many there are
   is under the library's name.
-- [ ] A playlist: two pictures across.
+- [ ] A playlist: a list downward (0089).
 - [ ] A film's page and a season's: the first row shows without drawing the page up.
   Drawn up, the way back stands in a band with the page's name, and nothing shows
   through it.
@@ -1092,3 +1092,32 @@ iPhone app, not at all for this.
 - [ ] "Switch user", with somebody offered: the fields and "Sign in" are not faded.
 - [ ] A list drawn with the thumb at the right edge goes with the thumb and does not
   jump.
+
+## Size, back, lists and waiting on a phone (0089)
+
+Tried in a browser without a window, as a phone. A browser's own button cannot be
+pressed there: the first three are the ones nothing has tried.
+
+- [ ] In a phone's browser (Chrome, and Safari on an iPhone): open a film's page, then
+  the browser's back, by its button and by the edge. It is home again, and the page is
+  not left. From home, back leaves the page.
+- [ ] The same from: a library and a film in it (twice back), the list of libraries
+  open (the list goes), Settings (and with a list open there), the player (the film's
+  page again, and it has stopped playing), the code's screen (the form again).
+- [ ] A page opened with `?item=` plays at once: what does the browser's back do from
+  there, before anything was touched? (It may leave the page: Chrome's rule.)
+- [ ] On a desk, in a browser: `escape` from a film's page, then the browser's back:
+  it does not go back twice. The browser's forward does nothing.
+- [ ] Settings, "General", "Size of everything" on a phone held upright: each of the
+  six is bigger than the one before, and at the biggest nothing is cut off or under
+  the bar: home, a library, a film's page, the list of more, Settings itself, the
+  player's lists.
+- [ ] The same in the Android app and the iPhone app.
+- [ ] A season's page upright: its episodes one under the other, each saying how long
+  it is and what it is about. A touch plays. With keys or a remote: down goes row by
+  row and the page goes along; the row is never under the bar or the band.
+- [ ] A playlist upright: the same list.
+- [ ] "Use a code from another device" at a server that is slow or switched off: the
+  code's screen at once, empty boxes, "Asking the server for a code.", and "Give up"
+  works. With a server that answers: the code, and "Waiting to be let in."
+- [ ] "Sign in" at a slow server: the mark moves beside "Signing in…".

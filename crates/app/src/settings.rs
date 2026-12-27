@@ -563,6 +563,12 @@ impl Settings {
         self.select(self.selected, cx);
     }
 
+    /// How many steps in from its rows the user is: one, while a list is open. What a
+    /// browser's own way back counts (docs/decisions/0089).
+    pub fn depth(&self) -> usize {
+        usize::from(self.list.is_some())
+    }
+
     /// Puts the open list away with nothing picked. False if none was open.
     fn close(&mut self, cx: &mut Context<Self>) -> bool {
         let open = self.list.take().is_some();

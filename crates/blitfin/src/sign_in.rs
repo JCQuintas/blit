@@ -44,6 +44,8 @@ actions!(
 
 /// How long servers on the network have to answer.
 const PATIENCE: Duration = Duration::from_secs(2);
+/// How many characters a code to sign in with has, as the server gives them out.
+const CODE_LENGTH: usize = 6;
 /// How many of those who signed in before are offered: what fits above the fields.
 const MOST_KEPT: usize = 4;
 
@@ -242,6 +244,9 @@ pub(crate) struct SignInForm {
     /// The code the server gave, to be typed on a device that is signed in. The form waits
     /// while it is there.
     code: Option<String>,
+    /// A code was asked for and has not come yet: its place shows meanwhile, empty, so
+    /// that whoever asked sees at once that it was heard (docs/decisions/0089).
+    asking: bool,
     /// The board of keys, while somebody types with a controller.
     keyboard: Option<Keyboard>,
     /// Who signed in from here before and was not signed out: offered, to go back to.
@@ -293,6 +298,7 @@ impl SignInForm {
             problem: None,
             busy: false,
             code: None,
+            asking: false,
             keyboard: None,
             kept: Vec::new(),
             nearby: Vec::new(),
@@ -434,6 +440,7 @@ impl SignInForm {
         // what the refusal is about, which may be the address.
         let about = plainly(&problem, &self.text(ADDRESS, cx)).0;
         (self.busy, self.problem, self.code) = (false, Some(problem), None);
+        self.asking = false;
         (self.current, self.picking) = (about.unwrap_or(PASSWORD), None);
         self.button = None;
         cx.notify();
@@ -469,6 +476,8 @@ impl SignInForm {
                 format!(" button={}", ["submit", "with-code"][button.min(1)])
             } else if self.code.is_some() {
                 " code=shown".to_owned()
+            } else if self.asking {
+                " code=asked".to_owned()
             } else {
                 String::new()
             }
@@ -494,19 +503,27 @@ impl SignInForm {
         }
         self.fill(ADDRESS, &address, cx);
         (self.busy, self.problem, self.keyboard) = (true, None, None);
+        self.asking = true;
         cx.emit(ByCode { address });
         cx.notify();
     }
 
     /// The server gave a code: it is shown until it has been let in, or is given up.
     pub(crate) fn show_code(&mut self, code: String, cx: &mut Context<Self>) {
-        self.code = Some(code);
+        (self.code, self.asking) = (Some(code), false);
         cx.notify();
     }
 
-    /// Gives the code up: the form is the user's again.
+    /// How many steps in from the form the user is: one, at a code. What a browser's own
+    /// way back counts (docs/decisions/0089).
+    pub(crate) fn depth(&self) -> usize {
+        usize::from(self.code.is_some() || self.asking)
+    }
+
+    /// Gives the code up, or the asking for one: the form is the user's again.
     fn cancel(&mut self, cx: &mut Context<Self>) {
-        if self.code.take().is_some() {
+        let asked = std::mem::take(&mut self.asking);
+        if self.code.take().is_some() || asked {
             self.busy = false;
             cx.emit(Cancelled);
             cx.notify();
@@ -862,7 +879,10 @@ impl Render for SignInForm {
         if self.focus.contains_focused(window, cx) && !wanted.is_focused(window) {
             window.focus(&wanted, cx);
         }
-        let (off, current) = (self.busy || self.code.is_some(), self.current);
+        let (off, current) = (
+            self.busy || self.code.is_some() || self.asking,
+            self.current,
+        );
         let picking = self.picking.is_some();
         let on_a_field = !picking && self.button.is_none();
         for (index, field) in self.fields.iter().enumerate() {
@@ -914,6 +934,9 @@ impl Render for SignInForm {
             .when(self.busy, |button| {
                 button.text_color(rgb(theme::TEXT_QUIET))
             })
+            // Something that moves while it is on its way: a server far off, or none
+            // at the address, takes its time to say so.
+            .children(self.busy.then(|| parts::waiting(Mark::Blitfin, 16.)))
             .child(if self.busy {
                 "Signing in…"
             } else {
@@ -956,7 +979,10 @@ impl Render for SignInForm {
                 .child(words)
         };
         // A code on screen takes the place of the fields: there is nothing to fill in.
-        let waiting = self.code.clone().map(|code| {
+        // Its place is there from when it was asked for, the boxes empty until it comes.
+        let asked = self.asking.then(|| " ".repeat(CODE_LENGTH));
+        let came = self.code.is_some();
+        let waiting = self.code.clone().or(asked).map(|code| {
             // A box to a character: to read from across a room, and to type one by one.
             let boxes = code.chars().map(|character| {
                 div()
@@ -982,7 +1008,7 @@ impl Render for SignInForm {
                     "On a device that is signed in to this server, open Quick Connect and enter",
                 ),
                 div()
-                    .debug_selector(|| "code".to_owned())
+                    .debug_selector(move || if came { "code" } else { "code-asked" }.to_owned())
                     .py(sized(4.))
                     .flex()
                     .gap(sized(6.))
@@ -992,12 +1018,11 @@ impl Render for SignInForm {
                     .items_center()
                     .gap(sized(12.))
                     .child(parts::waiting(Mark::Blitfin, 20.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_color(quiet)
-                            .child("Waiting to be let in."),
-                    )
+                    .child(div().flex_1().text_color(quiet).child(if came {
+                        "Waiting to be let in."
+                    } else {
+                        "Asking the server for a code."
+                    }))
                     .child(give_up),
             ]
         });
@@ -1463,18 +1488,28 @@ mod tests {
         // With one, a controller's button asks, and no name or password is wanted.
         cx.simulate_keystrokes("h t t p : / / a . b padnorth");
         assert_eq!(*asked.borrow(), ["http://a.b"]);
+        // The code's place is there at once, empty: a server may take its time, and
+        // whoever asked sees that it was heard. It can be given up already.
         assert!(cx.debug_bounds("code").is_none());
+        assert!(cx.debug_bounds("code-asked").is_some() && cx.debug_bounds("field-0").is_none());
+        assert!(cx.debug_bounds("give-up").is_some() && says("code=asked", cx));
+        cx.simulate_keystrokes("padback");
+        assert_eq!(given_up.get(), 1);
+        assert!(cx.debug_bounds("code-asked").is_none() && cx.debug_bounds("field-0").is_some());
+        assert!(says("busy=false", cx));
+        cx.simulate_keystrokes("padnorth");
+        assert_eq!(asked.borrow().len(), 2);
 
         // The code takes the fields' place, and nothing is typed or sent off meanwhile.
         view.update(cx, |form, cx| form.show_code("123456".to_owned(), cx));
         assert!(cx.debug_bounds("code").is_some() && cx.debug_bounds("field-0").is_none());
-        assert!(says("code=shown", cx));
+        assert!(cx.debug_bounds("code-asked").is_none() && says("code=shown", cx));
         cx.simulate_keystrokes("x enter shift-enter");
         assert!(sent.borrow().is_empty());
-        assert_eq!(asked.borrow().len(), 1);
+        assert_eq!(asked.borrow().len(), 2);
         // Back gives it up: the form again, as it was.
         cx.simulate_keystrokes("padback");
-        assert_eq!(given_up.get(), 1);
+        assert_eq!(given_up.get(), 2);
         assert!(cx.debug_bounds("code").is_none() && cx.debug_bounds("field-0").is_some());
         assert_eq!(fields(&view, cx), ["http://a.b", "", ""]);
 
@@ -1482,11 +1517,12 @@ mod tests {
         // the form says so and is the user's again.
         let at = cx.debug_bounds("with-code").unwrap().center();
         cx.simulate_click(at, Modifiers::none());
-        assert_eq!(asked.borrow().len(), 2);
+        assert_eq!(asked.borrow().len(), 3);
         view.update(cx, |form, cx| form.refused("no codes here".to_owned(), cx));
-        assert!(says("no codes here", cx) && !says("code=shown", cx));
+        assert!(says("no codes here", cx) && !says("code=shown", cx) && !says("code=asked", cx));
+        assert!(cx.debug_bounds("code-asked").is_none() && cx.debug_bounds("field-0").is_some());
         cx.simulate_keystrokes("escape");
-        assert_eq!(given_up.get(), 1);
+        assert_eq!(given_up.get(), 2);
     }
 
     fn server(name: &str, address: &str) -> NearbyServer {

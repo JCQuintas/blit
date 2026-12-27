@@ -301,11 +301,13 @@ static SELECTING: AtomicBool = AtomicBool::new(true);
 static KEYED: AtomicBool = AtomicBool::new(false);
 
 /// A phone's own way back comes as the key that goes back, and is no keyboard: it brings
-/// no selection that was not there. Asked for once, as a program starts.
+/// no selection that was not there. Nor does the key that is none, which a player types
+/// to put the pointer away. Asked for once, as a program starts.
 pub fn watch_back(cx: &mut App) {
     cx.intercept_keystrokes(|event, window, _| {
+        let key = event.keystroke.key.as_str();
         // The window may have been drawn for this key already, before it was known which.
-        if event.keystroke.key != "escape" && !KEYED.swap(true, Ordering::Relaxed) {
+        if key != "escape" && key != crate::pad::AWAY && !KEYED.swap(true, Ordering::Relaxed) {
             window.refresh();
         }
     })

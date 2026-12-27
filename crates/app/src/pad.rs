@@ -276,6 +276,9 @@ pub fn key_pressed(window: &mut Window, cx: &mut App) {
     }
 }
 
+/// The name of the key that is none, which `pointer_away` types.
+pub(crate) const AWAY: &str = "pointer-away";
+
 /// Puts the pointer out of sight until it moves, as over a picture nobody is steering.
 ///
 /// GPUI does that by itself when something is typed, on every system it runs on, and has
@@ -286,7 +289,7 @@ pub fn key_pressed(window: &mut Window, cx: &mut App) {
 pub fn pointer_away(window: &mut Window, cx: &mut App) {
     let nothing = Keystroke {
         modifiers: gpui::Modifiers::default(),
-        key: "pointer-away".to_owned(),
+        key: AWAY.to_owned(),
         key_char: Some(String::new()),
     };
     cx.set_global(Arriving);
