@@ -78,7 +78,7 @@ lengths.
 ## Known to be missing
 
 - A library's "Filter" and "Sort" are in the list under the face in a narrow window,
-  not on its head.
+  not on its head. (On its head too since 2026-12-27: docs/decisions/0088.)
 - The form to sign in, the search and the player were looked at and left: they fit.
 - Blit has no narrow window to speak of; its list keeps its 48 points.
 - A wheel that only goes up and down does not draw the bar's names along in a narrow

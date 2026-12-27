@@ -850,7 +850,7 @@ const ONE_FIELD_UNDER: f32 = 360.;
 
 impl Render for SignInForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        parts::selecting(window);
+        let selecting = parts::selecting(window);
         // The keys are the current field's own, or the form's: whichever, while they are
         // here at all.
         let field = self.fields[self.current].read(cx).focus_handle();
@@ -1112,7 +1112,12 @@ impl Render for SignInForm {
             .max_w(sized(400.))
             // In the middle of its panel while there is room, and from the top when not.
             .m_auto()
-            .px(sized(32.))
+            // As far from a narrow window's sides as everything is.
+            .px(sized(if width < size::NARROW {
+                size::edge(width)
+            } else {
+                32.
+            }))
             .py(sized(if low { 16. } else { 24. }))
             .flex()
             .flex_col()
@@ -1138,7 +1143,10 @@ impl Render for SignInForm {
                     .flex()
                     .flex_col()
                     .gap(sized(14.))
-                    .when(picking && !self.busy, |fields| fields.opacity(0.4))
+                    // Not under a finger, where nobody is lit.
+                    .when(picking && !self.busy && selecting, |fields| {
+                        fields.opacity(0.4)
+                    })
                     // Over the board of keys there is room for the one field that is
                     // typed into.
                     .when(!coded, |form| {

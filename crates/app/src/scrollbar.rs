@@ -106,6 +106,13 @@ impl Element for Scrollbar {
         window: &mut Window,
         _: &mut App,
     ) -> Self::PrepaintState {
+        // A finger draws the list itself, and where this is is where a thumb does it:
+        // nothing here takes a touch.
+        let bounds = if platform::by_finger() {
+            Bounds::new(bounds.origin, Default::default())
+        } else {
+            bounds
+        };
         window.insert_hitbox(bounds, HitboxBehavior::Normal)
     }
 
@@ -138,14 +145,20 @@ impl Element for Scrollbar {
         let room = strip.size.height - length;
         let at = (-self.handle.offset().y / most).clamp(0., 1.);
         let top = strip.top() + room * at;
+        // Half as wide for a finger, which does not take it.
+        let finger = platform::by_finger();
         let inset = px(INSET * times);
+        let width = (strip.size.width - inset * 2.) / if finger { 2. } else { 1. };
         let bar = Bounds::new(
-            point(strip.left() + inset, top),
-            area(strip.size.width - inset * 2., length),
+            point(strip.right() - inset - width, top),
+            area(width, length),
         );
         let lit = kept.held.get().is_some() || hitbox.is_hovered(window);
         let colour = if lit { theme::BAR_LIT } else { theme::BAR };
         window.paint_quad(fill(bar, rgba(colour)).corner_radii(bar.size.width / 2.));
+        if finger {
+            return;
+        }
 
         window.on_mouse_event({
             let (kept, hitbox, handle) = (kept.clone(), hitbox.clone(), self.handle.clone());

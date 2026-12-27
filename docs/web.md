@@ -103,7 +103,9 @@ offers to say what the keys do (docs/decisions/0085). A phone held upright is a 
 window, in an app or in a browser, and the screens are laid out for one
 (docs/decisions/0086), with the bar along the bottom. Under a finger nothing is selected:
 the white line and the lit row are for the keys, a controller and a pointer
-(docs/decisions/0087).
+(docs/decisions/0087), and in the player a touch on the picture brings the controls
+without pausing (docs/decisions/0088). A browser's own way back still leaves the page:
+nothing here writes its history yet.
 
 ## What the address can say
 

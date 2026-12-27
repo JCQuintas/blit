@@ -214,9 +214,16 @@ impl Element {
     /// page too busy to keep time).
     fn place_lines(&self, shown_only: bool) {
         // Lines are counted from the bottom, the last being -1, and a line is no less than
-        // a twentieth of the picture's height: so big are the letters by WebVTT's rules,
-        // times what was asked for.
-        let line = 0.05 * f64::from(self.scale.get());
+        // a twentieth of the picture's shorter side: so big do browsers draw the letters,
+        // times what was asked for. Of its height that is less where it stands upright,
+        // a phone's, and more lines are clear of what covers the bottom.
+        let (wide, high) = (self.video.client_width(), self.video.client_height());
+        let shorter = if high > 0 {
+            f64::from(wide.min(high)) / f64::from(high)
+        } else {
+            1.
+        };
+        let line = 0.05 * shorter * f64::from(self.scale.get());
         // Clear of what covers the bottom, and as high as was asked: the more of the two.
         let clear = self.covered.get().max(self.look.get().position.raised());
         let lines = (f64::from(clear) / line).ceil();
@@ -280,7 +287,7 @@ impl Element {
             let size = if scale == 1. {
                 String::new()
             } else {
-                format!("font-size:calc(5vh*{scale:.2});")
+                format!("font-size:calc(5vmin*{scale:.2});")
             };
             let says = format!("video::cue{{{size}{look}}}");
             rule.set_text_content(Some(&says));

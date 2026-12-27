@@ -1065,3 +1065,30 @@ iPhone app and a television, not at all.
   moved brings it back.
 - [ ] A television (the Android app, a remote): the white line is there from the
   start. Not tried anywhere: if it is not, say so.
+
+## A phone's screens after the review (0088)
+
+Tried in a browser without a window, as a phone. A phone in a hand, the emulator and the
+iPhone app, not at all for this.
+
+- [ ] The player, upright and on its side: a touch on the picture brings the controls
+  and what plays goes on; a second touch puts them away; the sign in the bar pauses.
+- [ ] Its bar has a step back and a step forward beside the pause; the line is easy to
+  take hold of with a thumb, and the buttons are not pressed for one another.
+- [ ] Subtitles on, upright, the controls up: the line stands over the seek line, not on
+  it. With a size other than the first picked the letters are no bigger than sideways.
+- [ ] The phone's own back (the swipe, or the button): goes back, and no white line
+  comes with it. A keyboard's arrow brings the line, and back after that leaves it.
+- [ ] A library: two signs at its head's end. The first lists what narrows it and has a
+  green ground while something does; the second lists the orders. How many there are
+  is under the library's name.
+- [ ] A playlist: two pictures across.
+- [ ] A film's page and a season's: the first row shows without drawing the page up.
+  Drawn up, the way back stands in a band with the page's name, and nothing shows
+  through it.
+- [ ] A list from the bar ("Libraries", "More", "Filter"): the rest is darker behind it,
+  and a touch there puts it away.
+- [ ] Settings: every row says under its name what it does, without being touched.
+- [ ] "Switch user", with somebody offered: the fields and "Sign in" are not faded.
+- [ ] A list drawn with the thumb at the right edge goes with the thumb and does not
+  jump.

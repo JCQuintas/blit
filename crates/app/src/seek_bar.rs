@@ -224,16 +224,25 @@ pub(crate) fn clock(time: Duration) -> String {
     }
 }
 
-/// How tall a line to drag is to the pointer, which is more than is drawn of it.
-pub(crate) const LINE_HEIGHT: f32 = 20.;
+/// How tall a line to drag is to the pointer, which is more than is drawn of it; and to
+/// a finger, as tall as a button.
+pub(crate) fn line_height() -> f32 {
+    if platform::by_finger() {
+        crate::parts::BUTTON
+    } else {
+        20.
+    }
+}
 
 /// A line to drag, `filled` of the way from its left end in `colour`, with a knob there if
-/// `knob`. It fills what it is put in, which is [`LINE_HEIGHT`] tall.
+/// `knob`. It fills what it is put in, which is [`line_height`] tall, and is drawn along
+/// the middle of that.
 pub(crate) fn line(filled: f32, knob: bool, colour: u32) -> Div {
+    let middle = line_height() / 2.;
     let line = || {
         div()
             .absolute()
-            .top(sized(7.5))
+            .top(sized(middle - 2.5))
             .left_0()
             .h(sized(5.))
             .rounded_full()
@@ -244,7 +253,7 @@ pub(crate) fn line(filled: f32, knob: bool, colour: u32) -> Div {
         // The line is told from a bright picture by what is dark around it.
         .child(
             line()
-                .top(sized(6.5))
+                .top(sized(middle - 3.5))
                 .right_0()
                 .h(sized(7.))
                 .bg(rgba(theme::SHADE)),
@@ -254,7 +263,7 @@ pub(crate) fn line(filled: f32, knob: bool, colour: u32) -> Div {
         .children(knob.then(|| {
             div()
                 .absolute()
-                .top(sized(2.))
+                .top(sized(middle - 8.))
                 .left(relative(filled))
                 .ml(sized(-8.))
                 .size(sized(16.))
@@ -403,7 +412,7 @@ impl Render for SeekBar {
                     .id("seek-track")
                     .relative()
                     .flex_1()
-                    .h(sized(LINE_HEIGHT))
+                    .h(sized(line_height()))
                     .debug_selector(|| "seek-track".to_owned())
                     // Something to take hold of, where there is a length to go along.
                     .when(length.is_some(), Styled::cursor_pointer)

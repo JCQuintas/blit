@@ -162,6 +162,8 @@ Jellyfin client on GPUI (desktop + web).
   In the app on a phone the bar ends in "Turn sideways" (`bar=turn`), which stands the
   screen on its side whatever the phone's own turning is set to, until it is pressed
   again or the player ends (docs/decisions/0085; `platform::turns`, `platform::turn`).
+  Where a finger is the pointer a touch on the picture brings the controls and puts
+  them away, and only the bar's sign pauses (docs/decisions/0088).
   Inside the app for Android `up` and `down` do what `tab` does and are not the volume
   (`platform::own_volume`): a remote has nothing else. Its lists (`shift-a` audio, `shift-s`
   subtitles, `shift-q` options) are panels over the controls' right end
@@ -182,7 +184,8 @@ Jellyfin client on GPUI (desktop + web).
   `escape` back to the cards. In a narrow window, a phone held upright, the bar is along
   the bottom instead (docs/decisions/0087): "Home", "Libraries" (the way to a list of
   them, `bar=libraries`), "Search" and "More", come to by `up` from the first row and by
-  `down` past the last, and left by either. On an item's page `left` and `right` go along its buttons
+  `down` past the last, and left by either. A library's head has "Filter" and "Sort"
+  as signs there (docs/decisions/0088). On an item's page `left` and `right` go along its buttons
   from its own card (`button=Watched`). There `m` opens
   the list of more (under the face at the top right, which is what to click for it), and `ctrl-shift-o` asks before it signs out, as `w` does on a series
   before it marks all of it: `down enter` after either (docs/decisions/0057). The list of
@@ -380,6 +383,9 @@ Jellyfin client on GPUI (desktop + web).
   lit, not two (docs/decisions/0074). Not under a finger, where nothing is selected
   (docs/decisions/0087): a screen asks `parts::selecting(window)` at the top of its
   `render`, which the white line and a lit row go by, and again in each `on_hover`
-  before it takes the selection. What scrolls has `app::scrollbar` beside it.
+  before it takes the selection. A phone's own way back comes as `escape` and brings no
+  selection (`parts::watch_back`, docs/decisions/0088). A round sign (`parts::sign`) is
+  never under a button's size to a finger: what stands beside one asks
+  `parts::sign_room`. What scrolls has `app::scrollbar` beside it.
 - Logging goes through the `log` crate. Never log an address with its query or a header: both
   can carry an access token.

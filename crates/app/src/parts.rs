@@ -5,7 +5,7 @@
 
 use crate::{Icon, size::sized, theme};
 use gpui::{
-    Animation, AnimationExt as _, Background, BoxShadow, Div, ElementId, FontWeight, Rgba,
+    Animation, AnimationExt as _, App, Background, BoxShadow, Div, ElementId, FontWeight, Rgba,
     SharedString, Stateful, Window, div, hsla, linear_color_stop, linear_gradient, point,
     prelude::*, px, relative, rgb, rgba,
 };
@@ -268,7 +268,7 @@ pub fn sign(id: impl Into<ElementId>, icon: Icon, points: f32) -> Stateful<Div> 
         .id(id)
         .relative()
         .flex_none()
-        .size(sized(points))
+        .size(sized(sign_room(points)))
         .flex()
         .items_center()
         .justify_center()
@@ -280,11 +280,37 @@ pub fn sign(id: impl Into<ElementId>, icon: Icon, points: f32) -> Stateful<Div> 
         .child(icon.sized(points * 0.5, theme::TEXT))
 }
 
+/// How wide and high a [`sign`] of `points` is to hit. A finger needs a button's room to
+/// land on: the sign is drawn as big as it was, in more.
+pub fn sign_room(points: f32) -> f32 {
+    if platform::by_finger() {
+        points.max(BUTTON)
+    } else {
+        points
+    }
+}
+
 /// How thick the line around the selection is, and how far off what it is around.
 const RING: f32 = 3.;
 
 /// As a screen last asked `selecting`: what draws the selection here goes by it.
 static SELECTING: AtomicBool = AtomicBool::new(true);
+
+/// Where a finger is the pointer: a key other than the one that goes back was pressed, and
+/// nothing was touched since.
+static KEYED: AtomicBool = AtomicBool::new(false);
+
+/// A phone's own way back comes as the key that goes back, and is no keyboard: it brings
+/// no selection that was not there. Asked for once, as a program starts.
+pub fn watch_back(cx: &mut App) {
+    cx.intercept_keystrokes(|event, window, _| {
+        // The window may have been drawn for this key already, before it was known which.
+        if event.keystroke.key != "escape" && !KEYED.swap(true, Ordering::Relaxed) {
+            window.refresh();
+        }
+    })
+    .detach();
+}
 
 /// Whether there is a selection to see, which goes where the pointer is: not while a
 /// finger is what points (docs/decisions/0087). What is touched is what is meant, and a
@@ -296,7 +322,10 @@ static SELECTING: AtomicBool = AtomicBool::new(true);
 /// while the answer is no; what the pointer comes over asks before it takes the selection.
 pub fn selecting(window: &Window) -> bool {
     let selecting = if platform::by_finger() {
-        window.last_input_was_keyboard()
+        if !window.last_input_was_keyboard() {
+            KEYED.store(false, Ordering::Relaxed);
+        }
+        window.last_input_was_keyboard() && KEYED.load(Ordering::Relaxed)
     } else {
         !window.last_input_was_touch()
     };
@@ -421,7 +450,7 @@ pub fn tab(
         .items_center()
         .justify_center()
         .gap(sized(3.))
-        .text_size(sized(11.))
+        .text_size(sized(12.))
         .font_weight(if on {
             FontWeight::BOLD
         } else {

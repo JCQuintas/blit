@@ -884,8 +884,9 @@ impl Settings {
 
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Under a finger no row is lit: the one touched last still says what it does.
-        parts::selecting(window);
+        // Under a finger no row is lit, and each says what it does: there is no one to
+        // say it for, and to touch a row for its words would be to set it.
+        let selecting = parts::selecting(window);
         let width = f32::from(window.viewport_size().width) / size::times(window);
         let wide = width >= WIDE;
         self.narrow = width < size::NARROW;
@@ -970,7 +971,7 @@ impl Render for Settings {
         for (at, row) in self.rows().to_vec().into_iter().enumerate() {
             let on = Some(at) == self.selected;
             // Without room beside the rows, what the row does is said under its name.
-            let says = (on && !wide).then(|| {
+            let says = ((on || !selecting) && !wide).then(|| {
                 div()
                     .text_size(sized(13.))
                     .font_weight(FontWeight::NORMAL)

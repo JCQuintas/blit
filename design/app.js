@@ -411,7 +411,26 @@ const pick = (value, all, on) =>
 // selected row only, as far apart as the longest of them needs, so that they hold still.
 const turn = (value, room = 7) => `<span class="turn">${sign("back", 0.875)}<b style="min-width:${room}rem">${value}</b>${sign("forth", 0.875)}</span>`;
 const fixed = (end) => `<span class="fixed">${end}</span>`;
-const set = (label, end, on) => `<button class="row set" data-f ${on ? "data-first" : ""}><span>${label}</span><span class="end">${end}</span></button>`;
+// What each row does. Beside the rows it is said of the one the keys are on; under a
+// finger, where no row is that one, under every row's name.
+const DOES = {
+  "Video quality": "The biggest picture a video plays at: 4K, 1080p (Full HD), 720p (HD) or 480p. The server makes a bigger one smaller, which costs it work. Original plays every file as it is.",
+  "Skip intros and credits": "Goes past intros, recaps and credits without asking, where the server knows of them. Off, a button offers to skip each.",
+  "Play the next episode": "At the end of an episode the next one starts by itself. Off, the episode stays at its end and the next one waits to be asked for.",
+  "Jump back and forward": "How far left and right go in what plays, and a controller's ways to move.",
+  "Pass surround sound through": "Hands Dolby and DTS sound to the audio device as it is, for a receiver or a sound bar to decode. Leave it off for headphones and plain speakers.",
+  Size: "How big subtitles are written. They go with the size of everything until they are set here.",
+  Colour: "What subtitles are written in.",
+  Opacity: "How much of the letters there is. Less lets the picture through them, for a dark room they are too bright in.",
+  Weight: "How heavy the letters are.",
+  Edge: "What is around the letters, to tell them from the picture.",
+  "Edge colour": "The colour of the line around the letters, or of their shadow.",
+  Background: "What is behind the words, where the picture is too bright for them.",
+  Position: "How high the lines stand. Higher keeps them on a screen that cuts its bottom off, and out of the black under a picture wider than the screen.",
+  "Size of everything": "How big everything is drawn: bigger for a television across the room. Nothing gets bigger than the window has room for.",
+  "Clear what is kept": "Takes away the pictures and the server's answers kept on this device to start quicker. Everything is fetched again when it is needed. Nothing that was set here is lost, and nobody is signed out.",
+};
+const set = (label, end, on) => `<button class="row set" data-f ${on ? "data-first" : ""}><span>${label}<small class="does">${DOES[label] ?? ""}</small></span><span class="end">${end}</span></button>`;
 
 // Its sections, a name to each along the top as the bar has the libraries: one shows at a
 // time, with only its own rows. Up from the first row is on the names, where left and
@@ -466,7 +485,7 @@ function settings(_, state, blit) {
     </div>
     <div class="nav sections">${names.map((name) => `<a href="#/${screen}${name === names[0] ? "" : to[name]}" data-f ${name === at ? 'aria-current="page"' : ""}>${sign({ Playback: "play", Subtitles: "subtitles" }[name] ?? "options", 1.375)}<span>${name}</span></a>`)}</div>
     <div class="sets">
-      <div class="list">${rows}</div>
+      <div class="rows">${rows}</div>
       <aside class="says">
         ${at === "Subtitles" ? `<div class="sample"><img src="${backdrop(LIBRARY[0])}" alt=""><span class="line">Is anybody there?</span></div>` : ""}
         <b>${says[0]}</b><p>${says[1]}</p>

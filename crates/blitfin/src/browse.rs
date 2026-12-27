@@ -246,13 +246,33 @@ impl Shape {
     /// wide, so that the row ends as far from the right edge as it begins from the left.
     fn wider(self, width: f32, columns: usize) -> f32 {
         let gaps = columns.saturating_sub(1) as f32 * GAP;
-        ((width - 2. * edge(width) - gaps) / columns.max(1) as f32 / self.width).max(least(width))
+        ((width - 2. * edge(width) - gaps) / columns.max(1) as f32 / self.width)
+            .max(self.least(width))
+    }
+
+    /// How small a card of a grid may be drawn, of its shape, for one more to fit: in a
+    /// narrow window smaller, so that a phone held upright has three posters across, and
+    /// two wide ones, not one as wide as the screen.
+    fn least(self, width: f32) -> f32 {
+        if width >= NARROW {
+            1.
+        } else if self == WIDE {
+            0.5
+        } else {
+            0.85
+        }
     }
 
     /// How many cards fit side by side in a window `width` wide. Never none.
     fn columns(self, width: f32) -> usize {
         let room = width - 2. * edge(width) + GAP;
-        ((room / (self.width * least(width) + GAP)).floor() as usize).max(1)
+        let columns = ((room / (self.width * self.least(width) + GAP)).floor() as usize).max(1);
+        // Of wide ones a narrow window has two across, and no more.
+        if width < NARROW && self == WIDE {
+            columns.min(2)
+        } else {
+            columns
+        }
     }
 
     /// How many times as big a card of a row that goes sideways is drawn in a window
@@ -269,12 +289,6 @@ impl Shape {
         let room = width - edge(width) - showing.floor() * GAP;
         (room / showing / self.width).min(most)
     }
-}
-
-/// How small a card of a grid may be drawn, of its shape, for one more to fit: in a narrow
-/// window somewhat smaller, so that a phone held upright has three posters across.
-fn least(width: f32) -> f32 {
-    if width < NARROW { 0.85 } else { 1. }
 }
 
 /// Room for two lines of a name, each this high.
@@ -4849,7 +4863,12 @@ impl Browse {
             .relative()
             .flex_none()
             .w_full()
-            .min_h(sized((height - 120.).max(280.)))
+            // In a narrow window three fifths of it: the first row shows under it.
+            .min_h(sized(if self.narrow {
+                (height * 0.6).max(280.)
+            } else {
+                (height - 120.).max(280.)
+            }))
             .flex()
             .flex_col()
             .justify_end()
@@ -4865,15 +4884,17 @@ impl Browse {
                     .object_fit(ObjectFit::Cover)
             }))
             .child(div().absolute().inset_0().bg(ground(0.3)))
-            .child(
+            // Darker at the left, where the words are: in a narrow window they are along
+            // the bottom, and what is below darkens that.
+            .children((!self.narrow).then(|| {
                 div()
                     .absolute()
                     .top_0()
                     .bottom_0()
                     .left_0()
                     .w(relative(0.85))
-                    .bg(parts::scrim(Edge::Left, ground(0.94), ground(0.))),
-            )
+                    .bg(parts::scrim(Edge::Left, ground(0.94), ground(0.)))
+            }))
             .child(
                 div()
                     .absolute()
@@ -5223,7 +5244,7 @@ impl Browse {
                     "Group",
                 ),
                 BarItem::More | BarItem::Library(_) => {
-                    (parts::face(&who, 24.).into_any_element(), "More")
+                    (parts::face(&who, 22.).into_any_element(), "More")
                 }
             };
             let tab = parts::tab(item.name(), sign, name, here)
@@ -5273,7 +5294,9 @@ impl Browse {
             .pt(sized(self.under_bar() + 16.))
             .pb(sized(10.))
             // The way back stands in the edge, so that the name begins where the cards do.
-            .pl(sized((edge(self.width) - 44.).max(4.)))
+            .pl(sized(
+                (edge(self.width) - parts::sign_room(40.) - 4.).max(4.),
+            ))
             .pr(sized(edge(self.width)))
             .flex()
             .items_center()
@@ -5388,10 +5411,31 @@ impl Browse {
                 ]
             })
             .collect();
+        // In a narrow window the two are signs at the head's end, as the libraries
+        // people know have them on a phone, and what is said of the library stands
+        // under its name.
+        let signs = (level.sortable && !wide).then(|| {
+            let filter = parts::sign("filter", Icon::Filter, 40.)
+                .debug_selector(|| "filter".to_owned())
+                .when(narrowed, |sign| sign.bg(rgba(theme::VOLT_WASH)))
+                .on_click(cx.listener(|this, _, _, cx| this.choose(Pick::Filter, cx)));
+            let order = parts::sign("order", Icon::Sort, 40.)
+                .debug_selector(|| "order".to_owned())
+                .on_click(cx.listener(|this, _, _, cx| this.choose(Pick::Order, cx)));
+            [filter, order]
+        });
+        let under = (!wide && !status.is_empty()).then(|| {
+            div()
+                .truncate()
+                .text_size(sized(13.))
+                .text_color(rgb(theme::TEXT_QUIET))
+                .child(std::mem::take(&mut status))
+        });
         head.child(back)
             .child(
                 div()
                     .min_w_0()
+                    .when(!wide, Styled::flex_1)
                     .flex()
                     .flex_col()
                     .debug_selector(|| "path".to_owned())
@@ -5404,9 +5448,10 @@ impl Browse {
                             .text_color(rgb(theme::TEXT_QUIET))
                             .children(crumbs)
                     }))
-                    .child(parts::title(&level.name, 40.).truncate()),
+                    .child(parts::title(&level.name, 40.).truncate())
+                    .children(under),
             )
-            .child(
+            .children(wide.then(|| {
                 div()
                     .flex_1()
                     .min_w_0()
@@ -5415,10 +5460,11 @@ impl Browse {
                     .truncate()
                     .text_size(sized(14.))
                     .text_color(rgb(theme::TEXT_QUIET))
-                    .child(status),
-            )
+                    .child(status)
+            }))
             .children(filter)
             .children(order.map(|order| order.ml(sized(8.))))
+            .children(signs.into_iter().flatten())
     }
 }
 
@@ -5740,15 +5786,37 @@ impl Render for Browse {
                     }),
             )
             // A page in a narrow window has its way back over its picture: no bar there
-            // has one.
+            // has one. Over what came up under it, it stands in a band of the ground's
+            // colour with the page's name, as the bar across the top is solid there.
             .children((!wide && self.level().about.is_some()).then(|| {
-                parts::sign("page-back", Icon::Back, 40.)
+                let back = parts::sign("page-back", Icon::Back, 40.)
                     .debug_selector(|| "page-back".to_owned())
+                    .on_click(cx.listener(|this, _, _, cx| this.back(cx)));
+                let band = div()
                     .absolute()
-                    .top(sized(8.))
-                    .left(sized(8.))
-                    .bg(rgba(theme::SHADE))
-                    .on_click(cx.listener(|this, _, _, cx| this.back(cx)))
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .p(sized(6.))
+                    .flex()
+                    .items_center()
+                    .gap(sized(6.));
+                if scrolled {
+                    band.debug_selector(|| "page-band".to_owned())
+                        .occlude()
+                        .bg(rgb(self.ground()))
+                        .border_b_1()
+                        .border_color(rgb(theme::LINE))
+                        .child(back)
+                        .child(
+                            parts::title(&self.level().name, 18.)
+                                .flex_1()
+                                .min_w_0()
+                                .truncate(),
+                        )
+                } else {
+                    band.child(back.bg(rgba(theme::SHADE)))
+                }
             }))
             .children(trouble_over)
             .children(self.keyboard.filter(|_| searching).map(|keyboard| {
@@ -5777,7 +5845,9 @@ impl Render for Browse {
                     .absolute()
                     .inset_0()
                     .occlude()
-                    .when(asked, |beside| beside.bg(rgba(theme::VEIL)))
+                    // Darker behind a question, and behind a list that came up from
+                    // the bottom of a narrow window, which is over all of it.
+                    .when(asked || !wide, |beside| beside.bg(rgba(theme::VEIL)))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.choice = None;
                         cx.notify();
@@ -5848,6 +5918,14 @@ pub(crate) mod tests {
         assert_eq!(POSTER.columns(16. + 91.8 + 16.), 1);
         assert_eq!(POSTER.columns(16. + 91.8 + 12. + 91.8 + 16.), 2);
         assert_eq!(POSTER.columns(16. + 91.8 + 12. + 90.8 + 16.), 1);
+        // Of wide ones it has two across, not one as wide as the screen, and no more
+        // however near to wide it is; each as wide as half of what is between the edges.
+        for width in [320., 360., 412., 500., 639.] {
+            assert_eq!(WIDE.columns(width), 2, "{width}");
+            let card = WIDE.width * WIDE.wider(width, 2);
+            assert!((2. * card + GAP - (width - 32.)).abs() < 0.01, "{width}");
+        }
+        assert_eq!(WIDE.columns(640.), 2);
         // And of what goes sideways it shows that it goes on.
         let across =
             |shape: Shape, width: f32| (width - 16.) / (shape.width * shape.in_row(width) + GAP);

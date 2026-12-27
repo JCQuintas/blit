@@ -63,6 +63,8 @@ const LIST_EDGE: f32 = 16.;
 const LIST_ROOM: f32 = 200.;
 /// How big a button of the controls is to hit, and the one that pauses.
 const SIGN: f32 = 44.;
+/// How far apart the bar's buttons are for a finger.
+const BAR_GAP: f32 = 8.;
 const SIGN_PAUSE: f32 = 52.;
 /// How wide the window is while it is small and above the others, in the same pixels.
 const MINI_WIDTH: f32 = 400.;
@@ -723,6 +725,8 @@ pub struct PlayerView {
     bar_at: Option<BarButton>,
     /// As of the last render: the window has room for all of the bar.
     wide: bool,
+    /// And how wide it is, in points.
+    across: f32,
     /// The pointer is on the picture.
     on_picture: bool,
     /// The volume to come back to from silence: the last one that was above nothing.
@@ -893,6 +897,7 @@ impl PlayerView {
             on_bar: false,
             bar_at: None,
             wide: true,
+            across: 0.,
             on_picture: false,
             loud: 1.,
             volume_drag: false,
@@ -1529,8 +1534,21 @@ impl PlayerView {
         // A step back and one forward, as the arrow keys do; the sound; and the lists of
         // tracks: none of them in a narrow window, the small one above the others
         // included. Their keys and a controller's buttons still work there.
-        let steps = self.wide && self.loaded().is_some();
         let offered = |button: B| button.list().is_some_and(|list| self.offers(list));
+        // But the two steps wherever they fit beside what a narrow bar has: a finger
+        // has no arrow keys, and the line is too short to drag to a place by.
+        let rest = [
+            several,
+            several,
+            true,
+            offered(B::Options),
+            platform::turns(),
+            picture::can_fullscreen(),
+        ];
+        let rest = rest.into_iter().filter(|there| *there).count();
+        let fit = platform::by_finger()
+            && (rest + 2) as f32 * (SIGN_PAUSE + BAR_GAP) + 2. * EDGE <= self.across;
+        let steps = (self.wide || fit) && self.loaded().is_some();
         [
             // Offered when there is more than one thing to play.
             (B::Previous, several),
@@ -2919,7 +2937,7 @@ impl PlayerView {
             .relative()
             .flex_none()
             .w(sized(VOLUME_WIDTH))
-            .h(sized(seek_bar::LINE_HEIGHT))
+            .h(sized(seek_bar::line_height()))
             // Room for the knob at either end.
             .mx(sized(8.))
             .cursor_pointer()
@@ -3002,7 +3020,8 @@ impl PlayerView {
         let buttons = div()
             .flex()
             .items_center()
-            .gap(sized(2.))
+            // Further apart for a finger, which is wider than a pointer.
+            .gap(sized(if platform::by_finger() { BAR_GAP } else { 2. }))
             .children(left)
             // The sound's line after its button. With the sound off it is empty, whatever
             // the volume waits at. None where the device has keys of its own for it.
@@ -3218,6 +3237,7 @@ impl Render for PlayerView {
             self.on_picture = false;
         }
         self.wide = window.viewport_size().width >= px(NARROW * crate::size::times(window));
+        self.across = f32::from(window.viewport_size().width) / crate::size::times(window);
         let shown = self.controls_shown(cx);
         // The keys are on the bar only while it is there to see.
         if !shown {
@@ -3348,7 +3368,12 @@ impl Render for PlayerView {
                 MouseButton::Navigate(NavigationDirection::Back),
                 |_, window, cx| window.dispatch_action(Box::new(keys::Back), cx),
             )
-            .on_mouse_move(cx.listener(|this, _, _, cx| this.wake(cx)))
+            // A finger does not move over the picture: it touches it, below.
+            .on_mouse_move(cx.listener(|this, _, window, cx| {
+                if !window.last_input_was_touch() {
+                    this.wake(cx);
+                }
+            }))
             .on_hover(cx.listener(|this, on: &bool, _, _| this.on_picture = *on))
             .on_scroll(cx.listener(|this, event, _, cx| this.wheel(event, cx)))
             .on_mouse_down(
@@ -3356,6 +3381,17 @@ impl Render for PlayerView {
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
                     // With a list open, a click beside it only closes it.
                     if this.menu.take().is_some() {
+                        return cx.notify();
+                    }
+                    // A finger on the picture brings the controls, and puts them away:
+                    // it cannot come over them as a pointer does, and what pauses is
+                    // among them, as in the players people know on a phone.
+                    if window.last_input_was_touch() {
+                        if this.idle {
+                            this.wake(cx);
+                        } else {
+                            (this.idle, this.hide) = (true, None);
+                        }
                         return cx.notify();
                     }
                     // A double click is two clicks, so the pause it toggled is back where it was.
@@ -3623,6 +3659,7 @@ pub fn run<V: Render>(
         if let Err(error) = cx.text_system().add_fonts(fonts) {
             log::error!("the programs' fonts could not be taken in: {error}");
         }
+        parts::watch_back(cx);
         // `BLIT_WINDOW=1920x1080` opens the window another size, for a scripted run to look
         // at what a television shows, or a narrow window.
         let asked = std::env::var("BLIT_WINDOW").ok().and_then(|asked| {
