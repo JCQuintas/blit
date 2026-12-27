@@ -54,7 +54,8 @@ Jellyfin code.
   browser. Windows builds and runs, its controls not yet drawn over the picture
   (`docs/decisions/0060`). On Android phones and televisions that page goes inside an app
   (`docs/decisions/0080`): made, and run on pretend ones only. On iPhone and iPad too
-  (`docs/decisions/0083`): made, and run in Xcode's simulator only.
+  (`docs/decisions/0083`): made, and run in Xcode's simulator only; a release has it as
+  a file to install with a tool that signs it (`docs/decisions/0084`).
 - **How it is drawn**: with GPUI, natively on a desktop and into one canvas in a browser.
   No web view, no HTML or CSS for the screens: a tool that inspects a page finds a canvas
   and a video element, nothing else. `web` above is the nearest of the values on offer; the

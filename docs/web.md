@@ -90,7 +90,7 @@ window, and asks it one thing: to be left, when somebody goes back from home.
 
 And inside an app for iPhone and iPad, in the system's WKWebView (docs/decisions/0083;
 `docs/building.md` says how it is made; it has run in Xcode's simulator only so
-far). There the files go by a scheme of the app's own, `blitfin://localhost/`, which
+far, and a release has it as a file nobody signed, docs/decisions/0084). There the files go by a scheme of the app's own, `blitfin://localhost/`, which
 counts as safe and may still ask a server over plain http. The page stands inside what
 the screen's corners and its notch leave, a finger drawn in from the left edge is its
 `escape`, and the display stays on while something plays. The page finds `blitfinApp`

@@ -1,0 +1,44 @@
+# 0084: The iOS app in a release, signed by nobody
+
+Status: accepted (2026-12-27). The file is made on this machine and its job is in the
+release workflow. **No runner has run that job, and nobody has installed the file.** The
+owner asked "is there a free way to get a developer certificate from apple?", and to
+what there is: "well, lets publish an unsigned ipa then".
+
+## What there is
+
+- An app runs on an iPhone only when signed for it. Apple's programme for developers,
+  paid by the year, signs for anybody's device, for TestFlight and for the store. It is
+  not taken.
+- An account of Apple's that costs nothing signs too, for the devices of whoever has the
+  account and for seven days at a time. Nothing signed that way can be handed on.
+- Tools that install an app from a file sign it first with the account of whoever
+  installs it (AltStore, SideStore, Sideloadly), and sign it anew as the seven days
+  run out. They take a file that nobody signed. Programs with their source in the open
+  are handed out that way.
+
+## Decided
+
+- **A release has `Blitfin-<version>.ipa`, signed by nobody**: the app 0083 describes,
+  built for a device. `tools/package/ios.sh --device` makes it, and the job `ios` of the
+  release workflow runs that on a Mac after the page is built.
+- **No key and no account of Apple's is among the repository's secrets**: there is
+  nothing to keep and nothing to lose. Unlike the package for Android (0082), which
+  installs only as signed by a key that is kept.
+- The job holds no release back while no runner has run it (`continue-on-error`), as
+  the one for Android: to be taken out after the first release that went through it.
+- What installs it and how is not this repository's to say beyond one line (`README.md`):
+  those tools change, and say it themselves.
+
+## Known to be missing
+
+- The file on a device: untried, with any of those tools.
+- TestFlight and the store, which take the paid programme, an icon with nothing
+  see-through in it, and Apple's review.
+
+## How it was checked
+
+`tools/package/ios.sh --device` here, with Xcode 27.2: no warning; the file is the app
+in a folder `Payload`, zipped, 5.5 MB, for arm64, iOS 16 and later, with no signature
+in it and nothing of what is only for trying the app in the simulator. `actionlint` on
+the workflow.

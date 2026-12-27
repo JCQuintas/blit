@@ -215,8 +215,12 @@ a project of Xcode's that the script builds with no window
 ```sh
 web/build.sh
 tools/package/ios.sh          # target/package/ios/Blitfin.app, for Xcode's simulator
-tools/package/ios.sh --device # the same for an iPhone or iPad, signed by nobody
+tools/package/ios.sh --device # the same for an iPhone or iPad, signed by nobody,
+                              # and target/package/Blitfin-<version>.ipa
 ```
+
+The `.ipa` is what a release has (docs/decisions/0084): a file for a tool that signs it
+with the account of whoever installs it (AltStore, SideStore, Sideloadly).
 
 It needs Xcode, with its first launch finished (`sudo xcodebuild -runFirstLaunch`).
 

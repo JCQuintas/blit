@@ -18,6 +18,8 @@ Windows the controls are not drawn over the picture yet.
 
 The [releases](https://github.com/JCQuintas/blit/releases) have a disk image of each for
 macOS (Apple silicon), a Flatpak of each for Linux, a zip of each for Windows, and the page.
+For iPhone and iPad there is Blitfin as an `.ipa` that nobody signed: a tool such as
+AltStore or SideStore signs it with your own Apple account and installs it.
 
 ## Building them
 

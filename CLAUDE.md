@@ -70,8 +70,10 @@ Jellyfin client on GPUI (desktop + web).
   WKWebView (`tools/package/ios/`: `Main.swift`, `Info.plist`, and `Blitfin.xcodeproj`,
   written by hand, which the script builds with `xcodebuild`). The app it makes is for
   Xcode's simulator; `--device` makes one for an iPhone or iPad, signed by the team
-  `IOS_TEAM` names or by nobody (it then runs nowhere, and shows that it builds). It is
-  in no release. It is tried in the simulator with no window: `simctl boot`, `install`,
+  `IOS_TEAM` names or by nobody, and a file of it, `target/package/Blitfin-<version>.ipa`.
+  A release has that file signed by nobody (docs/decisions/0084; the job `ios` of the
+  release workflow), for a tool that signs it with the account of whoever installs it.
+  The app is tried in the simulator with no window: `simctl boot`, `install`,
   `launch`, `io <device> screenshot`, on a device made for the trial (`simctl create`)
   and deleted after it, and never `open -a Simulator`. Nothing there can be touched from
   a command line, so the app for the simulator runs in the page what `tmp/ask.js` in

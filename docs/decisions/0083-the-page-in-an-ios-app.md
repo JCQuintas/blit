@@ -6,7 +6,7 @@ home, playing a file and a conversion, going back, held upright and on its side.
 run on no real device, and no finger has touched it**, the keyboard included. Asked for
 with "then work on ios probably?", and to what was proposed: "Start iOS and use the
 simulator". Since 2026-12-27 it is built from a project of Xcode's, for a device too
-(below: "A project after all").
+(below: "A project after all"), and a release has it as a file nobody signed (0084).
 
 ## Which way
 
@@ -62,10 +62,10 @@ system's WKWebView. Nothing of the screens is the app's.
 
 ## Known to be missing
 
-- **An app on a device.** One is built (below), signed by nobody. Signed with an
-  account of Apple's, the owner's, it goes onto a device: not tried. For TestFlight and
-  the store it also takes an icon with nothing see-through in it, which the one picture
-  is not.
+- **An app on a device.** One is built (below), signed by nobody, and a release has
+  it as a file (0084). Signed with an account of Apple's it goes onto a device: not
+  tried. For TestFlight and the store it also takes an icon with nothing see-through
+  in it, which the one picture is not.
 - **The keyboard.** It comes for a finger's touch only, so it never came. How the form
   stands over it (0081: laid out in the part of the page that shows) is as GPUI's side
   for a browser is written for Safari, and unseen.

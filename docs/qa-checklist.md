@@ -914,6 +914,13 @@ with an account of Apple's to run on one (`docs/building.md`, "iOS").
   installs and starts, the system asks whether the app may reach the network at home,
   and a server there on `http://` then answers.
 
+## The iOS app in a release (0084)
+
+- [ ] The first release with the job `ios`: the run made `Blitfin-<version>.ipa` and the
+  release has it. Then `continue-on-error` comes out of that job.
+- [ ] That file, put on an iPhone with AltStore, SideStore or Sideloadly and an Apple
+  account that costs nothing: it installs, starts, and signs in to a server at home.
+
 ## A remote control reaches everything (0081)
 
 Seen in a browser without a window and on the SDK's pretend television, with keys sent

@@ -3,11 +3,13 @@
 # shows it in the system's WKWebView, for iPhone and iPad.
 # usage: web/build.sh && tools/package/ios.sh      for Xcode's simulator
 #        tools/package/ios.sh --device             for an iPhone or iPad
-# Either into target/package/ios/Blitfin.app. Needs Xcode, so a Mac, and builds the
-# project beside the app's one file of Swift (tools/package/ios/Blitfin.xcodeproj).
+# Either into target/package/ios/Blitfin.app, and the one for a device into a file to
+# install as well, target/package/Blitfin-<version>.ipa. Needs Xcode, so a Mac, and builds
+# the project beside the app's one file of Swift (tools/package/ios/Blitfin.xcodeproj).
 # An app for a device runs on one only when signed with an account of Apple's: IOS_TEAM
 # says which team's (its ten letters and digits, of an account Xcode is signed in to).
-# Without it the app is signed by nobody, which shows that it builds and runs nowhere.
+# Without it the app is signed by nobody: the file is then for a tool that signs it with
+# the account of whoever installs it (docs/decisions/0084), and is what a release has.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -24,7 +26,7 @@ if [ "${1:-}" = --device ]; then
     # Xcode asks Apple for what the signing takes, as it does from its own window.
     signing=(DEVELOPMENT_TEAM="$IOS_TEAM" -allowProvisioningUpdates)
   else
-    where="a device, signed by nobody: it runs nowhere"
+    where="a device, signed by nobody: to be signed by whoever installs it"
     signing=(CODE_SIGNING_ALLOWED=NO)
   fi
 fi
@@ -53,3 +55,13 @@ rm -rf "$app"
 cp -R "$out/build/Release-$kind/Blitfin.app" "$app"
 printf '%s: %s, version %s (%s), for %s\n' "$app" \
   "$(du -sh "$app" | cut -f1 | tr -d ' ')" "$version" "$code" "$where"
+
+# The file an app for a device is handed on as: the app in a folder "Payload", zipped.
+if [ "$kind" = iphoneos ]; then
+  file="$PWD/target/package/Blitfin-$version.ipa"
+  rm -rf "$out/ipa" "$file"
+  mkdir -p "$out/ipa/Payload"
+  cp -R "$app" "$out/ipa/Payload/Blitfin.app"
+  (cd "$out/ipa" && zip -qry "$file" Payload)
+  printf 'target/package/Blitfin-%s.ipa: %s bytes\n' "$version" "$(wc -c < "$file" | tr -d ' ')"
+fi

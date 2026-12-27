@@ -244,12 +244,45 @@ jobs:
           path: target/package/*.apk
           if-no-files-found: error
 
+  # Blitfin's page inside an app for iPhone and iPad (docs/decisions/0083, 0084): the page
+  # the job above built, in the project Xcode builds, for a device and signed by nobody.
+  # No key of Apple's is kept here: the file is for a tool that signs it with the account
+  # of whoever installs it.
+  ios:
+    needs: [select-mode, web]
+    if: needs.select-mode.outputs.mode == 'publish' || github.event_name == 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 20
+    # No runner has run this job yet. Until one has, failing here holds no release back:
+    # the release is made without this file, and the run says what went wrong. To be
+    # taken out after the first release that went through it.
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-web
+          path: ${{ runner.temp }}/web
+      - run: |
+          mkdir -p target
+          tar -xzf "$RUNNER_TEMP"/web/*.tar.gz -C target
+      - run: tools/package/ios.sh --device
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-ios
+          path: target/package/*.ipa
+          if-no-files-found: error
+
   # Only once every package is there. Changesets' action tags the version (`v<version>`:
   # the package is private, so that is all its `publish` does) and makes the release, with
   # what CHANGELOG.md says of the version. The files follow at once. Run again after a
   # failure, the action finds the tag and does nothing, and the files are sent anew.
   publish:
-    needs: [select-mode, macos, windows, flatpak, web, android]
+    needs: [select-mode, macos, windows, flatpak, web, android, ios]
     if: github.event_name == 'push' && needs.select-mode.outputs.mode == 'publish'
     runs-on: ubuntu-24.04
     permissions:
