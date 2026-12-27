@@ -11,7 +11,10 @@ use crate::{
 use app::field::{Changed, TextField};
 use app::parts::{self, Edge, Fill};
 use app::theme;
-use app::{Icon, legend, pad, size, size::sized};
+use app::{
+    Icon, legend, pad,
+    size::{self, NARROW, edge, sized},
+};
 use domain::{
     Details, ImageKind, ItemId, ItemImage, ItemKind, MediaItem, MediaKind, Page, Person,
     PersonKind, PictureFacts, UserData,
@@ -243,21 +246,41 @@ impl Shape {
     /// wide, so that the row ends as far from the right edge as it begins from the left.
     fn wider(self, width: f32, columns: usize) -> f32 {
         let gaps = columns.saturating_sub(1) as f32 * GAP;
-        ((width - 2. * EDGE - gaps) / columns.max(1) as f32 / self.width).max(1.)
+        ((width - 2. * edge(width) - gaps) / columns.max(1) as f32 / self.width).max(least(width))
     }
 
     /// How many cards fit side by side in a window `width` wide. Never none.
     fn columns(self, width: f32) -> usize {
-        (((width - 2. * EDGE + GAP) / (self.width + GAP)).floor() as usize).max(1)
+        let room = width - 2. * edge(width) + GAP;
+        ((room / (self.width * least(width) + GAP)).floor() as usize).max(1)
     }
+
+    /// How many times as big a card of a row that goes sideways is drawn in a window
+    /// `width` wide. A poster is bigger there than in a grid, where there are more of them
+    /// to a window. In a narrow window, a phone held upright, it is as many as say that
+    /// the row goes on: two wide ones and part of a third, three posters and part of a
+    /// fourth.
+    fn in_row(self, width: f32) -> f32 {
+        let most = if self == POSTER { IN_ROW } else { 1. };
+        if width >= NARROW {
+            return most;
+        }
+        let showing: f32 = if self == WIDE { 2.3 } else { 3.3 };
+        let room = width - edge(width) - showing.floor() * GAP;
+        (room / showing / self.width).min(most)
+    }
+}
+
+/// How small a card of a grid may be drawn, of its shape, for one more to fit: in a narrow
+/// window somewhat smaller, so that a phone held upright has three posters across.
+fn least(width: f32) -> f32 {
+    if width < NARROW { 0.85 } else { 1. }
 }
 
 /// Room for two lines of a name, each this high.
 const NAME_HEIGHT: f32 = 2. * NAME_LINE;
 const NAME_LINE: f32 = 20.;
 const GAP: f32 = 12.;
-/// How far from the window's edges everything begins.
-const EDGE: f32 = 48.;
 /// How high the bar across the top is.
 const BAR: f32 = 64.;
 /// How round the corners of a picture are.
@@ -267,9 +290,6 @@ const CORNER: f32 = 8.;
 const IN_ROW: f32 = 4. / 3.;
 /// A window at least this high has, at home, what the selection is on across its top.
 const HERO_FROM: f32 = 440.;
-
-/// A window less wide than this has no room at the top for a library's choices.
-const NARROW: f32 = 640.;
 
 /// How many items are asked for at a time.
 const PAGE: usize = 100;
@@ -1398,10 +1418,12 @@ pub(crate) struct Browse {
     in_box: bool,
     /// The keys are on the bar along the top, on this: no card is lit then either.
     on_bar: Option<BarItem>,
-    /// As of the last render: the window has room for the libraries' names in the bar.
-    wide: bool,
     /// Where home, which is longer than a window, is scrolled to.
     home_scroll: ScrollHandle,
+    /// How far along the bar's places are, where they do not all fit, and which of them
+    /// was last brought into view: the one the keys are on, or the one the user is at.
+    places_scroll: ScrollHandle,
+    place_shown: Option<usize>,
     /// An episode was picked, and the episodes of its series are being asked for.
     sending_for_series: Task<()>,
     /// Marks the user made that the server has not been told yet, oldest first: the item, the
@@ -1468,6 +1490,8 @@ impl Browse {
             search_field,
             in_box: false,
             home_scroll: ScrollHandle::new(),
+            places_scroll: ScrollHandle::new(),
+            place_shown: None,
             sending_for_series: Task::ready(()),
             marks_to_send: VecDeque::new(),
             marking: false,
@@ -1479,7 +1503,6 @@ impl Browse {
             reveal: false,
             focus: cx.focus_handle(),
             on_bar: None,
-            wide: true,
         };
         this.reload(cx);
         // How libraries were shown last time, read out of the way.
@@ -2267,7 +2290,7 @@ impl Browse {
             parts::panel()
                 .absolute()
                 .top(sized(top))
-                .right(sized(if width < NARROW { 12. } else { EDGE }))
+                .right(sized(if width < NARROW { 12. } else { edge(width) }))
                 .w(sized((width - 24.).min(if menu { 328. } else { 300. })))
                 // A click here is for the list, not for the cards behind it.
                 .occlude()
@@ -3161,14 +3184,11 @@ impl Browse {
         self.level().within.iter().find(holds).or(gone_into)
     }
 
-    /// What the keys can be on in the bar, from left to right: the places by their names
-    /// where the window has room for them, then the signs, which a search has none of.
+    /// What the keys can be on in the bar, from left to right: the places by their names,
+    /// then the signs, which a search has none of.
     fn bar_items(&self) -> Vec<BarItem> {
-        let mut items = Vec::new();
-        if self.wide {
-            items.push(BarItem::Home);
-            items.extend((0..self.levels[0].items.len()).map(BarItem::Library));
-        }
+        let mut items = vec![BarItem::Home];
+        items.extend((0..self.levels[0].items.len()).map(BarItem::Library));
         if self.level().search.is_none() {
             items.extend(self.watching.as_ref().map(|_| BarItem::Together));
             items.extend([BarItem::Search, BarItem::More]);
@@ -3176,18 +3196,38 @@ impl Browse {
         items
     }
 
+    /// Where the user is, as the bar names it.
+    fn bar_place(&self) -> Option<BarItem> {
+        if self.at_home() {
+            return Some(BarItem::Home);
+        }
+        let libraries = &self.levels[0].items;
+        let at = self
+            .here()
+            .and_then(|here| libraries.iter().position(|library| library.id == *here));
+        at.map(BarItem::Library)
+    }
+
+    /// Brings into view, in a bar that has no room for all its places, the one the keys
+    /// are on or else the one the user is at: once for each, so that the line stays where
+    /// a finger drew it.
+    fn reveal_place(&mut self) {
+        let place = match self.on_bar.or_else(|| self.bar_place()) {
+            Some(BarItem::Home) => Some(0),
+            Some(BarItem::Library(at)) => Some(at + 1),
+            _ => None,
+        };
+        if place != std::mem::replace(&mut self.place_shown, place)
+            && let Some(place) = place
+        {
+            self.places_scroll.scroll_to_item(place);
+        }
+    }
+
     /// Puts the keys on the bar: on where the user is, if that is named there.
     fn onto_bar(&mut self, cx: &mut Context<Self>) {
         let items = self.bar_items();
-        let libraries = &self.levels[0].items;
-        let here = if self.at_home() {
-            Some(BarItem::Home)
-        } else {
-            let at = self
-                .here()
-                .and_then(|here| libraries.iter().position(|library| library.id == *here));
-            at.map(BarItem::Library)
-        };
+        let here = self.bar_place();
         let here = here.filter(|here| items.contains(here));
         self.on_bar = here.or_else(|| items.first().copied());
         cx.notify();
@@ -4173,6 +4213,7 @@ impl Browse {
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
         let (columns, wider) = (self.columns, self.wider);
+        let edge = edge(self.width);
         let count = self.card_count();
         let rows = rows
             .map(|row| {
@@ -4180,7 +4221,7 @@ impl Browse {
                     .filter_map(|index| self.card(index, shape, wider, window, cx));
                 div()
                     .h(sized(shape.row_height(wider)))
-                    .px(sized(EDGE))
+                    .px(sized(edge))
                     // Room over the cards for the line around the one the keys are on.
                     .pt(sized(GAP / 2.))
                     .flex()
@@ -4212,10 +4253,11 @@ impl Browse {
             .or_default()
             .clone();
         // With more cards than show at once, something to click that brings the rest: a
-        // pointer's wheel goes up and down only.
-        let fit = (((self.width - 2. * EDGE + GAP) / (shape.width * wider + GAP)).floor() as isize)
+        // pointer's wheel goes up and down only. A finger draws the row along.
+        let fit = (((self.width - 2. * edge(self.width) + GAP) / (shape.width * wider + GAP))
+            .floor() as isize)
             .max(1);
-        let along = (cards.len() as isize > fit).then(|| {
+        let along = (cards.len() as isize > fit && !platform::by_finger()).then(|| {
             let sign = |id: &'static str, icon: Icon, by: isize| {
                 let cards = cards.clone();
                 parts::sign((id, section), icon, 32.).on_click(cx.listener(
@@ -4241,7 +4283,7 @@ impl Browse {
             .child(
                 div()
                     .h(sized(40.))
-                    .px(sized(EDGE))
+                    .px(sized(edge(self.width)))
                     .flex()
                     .items_center()
                     .justify_between()
@@ -4258,7 +4300,7 @@ impl Browse {
                     .id(("row", section))
                     .flex()
                     .gap(sized(GAP))
-                    .px(sized(EDGE))
+                    .px(sized(edge(self.width)))
                     // Room for the line around the card the keys are on.
                     .py(sized(8.))
                     .overflow_x_scroll()
@@ -4300,7 +4342,7 @@ impl Browse {
             return;
         };
         let (view, mut offset) = (row.bounds(), row.offset());
-        let edge = sized(EDGE).to_pixels(window.rem_size());
+        let edge = sized(edge(self.width)).to_pixels(window.rem_size());
         if card.left() + offset.x < view.left() + edge {
             offset.x = view.left() + edge - card.left();
         } else if card.right() + offset.x > view.right() - edge {
@@ -4449,9 +4491,9 @@ impl Browse {
             .child(
                 div()
                     .absolute()
-                    .left(sized(EDGE))
+                    .left(sized(edge(self.width)))
                     .bottom(sized(16.))
-                    .w(sized((width - 2. * EDGE).min(500.)))
+                    .w(sized((width - 2. * edge(width)).min(500.)))
                     .flex()
                     .flex_col()
                     .gap(sized(10.))
@@ -4476,8 +4518,12 @@ impl Browse {
                             .flex()
                             .items_center()
                             .gap(sized(10.))
-                            .child(go)
-                            .children(about),
+                            .child(go.when(width < NARROW, |go| go.flex_1()))
+                            .children(
+                                about.map(|about| {
+                                    about.when(width < NARROW, |about| about.flex_1())
+                                }),
+                            ),
                     )
                     // The words of another card come in with its picture.
                     .with_animation(("hero-words", key), fade(), |words, shown| {
@@ -4515,10 +4561,11 @@ impl Browse {
         for (section, (name, count)) in self.sections().into_iter().enumerate() {
             let cards = first..first + count;
             first += count;
-            page = page.child(self.shelf(section, name, cards, WIDE, 1., window, cx));
+            let wider = WIDE.in_row(self.width);
+            page = page.child(self.shelf(section, name, cards, WIDE, wider, window, cx));
         }
         self.forget_old_pictures(window, cx);
-        page.child(div().flex_none().h(sized(EDGE)))
+        page.child(div().flex_none().h(sized(edge(self.width))))
     }
 
     /// A page about one item: its picture across the top with what is known about it and
@@ -4554,11 +4601,12 @@ impl Browse {
             }
             // Somebody is a round face; the rest is as its kind is.
             let first = self.card_item(cards.start).map(|item| item.kind);
-            let (shape, wider) = match first {
-                Some(ItemKind::Episode) => (WIDE, 1.),
-                Some(ItemKind::Person) => (FACE, 1.),
-                _ => (POSTER, IN_ROW),
+            let shape = match first {
+                Some(ItemKind::Episode) => WIDE,
+                Some(ItemKind::Person) => FACE,
+                _ => POSTER,
             };
+            let wider = shape.in_row(self.width);
             shelves.push(self.shelf(section, name, cards, shape, wider, window, cx));
         }
         let level = self.level();
@@ -4568,7 +4616,7 @@ impl Browse {
             .w_full()
             .max_w(sized(640.))
             .pt(sized(BAR + 56.))
-            .px(sized(EDGE))
+            .px(sized(edge(self.width)))
             .pb(sized(20.))
             .flex()
             .flex_col()
@@ -4642,7 +4690,7 @@ impl Browse {
             div()
                 .flex_none()
                 .debug_selector(|| "about".to_owned())
-                .px(sized(EDGE))
+                .px(sized(edge(self.width)))
                 .pt(sized(8.))
                 .flex()
                 .flex_col()
@@ -4718,7 +4766,7 @@ impl Browse {
             .child(top)
             .children(shelves)
             .children(about)
-            .child(div().flex_none().h(sized(EDGE)));
+            .child(div().flex_none().h(sized(edge(self.width))));
         self.forget_old_pictures(window, cx);
         page
     }
@@ -4731,10 +4779,11 @@ impl Browse {
             let cards = start..start + count;
             start = cards.end;
             // An episode by a picture of it, the rest by their posters.
-            let (shape, wider) = match self.card_item(cards.start).map(|item| item.kind) {
-                Some(ItemKind::Episode) => (WIDE, 1.),
-                _ => (POSTER, IN_ROW),
+            let shape = match self.card_item(cards.start).map(|item| item.kind) {
+                Some(ItemKind::Episode) => WIDE,
+                _ => POSTER,
             };
+            let wider = shape.in_row(self.width);
             shelves.push(self.shelf(section, name, cards, shape, wider, window, cx));
         }
         let found = div()
@@ -4746,7 +4795,7 @@ impl Browse {
             .flex()
             .flex_col()
             .children(shelves)
-            .child(div().flex_none().h(sized(EDGE)));
+            .child(div().flex_none().h(sized(edge(self.width))));
         self.forget_old_pictures(window, cx);
         found
     }
@@ -4821,7 +4870,12 @@ impl Browse {
                         cx.notify();
                     }
                 }))
-                .on_click(cx.listener(move |this, _, _, cx| this.page_act(act, cx)));
+                .on_click(cx.listener(move |this, _, _, cx| this.page_act(act, cx)))
+                // In a narrow window the one that leads is as wide as the words over it,
+                // and the rest stand under it.
+                .when(self.width < NARROW && act == Act::Go, |button| {
+                    button.w_full()
+                });
             let round = matches!(act, Act::Watched | Act::Favourite);
             let radius = if round { parts::BUTTON / 2. } else { 8. };
             parts::ringed(
@@ -4885,8 +4939,9 @@ impl Browse {
             }));
             parts::ringed(thing, on == Some(item), radius)
         };
-        // The libraries by name, as home has them: not in a window with no room for them.
-        let places = wide.then(|| {
+        // The libraries by name, as home has them. Where they do not all fit, a narrow
+        // window before all, the line of them goes along under a finger or a wheel.
+        let places = {
             let home = parts::place("at-home", "Home", self.at_home())
                 .debug_selector(|| "at-home".to_owned())
                 .on_click(cx.listener(|this, _, _, cx| this.back_to(0, cx)));
@@ -4904,20 +4959,24 @@ impl Browse {
                     .on_click(cx.listener(move |this, _, _, cx| this.go_to_library(at, cx)));
                     keyed(BarItem::Library(at), place, 8.)
                 });
-            // What does not fit is cut off; the line around the one the keys are on is
-            // not, which takes room around them all.
+            // The line around the one the keys are on takes room around them all, and
+            // around each: what brings a place into view brings its line with it.
+            let roomy =
+                |place: Stateful<Div>| div().flex_none().px(sized(8.)).mx(sized(-8.)).child(place);
             div()
+                .id("places")
                 .flex_1()
                 .min_w_0()
-                .overflow_hidden()
+                .overflow_x_scroll()
+                .track_scroll(&self.places_scroll)
                 .p(sized(8.))
                 .mx(sized(-8.))
                 .flex()
                 .items_center()
                 .gap(sized(4.))
-                .child(home)
-                .children(libraries.collect::<Vec<_>>())
-        });
+                .child(roomy(home))
+                .children(libraries.map(roomy).collect::<Vec<_>>())
+        };
         let searching = self.level().search.is_some();
         let search = (!searching).then(|| {
             let search = parts::sign("search", Icon::Search, 40.)
@@ -4975,10 +5034,10 @@ impl Browse {
             .left_0()
             .right_0()
             .h(sized(BAR))
-            .px(sized(EDGE))
+            .px(sized(edge(self.width)))
             .flex()
             .items_center()
-            .gap(sized(28.))
+            .gap(sized(if wide { 28. } else { 16. }))
             .map(|bar| {
                 let tint = self.ground();
                 if solid {
@@ -4997,10 +5056,15 @@ impl Browse {
                     .cursor_pointer()
                     .hover(|style| style.opacity(0.85))
                     .active(|style| style.opacity(0.7))
-                    .child(parts::wordmark(parts::Mark::Blitfin, 20.))
+                    // The name beside the mark where there is room for it and the places.
+                    .child(if wide {
+                        parts::wordmark(parts::Mark::Blitfin, 20.)
+                    } else {
+                        parts::mark(parts::Mark::Blitfin, 20.)
+                    })
                     .on_click(cx.listener(|this, _, _, cx| this.back_to(0, cx))),
             )
-            .children(places)
+            .child(places)
             .child(
                 div()
                     .ml_auto()
@@ -5037,8 +5101,8 @@ impl Browse {
             .pt(sized(BAR + 16.))
             .pb(sized(10.))
             // The way back stands in the edge, so that the name begins where the cards do.
-            .pl(sized(EDGE - 44.))
-            .pr(sized(EDGE))
+            .pl(sized((edge(self.width) - 44.).max(4.)))
+            .pr(sized(edge(self.width)))
             .flex()
             .items_center()
             .gap(sized(4.));
@@ -5241,7 +5305,7 @@ impl Browse {
         Some(
             div()
                 .flex_none()
-                .mx(sized(EDGE))
+                .mx(sized(edge(self.width)))
                 .mb(sized(12.))
                 .pl(sized(16.))
                 .pr(sized(8.))
@@ -5315,8 +5379,8 @@ impl Render for Browse {
             cx.on_next_frame(window, |_, _, cx| cx.notify());
         }
         self.reveal_selected(window);
+        self.reveal_place();
         let wide = width >= NARROW;
-        self.wide = wide;
         // Home and a page begin under the bar with a picture; the rest with a name.
         let in_rows = self.pictured();
         let nothing = self.nothing_yet();
@@ -5583,9 +5647,28 @@ pub(crate) mod tests {
         // four.
         assert_eq!(POSTER.columns(960.), 7);
         assert_eq!(WIDE.columns(960.), 3);
-        assert_eq!(POSTER.columns(48. + 108. + 48.), 1);
-        assert_eq!(POSTER.columns(48. + 108. + 12. + 108. + 48.), 2);
-        assert_eq!(POSTER.columns(48. + 108. + 12. + 107. + 48.), 1);
+        // A narrow window has less around its cards, and draws them a little smaller for
+        // one more to fit: a phone held upright has three posters across.
+        assert_eq!(POSTER.columns(360.), 3);
+        assert_eq!(POSTER.columns(411.), 3);
+        assert_eq!(POSTER.columns(16. + 91.8 + 16.), 1);
+        assert_eq!(POSTER.columns(16. + 91.8 + 12. + 91.8 + 16.), 2);
+        assert_eq!(POSTER.columns(16. + 91.8 + 12. + 90.8 + 16.), 1);
+        // And of what goes sideways it shows that it goes on.
+        let across =
+            |shape: Shape, width: f32| (width - 16.) / (shape.width * shape.in_row(width) + GAP);
+        assert!(
+            (2.2..2.5).contains(&across(WIDE, 360.)),
+            "{}",
+            across(WIDE, 360.)
+        );
+        assert!(
+            (3.2..3.5).contains(&across(POSTER, 411.)),
+            "{}",
+            across(POSTER, 411.)
+        );
+        assert_eq!(POSTER.in_row(960.), IN_ROW);
+        assert_eq!(WIDE.in_row(960.), 1.);
         assert_eq!(POSTER.columns(10.), 1);
         assert_eq!(WIDE.columns(0.), 1);
         // Drawn as much wider as fills the row: its end is as far from the right edge as
@@ -5595,12 +5678,20 @@ pub(crate) mod tests {
             let wider = shape.wider(width, columns);
             let row = columns as f32 * shape.width * wider + (columns - 1) as f32 * GAP;
             assert!(
-                (row + 2. * EDGE - width).abs() < 0.01,
+                (row + 2. * edge(width) - width).abs() < 0.01,
                 "{shape:?} in {width}"
             );
             assert!((1. ..2.).contains(&wider));
         }
-        assert_eq!(POSTER.wider(10., 1), 1.);
+        // But for a narrow window's, which may be a little smaller for one more to fit.
+        for width in [360., 411., 480.] {
+            let columns = POSTER.columns(width);
+            let wider = POSTER.wider(width, columns);
+            let row = columns as f32 * POSTER.width * wider + (columns - 1) as f32 * GAP;
+            assert!((row + 2. * edge(width) - width).abs() < 0.01, "{width}");
+            assert!((0.85..1.3).contains(&wider), "{wider} in {width}");
+        }
+        assert_eq!(POSTER.wider(10., 1), 0.85);
     }
 
     #[test]

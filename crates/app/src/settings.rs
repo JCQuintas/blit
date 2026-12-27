@@ -68,11 +68,16 @@ const KEYS_LEGEND: [(&str, &str); 5] = [
 
 /// How far the rows stand from the window's sides, as the grid's cards do.
 const EDGE: f32 = 48.;
+/// How far a row's words stand in from where the row begins: its own padding.
+const INSET: f32 = 12.;
 /// How wide the rows get, and what stands beside them.
 const ROWS: f32 = 640.;
 const SIDE: f32 = 400.;
 /// How wide the window has to be for what stands beside the rows.
 const WIDE: f32 = 960.;
+/// How high a window without that room has to be for the line of subtitles over the rows:
+/// a phone held upright, not one held wide.
+const TALL: f32 = 600.;
 
 /// How big a way to turn a row is, to click, and how far from what it turns.
 const TURN: f32 = 28.;
@@ -840,15 +845,19 @@ impl Settings {
 
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let wide = f32::from(window.viewport_size().width) / size::times(window) >= WIDE;
+        let width = f32::from(window.viewport_size().width) / size::times(window);
+        let wide = width >= WIDE;
+        // Less around everything in a narrow window, where the way back has no edge to
+        // stand in.
+        let edge = size::edge(width);
         let selected = self.row().map(Row::words);
         let head = div()
             .flex_none()
             .pt(sized(28.))
             .pb(sized(10.))
             // The way back stands in the edge, so that the name begins where the rows do.
-            .pl(sized(EDGE - 44.))
-            .pr(sized(EDGE))
+            .pl(sized((edge - 44.).max(4.)))
+            .pr(sized(edge))
             .flex()
             .items_center()
             .gap(sized(4.))
@@ -875,8 +884,8 @@ impl Render for Settings {
             .filter_map(|button| legend::press(button, cx));
         let names = div()
             .flex_none()
-            .pl(sized(EDGE - 12.))
-            .pr(sized(EDGE))
+            .pl(sized(edge - INSET))
+            .pr(sized(edge))
             .pb(sized(16.))
             .flex()
             .flex_wrap()
@@ -949,13 +958,23 @@ impl Render for Settings {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .pl(sized(EDGE - 12.))
-            .pr(sized(if wide { 12. } else { EDGE - 12. }))
+            .pl(sized(edge - INSET))
+            .pr(sized(if wide { INSET } else { edge - INSET }))
             .pb(sized(24.))
             .flex()
             .flex_col()
             .children(list);
         let sample = section.is_some_and(|section| section.sample);
+        // Without room beside the rows the line of subtitles stands over them, where it
+        // stays while they go up and down.
+        let height = f32::from(window.viewport_size().height) / size::times(window);
+        let over = (sample && !wide && height >= TALL).then(|| {
+            div()
+                .flex_none()
+                .max_w(sized(SIDE + 2. * edge))
+                .px(sized(edge))
+                .child(self.sample(cx))
+        });
         let side = wide.then(|| {
             div()
                 .flex_none()
@@ -1050,6 +1069,7 @@ impl Render for Settings {
             )
             .child(head)
             .child(names)
+            .children(over)
             .child(
                 div()
                     .flex_1()
@@ -1057,7 +1077,10 @@ impl Render for Settings {
                     .flex()
                     .gap(sized(36.))
                     .child(
+                        // No wider than the window, whatever its rows say: what a
+                        // row does is said in as many lines as it takes.
                         crate::scrollbar::beside(list, "settings-bar", &self.scroll)
+                            .min_w_0()
                             .max_w(sized(ROWS + EDGE)),
                     )
                     .children(side),

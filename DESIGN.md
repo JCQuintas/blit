@@ -338,14 +338,14 @@ The font files are in `crates/app/fonts/` and are built into the programs, so a 
 
 Laid out for a window 960 by 540 points, which is how the programs open and what a television shows at twice the size. Nothing is laid out for a window smaller than 640 by 360 (520 high for the form and for a screen with the board of keys).
 
-- **Edges.** Blitfin's screens and Blit's list begin 48px from the window's sides (`edge`). The player's controls begin 24px in (`player-edge`).
-- **The bar.** 64px high across the top (`bar`), 28px between its parts.
-- **Cards.** Three shapes: a poster 108 by 162, a wide picture 240 by 135, a round face 112 across. 12px between cards (`gap`). A row that goes sideways draws posters a third bigger. Cards are widened so that a row ends as far from the right edge as it begins from the left. Under a picture, 6px, then room for two lines of 20px.
+- **Edges.** Blitfin's screens and Blit's list begin 48px from the window's sides (`edge`), and 16px in a window under 640px wide (`size::edge`). The player's controls begin 24px in (`player-edge`).
+- **The bar.** 64px high across the top (`bar`), 28px between its parts. The libraries' names are a line that goes along where they do not all fit.
+- **Cards.** Three shapes: a poster 108 by 162, a wide picture 240 by 135, a round face 112 across. 12px between cards (`gap`). A row that goes sideways draws posters a third bigger. In a window under 640px wide a row shows two wide pictures and a third of the next, or three posters and a third, and a library three posters across. Cards are widened so that a row ends as far from the right edge as it begins from the left. Under a picture, 6px, then room for two lines of 20px.
 - **Rows of cards.** A name 40px high, then the cards. 28px from one row's cards to the next row's name (`rows-apart`).
 - **Home's top.** The window's height less 250px, between 180 and 420px. A window lower than 440px has no top: the rows begin under the bar.
 - **Spacing rhythm.** Gaps and paddings seen: 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 28, 48. 8 and 12 inside a part, 10 and 14 between parts of a group, 48 at the edges.
 - **Hit sizes.** A button and a row are 44px high. A sign in a bar is 40px across, in the player 44px (52px for pause). A chip is 36px high.
-- **Narrow windows.** Under 640px wide, Blitfin's bar leaves out the libraries' names and a library's head leaves out its chips: both are in the list of more. Under 760px wide the form to sign in has no wall beside it. Under 560px wide the player leaves parts of its controls out.
+- **Narrow windows.** Under 640px wide (a phone held upright, docs/decisions/0086), Blitfin's bar has the mark without the name beside it and 16px between its parts, a library's head leaves out its chips, which are in the list of more, the button a top is about is as wide as the words over it, and Settings has the line of subtitles over its rows, not beside them. Where a finger is the pointer a row has no signs for going along it. Under 760px wide the form to sign in has no wall beside it. Under 560px wide the player leaves parts of its controls out.
 
 ## Elevation & Depth
 

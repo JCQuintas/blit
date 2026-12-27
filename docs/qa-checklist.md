@@ -909,7 +909,8 @@ with an account of Apple's to run on one (`docs/building.md`, "iOS").
 - [ ] In the Simulator's own window: the app starts on the form, inside the screen's
   corners and its notch. A field touched brings the keyboard, the field stays in view
   over it, and the keyboard's key for going on goes from field to field and signs in.
-- [ ] Home, a page, the search, by touch. A row of cards moves with its two arrows.
+- [ ] Home, a page, the search, by touch. A row of cards goes along under a finger, and
+  has no arrows over it (0086).
 - [ ] A film plays in the page, with sound; a touch pauses and brings the controls.
   The device's own keys set how loud it is, and the player has no line for that.
 - [ ] A finger drawn in from the left edge goes back a level, closes a list, and leaves
@@ -1007,3 +1008,23 @@ Tried in the emulator and the simulator. A phone in a hand, never.
 - [ ] In the apps and in a phone's browser: no "Keyboard shortcuts" in the list under the
   face nor in the player's options, and no key after a button's name. On a desk, in a
   program and in a browser: both rows still there, and `?` still shows the keys.
+
+## A phone held upright (0086)
+
+Tried in the emulator, the simulator and a browser without a window. A phone in a hand,
+never.
+
+- [ ] The app on a phone, upright: home's bar has the mark, the libraries' names, the
+  search and the face; the names go along under a finger, and touching one goes there,
+  where it is lit and in view. A narrow margin at the sides.
+- [ ] Rows show two cards and a part of the third (three posters and a part), go along
+  under a finger without the page going up or down with them, and have no arrows over
+  them. A library is three posters across.
+- [ ] A film's page: "Play" across the screen, the marks under it, everything under
+  that reachable by drawing the page up.
+- [ ] Settings: every row whole with what it is set to; "Subtitles" has the line of
+  them over the rows, and it changes as the rows are set.
+- [ ] Turn the phone on its side with its turning free: the wide layout, and upright
+  again the narrow one, wherever in the program that is done.
+- [ ] With a keyboard or a controller joined to the phone: up from the first row is on
+  the bar, left and right go along the names and bring them into view.

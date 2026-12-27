@@ -55,9 +55,10 @@ pub fn turn(#[cfg_attr(not(target_arch = "wasm32"), expect(unused_variables))] w
     }
 }
 
-/// Whether there are keys to learn: not in that app, on a phone or a television, nor in
-/// a page where a finger is the pointer. Nothing there offers to say what the keys do.
-pub fn keyboard() -> bool {
+/// Whether a finger is the pointer: a phone or a tablet, in that app or in a browser.
+/// What is there for a pointer to click because a pointer cannot do what a finger does,
+/// draw a row along, is left out.
+pub fn by_finger() -> bool {
     #[cfg(target_arch = "wasm32")]
     let by_finger = web_sys::window().is_some_and(|window| {
         js::call(&window, "matchMedia", &["(pointer: coarse)".into()])
@@ -66,5 +67,11 @@ pub fn keyboard() -> bool {
     });
     #[cfg(not(target_arch = "wasm32"))]
     let by_finger = false;
-    !own_volume() && !by_finger
+    by_finger
+}
+
+/// Whether there are keys to learn: not in that app, on a phone or a television, nor in
+/// a page where a finger is the pointer. Nothing there offers to say what the keys do.
+pub fn keyboard() -> bool {
+    !own_volume() && !by_finger()
 }

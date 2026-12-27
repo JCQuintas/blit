@@ -64,7 +64,8 @@ android sdk here".
 
 - ~~A remote with arrows, a middle key and "back" reaches the cards, a page, playing,
   pausing, seeking and the volume, and nothing else.~~ Done since: 0081.
-- A row of cards does not move under a finger drawn along it: its two arrows do.
+- ~~A row of cards does not move under a finger drawn along it: its two arrows do.~~
+  It does, as 0086 found, which took the arrows away where a finger is the pointer.
 - The player is the browser's (0055): what the device's WebView decodes plays as it is,
   the server converts the rest, and no sound is passed through.
 

@@ -24,7 +24,8 @@ Jellyfin client on GPUI (desktop + web).
   `node web/look.mjs <folder for pictures> [steps]` does what it is told there and saves
   pictures of the page: `key:`, `type:`, `click:`, `down:` and `up:` (the pointer held, to
   drag), `pad:` and the rest are in its head
-  (`--size=760x600` for a narrow one; `--touch --size=915x412` for a phone's browser, with
+  (`--size=760x600` for a narrow one; `--touch --size=915x412` for a phone's browser,
+  `--touch --size=412x915` for one held upright, docs/decisions/0086, with
   `tap:` and `swipe:` for a finger).
   `node web/together.mjs` signs two users in to two such browsers and has them watch
   together (docs/decisions/0071; `--trace` says where each is while it waits).
@@ -353,7 +354,9 @@ Jellyfin client on GPUI (desktop + web).
 - A screen writes out no colour: they have names in `crates/app/src/theme.rs`. Nor a
   length in pixels: `app::size::sized(points)`, which grows with the size picked, and
   arithmetic on the window's size divides it by `app::size::times` first
-  (docs/decisions/0058). A line one pixel thin is the exception. What the keys
+  (docs/decisions/0058). A line one pixel thin is the exception. Nor how far from the
+  window's sides it begins: `app::size::edge(width)`, less in a window under
+  `app::size::NARROW` wide, a phone held upright (docs/decisions/0086). What the keys
   or a controller's buttons do on a screen is said by `legend::line` (`crates/app/src/legend.rs`),
   and whatever a key does there has something to click as well (docs/decisions/0057).
   That line is there for somebody at a controller, and for somebody at the keys only once

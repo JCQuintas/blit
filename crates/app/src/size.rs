@@ -35,6 +35,17 @@ const LEAST: (f32, f32) = (640., 360.);
 /// line under it that says what the buttons do too.
 const LEAST_TALL: f32 = 520.;
 
+/// A window less wide than this, in the lengths the screens are written in, is a narrow
+/// one: a phone held upright, or a window made small on a desk. A screen has less around
+/// it there, and what stood side by side stands one under the other.
+pub const NARROW: f32 = 640.;
+
+/// How far from the edges of a window `width` wide a screen begins. A narrow one has
+/// none to spare.
+pub fn edge(width: f32) -> f32 {
+    if width < NARROW { 16. } else { 48. }
+}
+
 /// What a length of 1 is in the framework's own unit, which is 16 pixels until [`fit`].
 const UNIT: f32 = 16.;
 

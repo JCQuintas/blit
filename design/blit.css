@@ -405,6 +405,55 @@ kbd { min-width: 1.5rem; height: 1.5rem; padding: 0 0.375rem; border-radius: 0.3
 .signs { display: grid; grid-template-columns: repeat(12, 1fr); gap: 0.5rem; }
 .signs div { display: grid; justify-items: center; gap: 0.375rem; padding: 0.75rem 0; border-radius: 0.5rem; background: var(--surface); font-size: 0.6875rem; color: var(--text-quiet); }
 
+/* ---- A narrow window: a phone held upright (docs/decisions/0086) ----
+   Nothing is drawn smaller than at first, so a rem is 16 points again and the window is
+   some 22 to 26 of them wide. Less around everything; the places of the bar a line that
+   goes along under a finger, beside the mark alone; of a row as many tiles as say that it
+   goes on; three posters across a library; what stood side by side one under the other. */
+@media (max-width: 640px) {
+  html { font-size: 16px; }
+  :root { --pad: 1rem; }
+  .bar { gap: 1rem; }
+  .bar .brand > span { display: none; }
+  .bar .nav { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .bar .nav::-webkit-scrollbar { display: none; }
+  .bar .nav a { flex: none; }
+  .hero .say { width: auto; right: var(--pad); bottom: 1rem; }
+  .hero .display { font-size: 3.5rem; }
+  .hero .actions .btn { flex: 1; }
+  .pager { display: none; }
+  .tile { width: calc((100vw - var(--pad) - 1.5rem) / 2.3); }
+  .tile.poster { width: calc((100vw - var(--pad) - 2.25rem) / 3.3); }
+  .tile.small { width: calc((100vw - var(--pad) - 1.5rem) / 2.3); }
+  .pic .name, .poster .pic .name { font-size: 1.125rem; }
+  .grid { grid-template-columns: repeat(3, 1fr); }
+  .page-head { flex-wrap: wrap; }
+  .page-head .end { display: none; } /* a library's choices are in the list under the face */
+  .sets { display: block; }
+  /* The line of subtitles over the rows that are about it; what a row does is said
+     under its name. */
+  .sets { display: flex; flex-direction: column; gap: 0; }
+  .says { display: grid; order: -1; position: static; width: auto; }
+  .says b, .says p { display: none; }
+  .pop { left: 0.75rem; right: 0.75rem; width: auto; }
+  /* An item's page: its words as wide as the window, the one button that plays across
+     it, and what its file holds left to the page's foot. */
+  .item-top { height: 30rem; }
+  .item-top .say { width: auto; right: var(--pad); bottom: 1rem; }
+  .item-top .actions { flex-wrap: wrap; }
+  .item-top .actions .btn.white { flex: 1 0 100%; }
+  .item-top .actions .btn.glass:not(.round) { flex: 1; }
+  .facts { display: none; }
+  .settings .page-head { margin-bottom: 0.75rem; }
+  .sets .list { max-width: none; }
+  /* An episode: its picture smaller, its number left out, its words in two lines. */
+  .episode { gap: 0.75rem; padding: 0.5rem 0.75rem; }
+  .episode .pic { width: 8rem; }
+  .episode .n { display: none; }
+  .episode p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .episode .end { display: none; }
+}
+
 /* ---- The mock's own switch between screens: not a part of the programs ---- */
 .mock { position: fixed; left: 0; top: 50%; transform: translateY(-50%); z-index: 90; display: flex; align-items: center; gap: 0.5rem; font-size: 0.75rem; }
 .mock > button { writing-mode: vertical-rl; padding: 0.625rem 0.1875rem; border-radius: 0 0.5rem 0.5rem 0; border: 1px dashed var(--line-strong); border-left: 0; background: rgba(11, 11, 13, 0.8); color: var(--text-quiet); font-size: 0.625rem; font-weight: 600; }
