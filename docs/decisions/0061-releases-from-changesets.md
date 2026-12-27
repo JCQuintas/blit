@@ -1,7 +1,7 @@
 # 0061: Releases from changesets
 
 Status: accepted (2026-12-24); a release sends the page as a container image too since
-0079, has the Android package since 0082, once its key is among the secrets, and the
+0079, has the Android package since 0082 (its key is among the secrets), and the
 app for iOS as a file nobody signed since 0084. The
 repository has a home, `github.com/JCQuintas/blit`, and
 plan §6.6 wants packages for the three systems and the page out of CI. Nothing was ever

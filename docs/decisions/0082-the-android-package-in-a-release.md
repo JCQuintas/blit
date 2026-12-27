@@ -1,11 +1,12 @@
 # 0082: The Android package goes into a release, signed with a key that is kept
 
-Status: accepted (2026-12-26). The job is written and no runner has run it yet. **No key
-is among the repository's secrets, so no release has the package until one is put
-there**: that is the owner's to do, or to ask for. With the key comes the line in
-`.changeset/` that says a release has the package; before it, the line would promise
-what is not there. Asked for with: "we can then build a release pipeline for the apk at
-least, we will need playstore deploy later".
+Status: accepted (2026-12-26). The job is written and no runner has run it yet. **The
+key is among the repository's secrets since 2026-12-27** ("created android secrets"),
+made by the owner, and with it came the line in `.changeset/` that says a release has
+the package: before it, the line would have promised what was not there. The first
+release from here on is the first to try the key and its password. Asked for with: "we
+can then build a release pipeline for the apk at least, we will need playstore deploy
+later".
 
 ## Decided
 

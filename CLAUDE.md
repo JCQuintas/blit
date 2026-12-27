@@ -59,8 +59,8 @@ Jellyfin client on GPUI (desktop + web).
   system's WebView (`tools/package/android/`: the manifest, `Main.java`, and `page.js`,
   which the app runs in the page). With a JDK (`JAVA_HOME`) and the SDK's own tools, no
   Gradle; `docs/building.md` says what to install. A release has it (`--release`, the job
-  `android` of the release workflow) once the key it is signed with is among the
-  repository's secrets, and not before (docs/decisions/0082). There a remote's middle
+  `android` of the release workflow), signed with the key that is among the
+  repository's secrets (docs/decisions/0082). There a remote's middle
   key on a field brings the system's keyboard (docs/decisions/0081). It is tried on
   the SDK's emulator with `-no-window` (no window here, then), steered with `adb shell
   input` and looked at with `adb exec-out screencap -p`; the test server is

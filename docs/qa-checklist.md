@@ -914,6 +914,14 @@ with an account of Apple's to run on one (`docs/building.md`, "iOS").
   installs and starts, the system asks whether the app may reach the network at home,
   and a server there on `http://` then answers.
 
+## The Android package in a release (0082)
+
+- [ ] The first release with the key among the secrets: the job `android` made
+  `Blitfin-<version>.apk` (and not a package for trying), and the release has it. Then
+  `continue-on-error` comes out of that job.
+- [ ] That file installs on a real phone or television, and the next release's installs
+  over it without taking anything off first.
+
 ## The iOS app in a release (0084)
 
 - [ ] The first release with the job `ios`: the run made `Blitfin-<version>.ipa` and the

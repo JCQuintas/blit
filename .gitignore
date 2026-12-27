@@ -5,6 +5,10 @@ __pycache__/
 
 .impeccable/
 
+# A key that signs packages is kept away from here (docs/decisions/0082).
+*.keystore
+*.jks
+
 # What Xcode keeps of whoever opened the project.
 xcuserdata/
 *.xcodeproj/project.xcworkspace/

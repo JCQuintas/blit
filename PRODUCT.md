@@ -53,7 +53,8 @@ Jellyfin code.
 - **Where it runs**: macOS and Linux (Wayland and X11); Blitfin also as a page in a
   browser. Windows builds and runs, its controls not yet drawn over the picture
   (`docs/decisions/0060`). On Android phones and televisions that page goes inside an app
-  (`docs/decisions/0080`): made, and run on pretend ones only. On iPhone and iPad too
+  (`docs/decisions/0080`): made, run on pretend ones only, and in a release as a package
+  to install (`docs/decisions/0082`). On iPhone and iPad too
   (`docs/decisions/0083`): made, and run in Xcode's simulator only; a release has it as
   a file to install with a tool that signs it (`docs/decisions/0084`).
 - **How it is drawn**: with GPUI, natively on a desktop and into one canvas in a browser.

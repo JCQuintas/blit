@@ -189,7 +189,7 @@ jobs:
   # Blitfin's page inside an app for Android (docs/decisions/0080, 0082): the page the job
   # above built, put into a package with the SDK the runner has, and no Gradle. Signed with
   # the key kept among this repository's secrets. Where there is none (a pull request from
-  # somewhere else, or before the key was made) it is signed with a key made on the spot:
+  # somewhere else) it is signed with a key made on the spot:
   # such a package is for trying, is kept under another name, and goes into no release.
   android:
     needs: [select-mode, web]
