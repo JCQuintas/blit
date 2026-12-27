@@ -1,5 +1,17 @@
 # blit
 
+## 0.3.1
+
+### Patch Changes
+
+- 29ddfab: On a phone the player has a button that turns the screen sideways.
+- c246ef6: On a phone the app's icon fills its place, with no white around it.
+- 7b7c42a: The programs' icons are in the brand's colour.
+- 29ddfab: "Keyboard shortcuts" is no longer offered on phones and televisions.
+- f792c89: Blitfin's screens fit a phone held upright.
+- 74e99e1: Signing in gives up after 15 seconds on a server that does not answer.
+- 1829475: The iPhone app no longer stays blank when iOS stops its page.
+
 ## 0.3.0
 
 ### Minor Changes
