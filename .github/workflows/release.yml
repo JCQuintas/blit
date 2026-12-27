@@ -196,10 +196,6 @@ jobs:
     if: needs.select-mode.outputs.mode == 'publish' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # No runner has run this job yet. Until one has, failing here holds no release back:
-    # the release is made without this package, and the run says what went wrong. To be
-    # taken out after the first release that went through it.
-    continue-on-error: true
     permissions:
       contents: read
     env:
@@ -253,10 +249,6 @@ jobs:
     if: needs.select-mode.outputs.mode == 'publish' || github.event_name == 'pull_request'
     runs-on: macos-15
     timeout-minutes: 20
-    # No runner has run this job yet. Until one has, failing here holds no release back:
-    # the release is made without this file, and the run says what went wrong. To be
-    # taken out after the first release that went through it.
-    continue-on-error: true
     permissions:
       contents: read
     steps:

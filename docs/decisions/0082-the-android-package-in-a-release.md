@@ -1,12 +1,11 @@
 # 0082: The Android package goes into a release, signed with a key that is kept
 
-Status: accepted (2026-12-26). The job is written and no runner has run it yet. **The
-key is among the repository's secrets since 2026-12-27** ("created android secrets"),
-made by the owner, and with it came the line in `.changeset/` that says a release has
-the package: before it, the line would have promised what was not there. The first
-release from here on is the first to try the key and its password. Asked for with: "we
-can then build a release pipeline for the apk at least, we will need playstore deploy
-later".
+Status: accepted (2026-12-26). **The key is among the repository's secrets since
+2026-12-27** ("created android secrets"), made by the owner, and with it came the line
+in `.changeset/` that says a release has the package: before it, the line would have
+promised what was not there. **Release 0.3.0, of that day, is the first with the
+package** (below: "The first release with it"). Asked for with: "we can then build a
+release pipeline for the apk at least, we will need playstore deploy later".
 
 ## Decided
 
@@ -55,6 +54,14 @@ The file and its password are then kept somewhere safe, away from the repository
 Without them no update can be signed: whoever has the app would have to take it off and
 install anew. With them anybody can sign a package that installs over Blitfin.
 
+## The first release with it
+
+0.3.0 (2026-12-27). The job `android` ran on a runner for the first time, in 18 seconds,
+with no warning: it took the key from the secrets, and the release has
+`Blitfin-0.3.0.apk`, 5.4 MB, for Android 8 and later, made for API 36. So the job no
+longer lets a release go on without it (`continue-on-error` is out): a release that
+cannot sign its package is not made. **Nobody has installed that file on a device yet.**
+
 ## Left for later
 
 - **The Play Store.** It takes an account of the owner's, a bundle (`.aab`) in place of
@@ -70,8 +77,6 @@ install anew. With them anybody can sign a package that installs over Blitfin.
   nothing; with a key made for the test and deleted after it, the package verifies, is
   signed by that key, is made for API 36 and is not debuggable.
 
-**Not tried**: the job on a runner. It runs with a release, and with a pull request
-that changes how packages are made. Nor with the key itself, which does not exist yet.
-So the job cannot hold a release back for now (`continue-on-error`): if it fails, the
-release is made without the Android package and the run says why. That line comes out
-after the first release that went through the job.
+Not tried then: the job on a runner, nor the key itself, which did not exist. So the
+job could not hold a release back at first (`continue-on-error`). Release 0.3.0 went
+through it (above), and that line is out.

@@ -1,9 +1,9 @@
 # 0084: The iOS app in a release, signed by nobody
 
-Status: accepted (2026-12-27). The file is made on this machine and its job is in the
-release workflow. **No runner has run that job, and nobody has installed the file.** The
-owner asked "is there a free way to get a developer certificate from apple?", and to
-what there is: "well, lets publish an unsigned ipa then".
+Status: accepted (2026-12-27). **Release 0.3.0, of that day, is the first with the
+file** (below: "The first release with it"). **Nobody has installed it.** The owner
+asked "is there a free way to get a developer certificate from apple?", and to what
+there is: "well, lets publish an unsigned ipa then".
 
 ## What there is
 
@@ -25,10 +25,16 @@ what there is: "well, lets publish an unsigned ipa then".
 - **No key and no account of Apple's is among the repository's secrets**: there is
   nothing to keep and nothing to lose. Unlike the package for Android (0082), which
   installs only as signed by a key that is kept.
-- The job holds no release back while no runner has run it (`continue-on-error`), as
-  the one for Android: to be taken out after the first release that went through it.
+- The job held no release back while no runner had run it (`continue-on-error`), as
+  the one for Android. One has (below), and that is out.
 - What installs it and how is not this repository's to say beyond one line (`README.md`):
   those tools change, and say it themselves.
+
+## The first release with it
+
+0.3.0 (2026-12-27). The job `ios` ran on a runner for the first time (`macos-15`, an
+older Xcode than the one the project was written with), in 103 seconds, with no
+warning, and the release has `Blitfin-0.3.0.ipa`, 5.5 MB.
 
 ## Known to be missing
 

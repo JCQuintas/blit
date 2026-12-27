@@ -916,16 +916,16 @@ with an account of Apple's to run on one (`docs/building.md`, "iOS").
 
 ## The Android package in a release (0082)
 
-- [ ] The first release with the key among the secrets: the job `android` made
-  `Blitfin-<version>.apk` (and not a package for trying), and the release has it. Then
-  `continue-on-error` comes out of that job.
+- [x] The first release with the key among the secrets: the job `android` made
+  `Blitfin-<version>.apk` (and not a package for trying), and the release has it
+  (0.3.0, 2026-12-27). `continue-on-error` is out of that job.
 - [ ] That file installs on a real phone or television, and the next release's installs
   over it without taking anything off first.
 
 ## The iOS app in a release (0084)
 
-- [ ] The first release with the job `ios`: the run made `Blitfin-<version>.ipa` and the
-  release has it. Then `continue-on-error` comes out of that job.
+- [x] The first release with the job `ios`: the run made `Blitfin-<version>.ipa` and the
+  release has it (0.3.0, 2026-12-27). `continue-on-error` is out of that job.
 - [ ] That file, put on an iPhone with AltStore, SideStore or Sideloadly and an Apple
   account that costs nothing: it installs, starts, and signs in to a server at home.
 
