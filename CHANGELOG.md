@@ -1,5 +1,13 @@
 # blit
 
+## 0.3.0
+
+### Minor Changes
+
+- 3c4311b: Everything in Blitfin can be reached with the arrow keys alone, as a television's remote has them.
+- bbdaa10: Blitfin for Android phones and televisions, as a package to install.
+- 5cf5e8d: Blitfin for iPhone and iPad, as an unsigned file to install with a sideloading tool.
+
 ## 0.2.0
 
 ### Minor Changes
