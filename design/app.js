@@ -25,7 +25,21 @@ function bar(here, solid, grouped) {
       ${grouped ? together("home?group") : ""}
       <a class="me" href="#/home?menu" data-f aria-label="Marta">${face("Marta", 2.25)}</a>
     </div>
-  </header>`;
+  </header>${tabs(here, grouped)}`;
+}
+
+// The bar along the bottom of a narrow window, a phone held upright, in the top bar's
+// place: a sign over a word, the libraries as one thing.
+function tabs(here, grouped) {
+  const tab = (name, to, mark, on) =>
+    `<a href="#/${to}" data-f ${on ? 'aria-current="page"' : ""}>${mark}<span>${name}</span></a>`;
+  return el`<nav class="tabbar">
+    ${tab("Home", "home", sign("home", 1.375), here === "Home")}
+    ${tab("Libraries", "home?libraries", sign("film", 1.375), LIBRARIES.includes(here))}
+    ${tab("Search", "search", sign("search", 1.375), here === "Search")}
+    ${grouped ? `<a class="on" href="#/home?group" data-f>${sign("users", 1.375)}<span>Group</span></a>` : ""}
+    ${tab("More", "home?menu", face("Marta", 1.5), false)}
+  </nav>`;
 }
 
 function meta(it) {
@@ -134,6 +148,12 @@ const more = (here = "", card = "The Quiet Orbit") => el`<div class="pop panel" 
 
 const HOME_OVER = {
   menu: () => more(),
+  // The libraries, each to go to: what the bar along the bottom of a narrow window has
+  // for them.
+  libraries: () => el`<div class="pop panel" data-scope>
+    <div class="group">Libraries</div>
+    ${LIBRARIES.map((name) => row("", name))}
+  </div>`,
   // The server's groups, to join one, after the way to start one.
   together: () => el`<div class="pop panel" data-scope>
     <div class="group">Watch together</div>
@@ -256,6 +276,7 @@ function about(id) {
   return (
     bar(series ? "Shows" : "Movies") +
     el`<div style="--tint:${tintOf(it)}"><section class="item-top">
+      <a class="ib page-back" href="#/library" data-f aria-label="Back">${sign("back")}</a>
       <div class="art"><img src="${backdrop(it)}" alt=""></div><div class="scrim-l"></div><div class="scrim-r"></div><div class="scrim-b"></div>
       <div class="say">
         <div class="display mid">${it.title}</div>${meta(it)}<p class="about">${it.about}</p>
@@ -275,7 +296,7 @@ function search(_, state) {
   const none = state === "none", typed = none ? "qzx" : "the";
   const found = LIBRARY.filter((it) => it.title.toLowerCase().includes(typed));
   return (
-    bar("", true) +
+    bar("Search", true) +
     el`<main class="page">
       <div class="field big" style="margin-bottom:1.75rem">${sign("search", 1.375)}<input value="${typed}" aria-label="Search" data-f data-first>
         <button class="ib" aria-label="Clear" data-f>${sign("close", 1.125)}</button></div>
@@ -594,7 +615,7 @@ const brand = () =>
 
 const SCREENS = { home, library, item: about, search, settings, "blit-settings": (id, state) => settings(id, state, true), player, server, signin, code, who, blit, files, brand };
 const INDEX = [
-  ["Blitfin", null], ["home", "Home"], ["home?menu", "Home · the user's menu"], ["home?keys", "Home · keys, asked for"], ["home?pad", "Home · a controller's line"],
+  ["Blitfin", null], ["home", "Home"], ["home?menu", "Home · the user's menu"], ["home?libraries", "Home · the libraries, in a narrow window"], ["home?keys", "Home · keys, asked for"], ["home?pad", "Home · a controller's line"],
   ["home?leave", "Home · signing out"], ["home?loading", "Home · waiting"], ["home?together", "Home · watch together"], ["home?group", "Home · in a group"], ["home?add", "Home · adding to what a group plays"], ["library", "A library"], ["library?menu", "A library · more"], ["library?filter", "A library · filter"],
   ["library?genre", "A library · genres"], ["library?sort", "A library · sort"], ["library?letter", "A library · letters"], ["library?narrowed", "A library · narrowed"],
   ["item/quiet-orbit", "A film's page"], ["item/harbor-lights", "A series' page"], ["search", "Search"], ["search?none", "Search · nothing found"], ["settings", "Settings"], ["settings?list", "Settings · all a row can be"], ["settings?pad", "Settings · a controller"], ["settings?subtitles", "Settings · subtitles"], ["settings?general", "Settings · general"],

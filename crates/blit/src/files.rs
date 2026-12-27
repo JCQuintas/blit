@@ -307,8 +307,8 @@ impl Files {
                         .children(entry.size.map(size_words))
                 })
                 // The selection is where the pointer is: one row is lit, not two.
-                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                    if *over && this.selected != index {
+                .on_hover(cx.listener(move |this, over: &bool, window, cx| {
+                    if *over && parts::selecting(window) && this.selected != index {
                         this.selected = index;
                         cx.notify();
                     }
@@ -324,7 +324,8 @@ impl Files {
 }
 
 impl Render for Files {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        parts::selecting(window);
         let words = |words: String, colour: u32| {
             div()
                 .px(sized(SIDE))

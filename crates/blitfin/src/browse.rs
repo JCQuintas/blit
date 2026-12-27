@@ -283,6 +283,8 @@ const NAME_LINE: f32 = 20.;
 const GAP: f32 = 12.;
 /// How high the bar across the top is.
 const BAR: f32 = 64.;
+/// And the one along the bottom of a narrow window: a sign over a word.
+const TABS: f32 = 56.;
 /// How round the corners of a picture are.
 const CORNER: f32 = 8.;
 /// How many times a poster's shape it is drawn in a row that goes sideways, where there
@@ -762,13 +764,17 @@ fn credits(people: &[Person]) -> Vec<String> {
     .collect()
 }
 
-/// Something in the bar along the top that the keys can be on (docs/decisions/0081), in
-/// the order they stand there: up from the first row leads onto it.
+/// Something in the bar that the keys can be on (docs/decisions/0081), in the order they
+/// stand there: up from the first row leads onto it. The bar is along the top, and in a
+/// narrow window along the bottom (docs/decisions/0087), where it has fewer things.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BarItem {
     Home,
     /// A library by its name: home's card at that place.
     Library(usize),
+    /// All the libraries as one thing, in the bar along the bottom: the way to the list
+    /// of them.
+    Libraries,
     /// The sign of the group watched with.
     Together,
     Search,
@@ -782,6 +788,7 @@ impl BarItem {
         match self {
             Self::Home => "home".to_owned(),
             Self::Library(at) => format!("library-{at}"),
+            Self::Libraries => "libraries".to_owned(),
             Self::Together => "together".to_owned(),
             Self::Search => "search".to_owned(),
             Self::More => "more".to_owned(),
@@ -945,6 +952,10 @@ enum Pick {
     Together,
     /// What there is to do about the group this user is in.
     Group,
+    /// The libraries, each to go to: what the bar along the bottom of a narrow window
+    /// has for them (docs/decisions/0087). Its rows are all it has, with none before
+    /// them for "any".
+    Libraries,
 }
 
 /// The things there is to do where the user is that a controller has no button for.
@@ -1046,6 +1057,8 @@ impl Pick {
             Self::Together => START_GROUP,
             // Nothing happens here either: the way out is a row further down.
             Self::Group => "Stay in the group",
+            // None: `Choice::names`.
+            Self::Libraries => "",
         }
     }
 
@@ -1064,6 +1077,7 @@ impl Pick {
             Self::MarkAll(false) => "Mark everything in it unwatched?",
             Self::Together => "Watch together",
             Self::Group => "Watching together",
+            Self::Libraries => "Libraries",
         }
     }
 }
@@ -1205,8 +1219,18 @@ impl Choice {
     /// Every row by what it says, once the server has answered.
     fn names(&self) -> Option<Vec<String>> {
         let rows = self.rows.as_ref()?;
-        let first = std::iter::once(self.of.first().to_owned());
-        Some(first.chain(rows.iter().cloned()).collect())
+        let first = (self.of != Pick::Libraries).then(|| self.of.first().to_owned());
+        Some(first.into_iter().chain(rows.iter().cloned()).collect())
+    }
+
+    /// The last of its rows, counted from none.
+    fn last(&self) -> usize {
+        let rows = self.rows.as_ref().map_or(0, Vec::len);
+        if self.of == Pick::Libraries {
+            rows.saturating_sub(1)
+        } else {
+            rows
+        }
     }
 }
 
@@ -1420,6 +1444,11 @@ pub(crate) struct Browse {
     on_bar: Option<BarItem>,
     /// Where home, which is longer than a window, is scrolled to.
     home_scroll: ScrollHandle,
+    /// As of the last render: there is a selection to see (`parts::selecting`), which a
+    /// finger has none of, and the window is a narrow one, a phone held upright, with
+    /// its bar along the bottom (docs/decisions/0087).
+    selecting: bool,
+    narrow: bool,
     /// How far along the bar's places are, where they do not all fit, and which of them
     /// was last brought into view: the one the keys are on, or the one the user is at.
     places_scroll: ScrollHandle,
@@ -1490,6 +1519,8 @@ impl Browse {
             search_field,
             in_box: false,
             home_scroll: ScrollHandle::new(),
+            selecting: true,
+            narrow: false,
             places_scroll: ScrollHandle::new(),
             place_shown: None,
             sending_for_series: Task::ready(()),
@@ -1597,6 +1628,18 @@ impl Browse {
                 return self.list(of, vec![row.to_owned()], None, cx);
             }
             Pick::Together => return self.choose_group(cx),
+            Pick::Libraries => {
+                let libraries = &self.levels[0].items;
+                let rows = libraries.iter().map(|library| library.name.clone());
+                let here = self.here();
+                let at = here.and_then(|here| libraries.iter().position(|one| one.id == *here));
+                self.list(of, rows.collect(), None, cx);
+                // On the one the user is in, which has the tick.
+                if let Some(choice) = &mut self.choice {
+                    (choice.selected, choice.current) = (at.unwrap_or(0), at);
+                }
+                return;
+            }
             Pick::Group => {
                 let Some(watching) = &self.watching else {
                     return self.choose_group(cx);
@@ -1646,9 +1689,12 @@ impl Browse {
                 let rows = Order::ALL[1..].iter().map(|order| order.label().to_owned());
                 return self.list(of, rows.collect(), Some(self.order.label()), cx);
             }
-            Pick::Options | Pick::SignOut | Pick::MarkAll(_) | Pick::Together | Pick::Group => {
-                return;
-            }
+            Pick::Options
+            | Pick::SignOut
+            | Pick::MarkAll(_)
+            | Pick::Together
+            | Pick::Group
+            | Pick::Libraries => return,
         };
         let asking = self.connection.filters(parent);
         let loading = cx.spawn(async move |this, cx| {
@@ -1769,7 +1815,11 @@ impl Browse {
     /// What there is to do here beside what the controller's buttons do, the search first.
     fn options(&self) -> Vec<Opt> {
         let level = self.level();
-        let playable = |item: &MediaItem| item.playable.is_some();
+        // The rows about a card are about the one the selection is on. With none to see,
+        // a finger's, that is a page's own (`choose_option` puts it there), and elsewhere
+        // there are no such rows.
+        let card = self.selecting || level.about.is_some();
+        let playable = |item: &MediaItem| card && item.playable.is_some();
         Opt::ALL
             .into_iter()
             .filter(|option| match option {
@@ -1787,11 +1837,18 @@ impl Browse {
             .collect()
     }
 
-    /// Opens the list of those.
+    /// Opens the list of those, for a key.
     fn choose_option(&mut self, cx: &mut Context<Self>) {
         // Not while searching: every key there is for what is searched for.
-        if self.level().search.is_some() {
-            return;
+        if self.level().search.is_none() {
+            self.more(cx);
+        }
+    }
+
+    /// Opens the list of those.
+    fn more(&mut self, cx: &mut Context<Self>) {
+        if !self.selecting && self.level().about.is_some() {
+            self.level_mut().selected = 0;
         }
         let options = self.options();
         let rows = options.iter().skip(1).map(|option| match option {
@@ -2014,8 +2071,7 @@ impl Browse {
         let Some(choice) = &mut self.choice else {
             return self.select(if last { usize::MAX } else { 0 }, cx);
         };
-        let rows = choice.rows.as_ref().map_or(0, Vec::len);
-        choice.selected = if last { rows } else { 0 };
+        choice.selected = if last { choice.last() } else { 0 };
         choice
             .scroll
             .scroll_to_item(choice.selected, ScrollStrategy::Center);
@@ -2044,8 +2100,7 @@ impl Browse {
             let target = step(self.level().selected, 3 * self.columns);
             return self.select(target, cx);
         };
-        let last = choice.rows.as_ref().map_or(0, Vec::len);
-        choice.selected = step(choice.selected, CHOICE_ROWS - 1).min(last);
+        choice.selected = step(choice.selected, CHOICE_ROWS - 1).min(choice.last());
         choice
             .scroll
             .scroll_to_item(choice.selected, ScrollStrategy::Center);
@@ -2057,9 +2112,8 @@ impl Browse {
         let Some(choice) = &mut self.choice else {
             return;
         };
-        let last = choice.rows.as_ref().map_or(0, Vec::len);
         choice.selected = if down {
-            (choice.selected + 1).min(last)
+            (choice.selected + 1).min(choice.last())
         } else {
             choice.selected.saturating_sub(1)
         };
@@ -2095,6 +2149,7 @@ impl Browse {
         }
         let level = self.level_mut();
         match choice.of {
+            Pick::Libraries => return self.go_to_library(choice.selected, cx),
             Pick::Filter => (level.genre, level.year) = (None, None),
             Pick::Genre => level.genre = picked,
             Pick::Year => level.year = picked.and_then(|year| year.parse().ok()),
@@ -2206,13 +2261,21 @@ impl Browse {
         // Under who is signed in for what else there is, and under a library's choices
         // for those.
         let menu = choice.of == Pick::Options;
-        let top = if menu { BAR - 4. } else { BAR + 68. };
+        // In a narrow window a list comes up from the bar along the bottom, which is
+        // what opened it or is near the thumb that did.
+        let sheet = width < NARROW;
+        let top = match (sheet, menu) {
+            (true, _) => 24.,
+            (false, true) => BAR - 4.,
+            (false, false) => BAR + 68.,
+        };
+        let under = if sheet { TABS + 8. } else { 40. };
         // More rows than show: said, since nothing else tells that the list goes on.
         let rows = choice.names().map_or(0, |names| names.len());
         // No more of them than the window has room for under what the list is of.
         let over = if menu { 84. } else { 36. };
         let room =
-            (((height - top - over - 40.) / CHOICE_ROW).floor() as usize).clamp(3, CHOICE_ROWS);
+            (((height - top - over - under) / CHOICE_ROW).floor() as usize).clamp(3, CHOICE_ROWS);
         let goes_on = (rows > room).then(|| format!("{rows} in all"));
         // Over the rows: who is signed in, and to which server, or what the list is of.
         let head = if menu {
@@ -2289,9 +2352,19 @@ impl Browse {
         Some(
             parts::panel()
                 .absolute()
-                .top(sized(top))
-                .right(sized(if width < NARROW { 12. } else { edge(width) }))
-                .w(sized((width - 24.).min(if menu { 328. } else { 300. })))
+                .map(|panel| {
+                    if sheet {
+                        panel
+                            .bottom(sized(under))
+                            .left(sized(12.))
+                            .right(sized(12.))
+                    } else {
+                        panel
+                            .top(sized(top))
+                            .right(sized(edge(width)))
+                            .w(sized((width - 24.).min(if menu { 328. } else { 300. })))
+                    }
+                })
                 // A click here is for the list, not for the cards behind it.
                 .occlude()
                 .debug_selector(|| "choice".to_owned())
@@ -2320,9 +2393,9 @@ impl Browse {
             let button = parts::button(("answer", row), fill)
                 .debug_selector(move || format!("answer-{row}"))
                 .child(answer)
-                .on_hover(
-                    cx.listener(move |this, over, _, cx| this.point_in_choice(row, *over, cx)),
-                )
+                .on_hover(cx.listener(move |this, over, window, cx| {
+                    this.point_in_choice(row, *over && parts::selecting(window), cx);
+                }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(choice) = &mut this.choice {
                         choice.selected = row;
@@ -2498,9 +2571,9 @@ impl Browse {
                             .bg(rgb(theme::LINE)),
                     )
                 })
-                .on_hover(
-                    cx.listener(move |this, over, _, cx| this.point_in_choice(index, *over, cx)),
-                )
+                .on_hover(cx.listener(move |this, over, window, cx| {
+                    this.point_in_choice(index, *over && parts::selecting(window), cx);
+                }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(choice) = &mut this.choice {
                         choice.selected = index;
@@ -2583,7 +2656,7 @@ impl Browse {
     fn ground(&self) -> u32 {
         let level = self.level();
         let item = if self.at_home() {
-            self.card_item(level.selected)
+            self.card_item(self.featured())
         } else if level.about.is_some() {
             level.items.first()
         } else {
@@ -2593,6 +2666,21 @@ impl Browse {
             .and_then(|image| image.blurhash.as_deref())
             .and_then(images::blurhash::average)
             .map_or(theme::GROUND, |colour| theme::tinted(theme::GROUND, colour))
+    }
+
+    /// How much of a screen's top the bar is over: nothing where it is along the bottom.
+    fn under_bar(&self) -> f32 {
+        if self.narrow { 0. } else { BAR }
+    }
+
+    /// The card home's top is about: the one the selection is on, and the first where
+    /// there is no selection to see. Under a finger the top stays what it is.
+    fn featured(&self) -> usize {
+        if self.selecting {
+            self.level().selected
+        } else {
+            0
+        }
     }
 
     fn in_rows(&self) -> bool {
@@ -3123,9 +3211,10 @@ impl Browse {
         if self.choice.is_some() {
             return self.choice_move(down, cx);
         }
-        // From the bar there is only down, to where the keys were.
+        // From the bar there is only down, to where the keys were; and from one along
+        // the bottom, which is come to past either end of the rows, either way.
         if self.on_bar.is_some() {
-            if down {
+            if down || self.narrow {
                 self.on_bar = None;
                 cx.notify();
             }
@@ -3168,8 +3257,8 @@ impl Browse {
                 self.reveal = true;
                 cx.notify();
             }
-            // Above the first row is the bar.
-            None if !down => self.onto_bar(cx),
+            // Above the first row is the bar, and under the last, one along the bottom.
+            None if !down || self.narrow => self.onto_bar(cx),
             None => {}
         }
     }
@@ -3185,8 +3274,17 @@ impl Browse {
     }
 
     /// What the keys can be on in the bar, from left to right: the places by their names,
-    /// then the signs, which a search has none of.
+    /// then the signs, which a search has none of. Along the bottom, what that bar has.
     fn bar_items(&self) -> Vec<BarItem> {
+        if self.narrow {
+            let group = self.watching.as_ref().map(|_| BarItem::Together);
+            let begins = [BarItem::Home, BarItem::Libraries, BarItem::Search];
+            return begins
+                .into_iter()
+                .chain(group)
+                .chain([BarItem::More])
+                .collect();
+        }
         let mut items = vec![BarItem::Home];
         items.extend((0..self.levels[0].items.len()).map(BarItem::Library));
         if self.level().search.is_none() {
@@ -3201,11 +3299,21 @@ impl Browse {
         if self.at_home() {
             return Some(BarItem::Home);
         }
+        if self.narrow && self.level().search.is_some() {
+            return Some(BarItem::Search);
+        }
         let libraries = &self.levels[0].items;
         let at = self
             .here()
             .and_then(|here| libraries.iter().position(|library| library.id == *here));
-        at.map(BarItem::Library)
+        // Along the bottom the libraries are one thing.
+        at.map(|at| {
+            if self.narrow {
+                BarItem::Libraries
+            } else {
+                BarItem::Library(at)
+            }
+        })
     }
 
     /// Brings into view, in a bar that has no room for all its places, the one the keys
@@ -3236,11 +3344,24 @@ impl Browse {
     /// Does what a click on the thing in the bar the keys are on does.
     fn bar_pick(&mut self, cx: &mut Context<Self>) {
         match self.on_bar.take() {
+            // Already there, it is home's top that is gone to.
+            Some(BarItem::Home) if self.at_home() => {
+                self.home_scroll.set_offset(gpui::Point::default());
+            }
             Some(BarItem::Home) => self.back_to(0, cx),
+            // Along the bottom the search is a place, not a way further in: come to from
+            // home, and there once.
+            Some(BarItem::Search) if self.narrow => {
+                if self.level().search.is_none() {
+                    self.back_to(0, cx);
+                }
+                self.search(cx);
+            }
             Some(BarItem::Library(at)) => self.go_to_library(at, cx),
+            Some(BarItem::Libraries) => self.choose(Pick::Libraries, cx),
             Some(BarItem::Together) => self.choose(Pick::Group, cx),
             Some(BarItem::Search) => self.search(cx),
-            Some(BarItem::More) => self.choose(Pick::Options, cx),
+            Some(BarItem::More) => self.more(cx),
             None => {}
         }
         cx.notify();
@@ -3655,6 +3776,11 @@ impl Browse {
 
     /// Starts a search: a level of its own, empty until something is typed.
     fn search(&mut self, cx: &mut Context<Self>) {
+        // Already searching: the keys go to its field, and there is no search in a search.
+        if self.level().search.is_some() {
+            self.in_box = true;
+            return cx.notify();
+        }
         let mut level = Level::new("Search".to_owned(), None);
         level.search = Some(String::new());
         self.levels.push(level);
@@ -3981,7 +4107,8 @@ impl Browse {
         let pictureless = picture.is_none();
         // While the keys are in the search's field, no card has them.
         let in_box = self.level().search.is_some() && self.in_box && self.keyboard.is_none();
-        let selected = index == self.level().selected && !in_box && self.on_bar.is_none();
+        let selected =
+            index == self.level().selected && !in_box && self.on_bar.is_none() && self.selecting;
         let (progress, played) = (progress(item), item.user_data.played);
         let favourite = item.user_data.favorite;
         // Away from its season, an episode says which series it is of.
@@ -4158,7 +4285,9 @@ impl Browse {
             .flex_col()
             .gap(sized(6.))
             .cursor_pointer()
-            .on_hover(cx.listener(move |this, over, _, cx| this.point_at(index, *over, cx)))
+            .on_hover(cx.listener(move |this, over, window, cx| {
+                this.point_at(index, *over && parts::selecting(window), cx);
+            }))
             .on_click(cx.listener(move |this, _, _, cx| this.open(index, false, cx)))
             // The other button asks what it is.
             .on_mouse_down(
@@ -4355,9 +4484,9 @@ impl Browse {
     /// What the selection is on, across the top of home: its picture, its name, what is
     /// known of it, and what there is to do with it, to click.
     fn hero(&mut self, width: f32, height: f32, window: &Window, cx: &mut Context<Self>) -> Div {
-        let selected = self.level().selected;
+        let selected = self.featured();
         let Some(item) = self.card_item(selected).cloned() else {
-            return div().flex_none().h(sized(BAR));
+            return div().flex_none().h(sized(self.under_bar()));
         };
         let picture = picture_of(&item, WIDE)
             .map(|(image, kind)| (image.clone(), kind))
@@ -4546,7 +4675,7 @@ impl Browse {
         let top = if height >= HERO_FROM {
             self.hero(width, (height - 250.).clamp(180., 420.), window, cx)
         } else {
-            div().flex_none().h(sized(BAR))
+            div().flex_none().h(sized(self.under_bar()))
         };
         let mut page = div()
             .id("home")
@@ -4615,7 +4744,7 @@ impl Browse {
             .relative()
             .w_full()
             .max_w(sized(640.))
-            .pt(sized(BAR + 56.))
+            .pt(sized(self.under_bar() + 56.))
             .px(sized(edge(self.width)))
             .pb(sized(20.))
             .flex()
@@ -4862,8 +4991,8 @@ impl Browse {
             let button = button
                 .debug_selector(|| name.to_owned())
                 // The keys are on what the pointer is on.
-                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                    if *over && this.choice.is_none() {
+                .on_hover(cx.listener(move |this, over: &bool, window, cx| {
+                    if *over && this.choice.is_none() && parts::selecting(window) {
                         this.on_bar = None;
                         let level = this.level_mut();
                         (level.selected, level.act) = (0, act);
@@ -4928,19 +5057,19 @@ impl Browse {
     /// The bar across the top, which every screen here has: the program's name, home and
     /// the libraries to go to, the search, and who is signed in, which opens the list of
     /// what else there is. `solid` where cards go under it, and not a picture.
-    fn bar(&self, wide: bool, solid: bool, cx: &mut Context<Self>) -> Div {
+    fn bar(&self, solid: bool, cx: &mut Context<Self>) -> Div {
         let here = self.here();
         // What the keys are on has the line around it, and takes them from what they
         // were on when the pointer comes over it.
         let on = self.on_bar.filter(|_| self.choice.is_none());
         let keyed = |item: BarItem, thing: Stateful<Div>, radius: f32| {
-            let thing = thing.on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                this.point_at_bar(item, *over, cx);
+            let thing = thing.on_hover(cx.listener(move |this, over: &bool, window, cx| {
+                this.point_at_bar(item, *over && parts::selecting(window), cx);
             }));
             parts::ringed(thing, on == Some(item), radius)
         };
-        // The libraries by name, as home has them. Where they do not all fit, a narrow
-        // window before all, the line of them goes along under a finger or a wheel.
+        // The libraries by name, as home has them. Where they do not all fit, the line of
+        // them goes along under a finger or a wheel.
         let places = {
             let home = parts::place("at-home", "Home", self.at_home())
                 .debug_selector(|| "at-home".to_owned())
@@ -5037,7 +5166,7 @@ impl Browse {
             .px(sized(edge(self.width)))
             .flex()
             .items_center()
-            .gap(sized(if wide { 28. } else { 16. }))
+            .gap(sized(28.))
             .map(|bar| {
                 let tint = self.ground();
                 if solid {
@@ -5056,12 +5185,7 @@ impl Browse {
                     .cursor_pointer()
                     .hover(|style| style.opacity(0.85))
                     .active(|style| style.opacity(0.7))
-                    // The name beside the mark where there is room for it and the places.
-                    .child(if wide {
-                        parts::wordmark(parts::Mark::Blitfin, 20.)
-                    } else {
-                        parts::mark(parts::Mark::Blitfin, 20.)
-                    })
+                    .child(parts::wordmark(parts::Mark::Blitfin, 20.))
                     .on_click(cx.listener(|this, _, _, cx| this.back_to(0, cx))),
             )
             .child(places)
@@ -5076,6 +5200,54 @@ impl Browse {
                     .children(search)
                     .children(who),
             )
+    }
+
+    /// The bar along the bottom of a narrow window, a phone held upright, where a thumb
+    /// is (docs/decisions/0087): home, the libraries, the search, the group watched with
+    /// and what else there is, a sign over a word each. It takes the top bar's place.
+    fn tabs(&self, cx: &mut Context<Self>) -> Div {
+        let on = self.on_bar.filter(|_| self.choice.is_none());
+        let at = self.bar_place();
+        let who = self.connection.who().1;
+        let tabs = self.bar_items().into_iter().map(|item| {
+            let here = at == Some(item);
+            let colour = if here { theme::TEXT } else { theme::TEXT_QUIET };
+            let sign = |icon: Icon| icon.sized(22., colour).into_any_element();
+            let (sign, name) = match item {
+                BarItem::Home => (sign(Icon::Home), "Home"),
+                BarItem::Libraries => (sign(Icon::Film), "Libraries"),
+                BarItem::Search => (sign(Icon::Search), "Search"),
+                // Lit, as the sign of something that is on.
+                BarItem::Together => (
+                    Icon::Users.sized(22., theme::VOLT).into_any_element(),
+                    "Group",
+                ),
+                BarItem::More | BarItem::Library(_) => {
+                    (parts::face(&who, 24.).into_any_element(), "More")
+                }
+            };
+            let tab = parts::tab(item.name(), sign, name, here)
+                .debug_selector(move || format!("tab-{}", item.name()))
+                .on_hover(cx.listener(move |this, over: &bool, window, cx| {
+                    this.point_at_bar(item, *over && parts::selecting(window), cx);
+                }))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.on_bar = Some(item);
+                    this.bar_pick(cx);
+                }));
+            parts::ringed(tab, on == Some(item), 8.)
+        });
+        div()
+            .debug_selector(|| "tabs".to_owned())
+            .flex_none()
+            .w_full()
+            .h(sized(TABS))
+            .flex()
+            .items_center()
+            .bg(rgb(self.ground()))
+            .border_t_1()
+            .border_color(rgb(theme::LINE))
+            .children(tabs.collect::<Vec<_>>())
     }
 
     /// Goes to the library that is home's card `at`, from wherever the user is: what the
@@ -5098,7 +5270,7 @@ impl Browse {
             .on_click(cx.listener(|this, _, _, cx| this.back(cx)));
         let head = div()
             .flex_none()
-            .pt(sized(BAR + 16.))
+            .pt(sized(self.under_bar() + 16.))
             .pb(sized(10.))
             // The way back stands in the edge, so that the name begins where the cards do.
             .pl(sized((edge(self.width) - 44.).max(4.)))
@@ -5381,6 +5553,7 @@ impl Render for Browse {
         self.reveal_selected(window);
         self.reveal_place();
         let wide = width >= NARROW;
+        (self.selecting, self.narrow) = (parts::selecting(window), !wide);
         // Home and a page begin under the bar with a picture; the rest with a name.
         let in_rows = self.pictured();
         let nothing = self.nothing_yet();
@@ -5418,7 +5591,11 @@ impl Render for Browse {
         // What went wrong: under the name where there is one, and under the bar otherwise.
         let trouble = self.trouble_line(cx).map(|trouble| {
             if in_rows {
-                trouble.absolute().top(sized(BAR + 8.)).left_0().right_0()
+                trouble
+                    .absolute()
+                    .top(sized(self.under_bar() + 8.))
+                    .left_0()
+                    .right_0()
             } else {
                 trouble
             }
@@ -5562,7 +5739,17 @@ impl Render for Browse {
                             .child(line)
                     }),
             )
-            .child(self.bar(wide, solid, cx))
+            // A page in a narrow window has its way back over its picture: no bar there
+            // has one.
+            .children((!wide && self.level().about.is_some()).then(|| {
+                parts::sign("page-back", Icon::Back, 40.)
+                    .debug_selector(|| "page-back".to_owned())
+                    .absolute()
+                    .top(sized(8.))
+                    .left(sized(8.))
+                    .bg(rgba(theme::SHADE))
+                    .on_click(cx.listener(|this, _, _, cx| this.back(cx)))
+            }))
             .children(trouble_over)
             .children(self.keyboard.filter(|_| searching).map(|keyboard| {
                 let in_use = cx.try_global::<pad::InUse>();
@@ -5576,6 +5763,13 @@ impl Render for Browse {
                     },
                 )
             }))
+            // The bar: across the top over all of that, or in a narrow window along the
+            // bottom, under it.
+            .child(if wide {
+                self.bar(solid, cx)
+            } else {
+                self.tabs(cx)
+            })
             // A click beside a list that is open closes it, and is for nothing under it.
             .children(self.choice.is_some().then(|| {
                 div()
@@ -6091,6 +6285,29 @@ pub(crate) mod tests {
         assert_eq!(picked(&rows, 0), None);
         assert_eq!(picked(&rows, 2).as_deref(), Some("Slow"));
         assert_eq!(picked(&rows, 3), None);
+    }
+
+    #[test]
+    fn the_list_of_libraries_has_the_libraries_and_no_row_before_them() {
+        let list = |of| Choice {
+            of,
+            rows: Some(vec!["Movies".to_owned(), "Shows".to_owned()]),
+            problem: None,
+            selected: 0,
+            current: None,
+            parts: Vec::new(),
+            options: Vec::new(),
+            scroll: UniformListScrollHandle::default(),
+            _loading: Task::ready(()),
+        };
+        // A row to a library, so the row picked is the library's place among them.
+        let libraries = list(Pick::Libraries);
+        assert_eq!(libraries.names().unwrap(), ["Movies", "Shows"]);
+        assert_eq!(libraries.last(), 1);
+        // Every other list has a row of its own first.
+        let genres = list(Pick::Genre);
+        assert_eq!(genres.names().unwrap().len(), 3);
+        assert_eq!(genres.last(), 2);
     }
 
     #[test]

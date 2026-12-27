@@ -850,6 +850,7 @@ const ONE_FIELD_UNDER: f32 = 360.;
 
 impl Render for SignInForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        parts::selecting(window);
         // The keys are the current field's own, or the form's: whichever, while they are
         // here at all.
         let field = self.fields[self.current].read(cx).focus_handle();

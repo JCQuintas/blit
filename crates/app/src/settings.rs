@@ -721,8 +721,9 @@ impl Settings {
                         .children((option == at).then(|| Icon::Check.sized(16., theme::VOLT))),
                 )
                 // The selection is where the pointer is, here too.
-                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                    if *over && this.list.is_some_and(|(_, on)| on != option) {
+                .on_hover(cx.listener(move |this, over: &bool, window, cx| {
+                    let over = *over && parts::selecting(window);
+                    if over && this.list.is_some_and(|(_, on)| on != option) {
                         this.list = this.list.map(|(row, _)| (row, option));
                         cx.notify();
                     }
@@ -845,6 +846,8 @@ impl Settings {
 
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Under a finger no row is lit: the one touched last still says what it does.
+        parts::selecting(window);
         let width = f32::from(window.viewport_size().width) / size::times(window);
         let wide = width >= WIDE;
         // Less around everything in a narrow window, where the way back has no edge to
@@ -928,8 +931,8 @@ impl Render for Settings {
                     .child(parts::row_end().child(end))
                     .children(listed)
                     // The selection is where the pointer is: one row is lit, not two.
-                    .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                        if *over {
+                    .on_hover(cx.listener(move |this, over: &bool, window, cx| {
+                        if *over && parts::selecting(window) {
                             this.point(at, cx);
                         }
                     }))

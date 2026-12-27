@@ -139,7 +139,9 @@ impl Keyboard {
                 .cursor_pointer()
                 .on_click(click(row, column))
                 .h(sized(40.))
+                // Narrower where the window is: the board is all in view.
                 .w(sized(if wide { 100. } else { 48. }))
+                .min_w_0()
                 .flex()
                 .items_center()
                 .justify_center()
@@ -159,7 +161,7 @@ impl Keyboard {
                 })
                 .child(label)
         };
-        let row = || div().flex().gap(sized(4.));
+        let row = || div().max_w_full().px(sized(4.)).flex().gap(sized(4.));
         let characters = (0..LETTERS.len()).map(|at| {
             row().children((0..ACROSS).filter_map(|column| {
                 let character = self.character(at, column)?;
@@ -212,9 +214,14 @@ impl Keyboard {
             .child(
                 div()
                     .pt(sized(8.))
+                    .max_w_full()
+                    .px(sized(8.))
                     .flex()
+                    .flex_wrap()
+                    .justify_center()
                     .items_center()
-                    .gap(sized(18.))
+                    .gap_x(sized(18.))
+                    .gap_y(sized(6.))
                     .text_size(sized(13.))
                     .children(legend.into_iter().map(|(press, what)| {
                         div()

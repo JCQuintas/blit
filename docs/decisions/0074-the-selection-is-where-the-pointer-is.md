@@ -52,3 +52,9 @@ selection says where typing goes.
   that one.
 - Not tried: the programs in a window of their own; Blit's list of files under a pointer;
   a wheel that somebody turns.
+
+## Not a finger (2026-12-27)
+
+A finger that draws a screen along is over one thing after another, as a pointer is, and
+so the selection went wherever it passed. 0087: under a finger nothing is selected, and
+every `on_hover` here asks `parts::selecting(window)` first.

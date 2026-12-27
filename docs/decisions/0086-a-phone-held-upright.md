@@ -68,6 +68,10 @@ lengths.
 - **A bar along the bottom.** It would be a second way to the same four places on one
   kind of device, with its own keys and its own state, and the list under the face is
   one touch away. To be looked at again with somebody who uses it on a phone.
+  (Looked at again the same day, by who uses it: taken, 0087, and the bar across the top
+  is not in a narrow window any more, nor its form there, the mark alone and 16 points
+  between its parts. The line of names that goes along stays for a wide window with
+  many libraries.)
 - **A phone held wide** stays as it was: it is a wide, low window, which the screens
   were made for.
 

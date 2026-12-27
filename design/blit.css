@@ -127,6 +127,8 @@ h2 { font-weight: 700; font-size: 1.125rem; line-height: 1.3; }
   background: linear-gradient(90deg, var(--volt) 0 0.25rem, transparent 0.25rem 0.4375rem, var(--volt) 0.4375rem 0.6875rem, transparent 0.6875rem 0.875rem, var(--volt) 0.875rem);
 }
 .bar .end { margin-left: auto; display: flex; align-items: center; gap: 0.5rem; }
+/* The bar along the bottom of a narrow window, and a page's way back there: below. */
+.tabbar, .ib.page-back { display: none; }
 .ib { width: 2.5rem; height: 2.5rem; border-radius: 50%; display: grid; place-items: center; flex: none; }
 .ib:hover { background: var(--on-picture-over); }
 .ib:active { background: var(--on-picture-held); }
@@ -413,11 +415,28 @@ kbd { min-width: 1.5rem; height: 1.5rem; padding: 0 0.375rem; border-radius: 0.3
 @media (max-width: 640px) {
   html { font-size: 16px; }
   :root { --pad: 1rem; }
-  .bar { gap: 1rem; }
-  .bar .brand > span { display: none; }
-  .bar .nav { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-  .bar .nav::-webkit-scrollbar { display: none; }
-  .bar .nav a { flex: none; }
+  /* No bar across the top: one along the bottom, where a thumb is, a sign over a word
+     each, the libraries as one thing. Lists come up from it. */
+  .bar { display: none; }
+  .tabbar {
+    position: fixed; inset: auto 0 0 0; height: 3.5rem; z-index: 20;
+    display: flex; align-items: center; background: var(--ground); border-top: 1px solid var(--line);
+  }
+  .tabbar a {
+    position: relative; flex: 1; min-width: 0; height: 2.75rem; margin: 0 0.375rem; border-radius: 0.5rem;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.1875rem;
+    font-size: 0.6875rem; color: var(--text-quiet);
+  }
+  .tabbar a:active { background: var(--row-over); }
+  .tabbar a[aria-current] { color: var(--text); font-weight: 700; }
+  .tabbar a.on { color: var(--volt); }
+  .tabbar a[aria-current]::before {
+    content: ""; position: absolute; top: -0.375rem; left: calc(50% - 0.5625rem); width: 1.125rem; height: 0.25rem;
+    background: linear-gradient(90deg, var(--volt) 0 0.25rem, transparent 0.25rem 0.4375rem, var(--volt) 0.4375rem 0.6875rem, transparent 0.6875rem 0.875rem, var(--volt) 0.875rem);
+  }
+  .page { padding-top: 1rem; padding-bottom: 5rem; }
+  .pop { top: auto; bottom: 4rem; }
+  .ib.page-back { display: grid; position: absolute; top: 0.5rem; left: 0.5rem; z-index: 5; background: rgba(0, 0, 0, 0.5); }
   .hero .say { width: auto; right: var(--pad); bottom: 1rem; }
   .hero .display { font-size: 3.5rem; }
   .hero .actions .btn { flex: 1; }
@@ -452,6 +471,14 @@ kbd { min-width: 1.5rem; height: 1.5rem; padding: 0 0.375rem; border-radius: 0.3
   .episode .n { display: none; }
   .episode p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .episode .end { display: none; }
+}
+
+/* Under a finger nothing is selected: no line around a thing, no row lit
+   (docs/decisions/0087). A controller's button or a key brings them back, which the
+   page here does not show. */
+@media (pointer: coarse) {
+  :focus-visible, .tile:focus-visible .pic, .sections a:focus-visible { outline: none; }
+  .row:focus-visible, .episode:focus-visible { background: none; }
 }
 
 /* ---- The mock's own switch between screens: not a part of the programs ---- */

@@ -101,7 +101,9 @@ In either app the player has no line for the volume: the device has keys for it.
 phone its bar ends in a button that turns the screen on its side, and nothing in either
 offers to say what the keys do (docs/decisions/0085). A phone held upright is a narrow
 window, in an app or in a browser, and the screens are laid out for one
-(docs/decisions/0086).
+(docs/decisions/0086), with the bar along the bottom. Under a finger nothing is selected:
+the white line and the lit row are for the keys, a controller and a pointer
+(docs/decisions/0087).
 
 ## What the address can say
 

@@ -1016,9 +1016,8 @@ Tried in the emulator and the simulator. A phone in a hand, never.
 Tried in the emulator, the simulator and a browser without a window. A phone in a hand,
 never.
 
-- [ ] The app on a phone, upright: home's bar has the mark, the libraries' names, the
-  search and the face; the names go along under a finger, and touching one goes there,
-  where it is lit and in view. A narrow margin at the sides.
+- [ ] The app on a phone, upright: a narrow margin at the sides, and the bar along the
+  bottom (0087, below).
 - [ ] Rows show two cards and a part of the third (three posters and a part), go along
   under a finger without the page going up or down with them, and have no arrows over
   them. A library is three posters across.
@@ -1028,5 +1027,38 @@ never.
   them over the rows, and it changes as the rows are set.
 - [ ] Turn the phone on its side with its turning free: the wide layout, and upright
   again the narrow one, wherever in the program that is done.
-- [ ] With a keyboard or a controller joined to the phone: up from the first row is on
-  the bar, left and right go along the names and bring them into view.
+- [ ] In a narrow window on a desk (a browser's, made narrow) the top bar is gone and
+  the bottom one is there; made wide again, the top one is back with every name.
+
+## Nothing selected under a finger, a bar along the bottom (0087)
+
+Tried in the emulator and in a browser without a window. A phone in a hand, never; the
+iPhone app and a television, not at all.
+
+- [ ] The app on a phone: home drawn up and down with a finger, and a row drawn along.
+  No white line anywhere, and home's top stays what it was.
+- [ ] A card touched opens its page; nothing else on the way was lit. Settings drawn up
+  and down: no row lit, and a row touched says under its name what it does.
+- [ ] The bar along the bottom, upright: "Home", "Libraries", "Search", "More". The one
+  the user is at is white with three blocks over it. Above the phone's own line for
+  going home, not under it.
+- [ ] "Libraries" brings a list of them up from the bar; one touched goes there, and
+  the list then has a tick at it. A touch beside the list puts it away.
+- [ ] "Search" from inside a library: the field, with the phone's keyboard; back from
+  it is home. "Home" touched at home goes to its top.
+- [ ] A film's page: a round sign at its picture's top left goes back, as the phone's
+  own back does.
+- [ ] "More": the list comes up from the bar. On a film's page it has "Play from the
+  start"; at home it has no row about a card.
+- [ ] In a group ("More", "Watch together", "Start a group"): the bar has the group's
+  sign, lit, before "More", and touching it lists what to do about the group.
+- [ ] The phone on its side: the bar across the top again, and still no white line
+  under a finger.
+- [ ] A keyboard or a controller joined to the phone, one press: the white line is
+  there. Up from the first row and down past the last are on the bar along the bottom,
+  left and right go along it, enter on "Libraries" lists them. One touch, and the line
+  is gone again.
+- [ ] A laptop with a screen to touch: a touch takes the white line away, the pointer
+  moved brings it back.
+- [ ] A television (the Android app, a remote): the white line is there from the
+  start. Not tried anywhere: if it is not, say so.

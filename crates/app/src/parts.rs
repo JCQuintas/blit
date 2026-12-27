@@ -6,9 +6,10 @@
 use crate::{Icon, size::sized, theme};
 use gpui::{
     Animation, AnimationExt as _, Background, BoxShadow, Div, ElementId, FontWeight, Rgba,
-    SharedString, Stateful, div, hsla, linear_color_stop, linear_gradient, point, prelude::*, px,
-    relative, rgb, rgba,
+    SharedString, Stateful, Window, div, hsla, linear_color_stop, linear_gradient, point,
+    prelude::*, px, relative, rgb, rgba,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// The programs' marks, both of blocks: a blit moves a block of picture to the screen.
@@ -282,11 +283,33 @@ pub fn sign(id: impl Into<ElementId>, icon: Icon, points: f32) -> Stateful<Div> 
 /// How thick the line around the selection is, and how far off what it is around.
 const RING: f32 = 3.;
 
+/// As a screen last asked `selecting`: what draws the selection here goes by it.
+static SELECTING: AtomicBool = AtomicBool::new(true);
+
+/// Whether there is a selection to see, which goes where the pointer is: not while a
+/// finger is what points (docs/decisions/0087). What is touched is what is meant, and a
+/// finger drawn over a screen to move it means nothing it passes. Where a finger is the
+/// pointer always, a phone, the selection is there from a key's or a controller's press
+/// until the next touch.
+///
+/// A screen asks as it is drawn, and `ring`, `ringed` and `row` leave the selection out
+/// while the answer is no; what the pointer comes over asks before it takes the selection.
+pub fn selecting(window: &Window) -> bool {
+    let selecting = if platform::by_finger() {
+        window.last_input_was_keyboard()
+    } else {
+        !window.last_input_was_touch()
+    };
+    SELECTING.store(selecting, Ordering::Relaxed);
+    selecting
+}
+
 /// The line around what the selection is on: white, a little off it. It is the last child
 /// of what it is around, which has to be `relative` and gives its own `radius`.
 pub fn ring(radius: f32) -> Div {
     let off = sized(-2. * RING);
     div()
+        .when(!SELECTING.load(Ordering::Relaxed), Div::invisible)
         .absolute()
         .top(off)
         .bottom(off)
@@ -368,9 +391,56 @@ pub fn row(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
         .rounded(sized(8.))
         .text_color(rgb(theme::TEXT))
         .cursor_pointer()
-        .when(on, |row| row.bg(rgba(theme::ROW_LIT)))
+        .when(on && SELECTING.load(Ordering::Relaxed), |row| {
+            row.bg(rgba(theme::ROW_LIT))
+        })
         .hover(|style| style.bg(rgba(theme::ROW_LIT)))
         .active(|style| style.bg(rgba(theme::ROW_PRESSED)))
+}
+
+/// One of the few places of a bar along the bottom of a narrow window: a sign over its
+/// name, as wide as its share of the bar and as high as a button, which leaves the line
+/// around the one the keys are on its room. White where the user is `on` it, with the
+/// three blocks a place has.
+pub fn tab(
+    id: impl Into<ElementId>,
+    sign: impl IntoElement,
+    name: &'static str,
+    on: bool,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .relative()
+        .flex_1()
+        .min_w_0()
+        .h(sized(BUTTON))
+        .mx(sized(6.))
+        .rounded(sized(8.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(sized(3.))
+        .text_size(sized(11.))
+        .font_weight(if on {
+            FontWeight::BOLD
+        } else {
+            FontWeight::MEDIUM
+        })
+        .text_color(rgb(if on { theme::TEXT } else { theme::TEXT_QUIET }))
+        .cursor_pointer()
+        .hover(|style| style.text_color(rgb(theme::TEXT)))
+        .active(|style| style.bg(rgba(theme::ROW_PRESSED)))
+        .child(sign)
+        .child(name)
+        .children(on.then(|| {
+            div()
+                .absolute()
+                .top(sized(-6.))
+                .flex()
+                .gap(sized(3.))
+                .children((0..3).map(|_| div().size(sized(4.)).bg(rgb(theme::VOLT))))
+        }))
 }
 
 /// What stands at the end of a row: pushed there, and quiet.

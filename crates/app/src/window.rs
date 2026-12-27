@@ -2417,8 +2417,8 @@ impl PlayerView {
                         .children(end),
                 )
                 // The selection is where the pointer is: one row is lit, not two.
-                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                    if *over && this.menu_row != index {
+                .on_hover(cx.listener(move |this, over: &bool, window, cx| {
+                    if *over && parts::selecting(window) && this.menu_row != index {
                         this.menu_row = index;
                         cx.notify();
                     }
@@ -2981,8 +2981,9 @@ impl PlayerView {
                     sign.tooltip(move |_, cx| cx.new(|_| Tip(says, key, true)).into())
                 })
                 // While the keys are on the bar, they are on what the pointer is on.
-                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                    if *over && this.bar_at.is_some_and(|at| at != button) {
+                .on_hover(cx.listener(move |this, over: &bool, window, cx| {
+                    let over = *over && parts::selecting(window);
+                    if over && this.bar_at.is_some_and(|at| at != button) {
                         this.bar_at = Some(button);
                         cx.notify();
                     }
@@ -3204,6 +3205,7 @@ fn follow_volume(bar: Bounds<Pixels>, view: WeakEntity<PlayerView>, window: &mut
 
 impl Render for PlayerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        parts::selecting(window);
         if let Some(picture) = &self.picture {
             picture.sync(window);
         }
