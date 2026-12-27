@@ -35,6 +35,10 @@ Start the test server as `CLAUDE.md` says, or use a real one.
   controller): a code shows. In Jellyfin's own web client, signed in, under the user's
   settings, Quick Connect: type it. Blitfin is in as that user within a couple of seconds,
   and stays in at the next start. (0038)
+- [ ] An address nothing answers at (a machine that is switched off), with a name and
+  password and then with a code: "Signing in…" for 15 seconds and no longer, then "No
+  server answered at …" by the address. On a phone too, where it used to take minutes.
+  (0028, "A server that does not answer")
 - [ ] Ask for a code and press escape: the form is back. Ask for one and leave it for a
   quarter of an hour: does the form say that it was not let in in time? On a server with
   Quick Connect switched off (Dashboard, General): does it say that there are no codes?

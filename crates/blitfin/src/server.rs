@@ -180,14 +180,15 @@ async fn sign_in(
     let fresh =
         || Jellyfin::new(address, identity(device_id.clone())).map_err(|error| error.to_string());
     let client = fresh()?;
+    let asking = async move {
+        let server = client
+            .server_info()
+            .await
+            .map_err(|error| format!("asking the server who it is: {error}"))?;
+        Ok((client, server))
+    };
     let (mut client, server) = network
-        .run(async move {
-            let server = client
-                .server_info()
-                .await
-                .map_err(|error| format!("asking the server who it is: {error}"))?;
-            Ok((client, server))
-        })
+        .run(network::within(network::FIRST_ANSWER_WITHIN, asking))
         .await?;
 
     let saved = kept(store, &server.id, user).await.unwrap_or_else(|error| {
@@ -380,6 +381,7 @@ impl ByCode {
             })?;
             Ok((client, server, waiting))
         };
+        let asking = network::within(network::FIRST_ANSWER_WITHIN, asking);
         let (client, server, waiting) = setup.network.run(asking).await?;
         Ok(Self {
             setup,

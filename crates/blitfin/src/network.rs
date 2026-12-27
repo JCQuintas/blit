@@ -2,6 +2,28 @@
 
 pub(crate) use there::{Network, blocking, sleep};
 
+use futures::future::{Either, select};
+use std::{pin::pin, time::Duration};
+
+/// How long a server is waited for when it is first asked who it is. One that is there
+/// answers at once. An address nothing answers at leaves a request waiting for as long as
+/// the system likes, minutes on a phone, and whoever is signing in with nothing to see.
+pub(crate) const FIRST_ANSWER_WITHIN: Duration = Duration::from_secs(15);
+
+/// `asking`, given up after `time` as a request that reached nobody is. For what runs
+/// where requests do ([`Network::run`]).
+pub(crate) async fn within<T>(
+    time: Duration,
+    asking: impl Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    match select(pin!(asking), pin!(sleep(time))).await {
+        Either::Left((answer, _)) => answer,
+        Either::Right(_) => {
+            Err(jellyfin::Error::Network("no answer in time".to_owned()).to_string())
+        }
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod there {
     use std::{
@@ -155,5 +177,23 @@ mod there {
     /// Nothing a page does waits for a disk.
     pub(crate) async fn blocking<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
         work()
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_that_does_not_answer_is_given_up_on_in_time() {
+        let network = Network::new().unwrap();
+        let never = std::future::pending::<Result<(), String>>();
+        let said = network.run(within(Duration::from_millis(20), never));
+        let said = futures::executor::block_on(said).unwrap_err();
+        // As a request that reached nobody says it, which the screens word from.
+        assert!(said.starts_with("could not reach the server"), "{said}");
+
+        let at_once = within(Duration::from_secs(60), async { Ok::<_, String>(7) });
+        assert_eq!(futures::executor::block_on(network.run(at_once)), Ok(7));
     }
 }

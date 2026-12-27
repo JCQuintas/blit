@@ -67,3 +67,26 @@ A live test signs in, signs out, and finds the token refused afterwards.
 - The message for an unreachable server is long and technical.
 - The password is a plain `String` on its way to the request; it is not wiped from memory.
 - Run on Linux since (`docs/linux-runs.md`).
+
+## A server that does not answer (2026-12-27)
+
+From a phone: "trying to login with a code leaves me stuck, no code screen shows up",
+and a long while later "the app updated saying the server didnt answer". Nothing
+limited how long the first request waits, so an address that nothing answers at, and
+that refuses nothing either, left the form saying "Signing in…" for as long as the
+system waits: minutes on a phone.
+
+The first request of every way in, the one that asks the server who it is (with a name
+and password, with a kept sign-in, with a code), is given up after 15 seconds
+(`network::FIRST_ANSWER_WITHIN`, `network::within`) and says what a request that
+reached nobody says: "No server answered at …". A server that is there answers in far
+less. The requests after it are not limited: by then the server has answered once.
+
+| Run | Result |
+|---|---|
+| `cargo test -p blitfin network` | a request that never ends is given up on, with the words the form goes by |
+| the app on the SDK's emulator (Android 16), a code asked for at `http://192.0.2.1:8096` | "Signing in…", and 16.5 seconds after the touch "No server answered at …" by the address, the keyboard back |
+| the same at the test server | the code, at once, as before |
+
+Why the phone's server did not answer is not known. Nothing gives up before the 15
+seconds are over: while it waits the form takes nothing.
