@@ -1,13 +1,14 @@
 # 0059: An icon for each program
 
-Status: accepted (2026-12-17). Neither program had one (ADR 0052 and 0056 say so under what
+Status: accepted (2026-12-17); in the brand's colours since 2026-12-27 (below: "The
+colours, again"). Neither program had one (ADR 0052 and 0056 say so under what
 they left). Three were drawn for each to pick from (`docs/icon-drafts/`, `sheet.png` there
 shows them at the sizes an icon is seen at), and the second was picked: "B: square blocks".
 
 ## Decision
 
 - **Both are of the same square blocks on the same dark tile**, in the blues the programs'
-  own accents are (`crates/app/src/theme.rs`), fifteen blocks each. Blit's make the
+  own accents were then (`crates/app/src/theme.rs`), fifteen blocks each. Blit's make the
   triangle that means play. Blitfin's make a fin. The tile is the shape and the place
   macOS gives an icon in its square (824 of 1024, rounded), with nothing behind it.
 - **They live in `tools/package/icons/`**: `blit.svg` and `blitfin.svg`, which are the
@@ -54,3 +55,14 @@ On 2026-12-17, on an Apple silicon Mac with macOS 27.2, unless said.
 
 Never seen in a Dock, a Finder window, a desktop's list of programs or a browser's tab:
 `docs/qa-checklist.md`.
+
+## The colours, again (2026-12-27)
+
+The look of 0068 gave the programs another colour, and the mark they draw themselves
+(`parts::mark`) took it. The icons did not, and release 0.3.0 still had them blue: "apps
+icons are still the old color". Now the drawings have what `theme.rs` has: the columns
+are `MARK`, first to last, the tile `GROUND` and its edge `LINE`. The shapes are as
+they were. The pictures were drawn anew from the drawings, the icons for Windows made
+from those (`ico.py`), and the ground behind the icon on a television's launcher
+(`tools/package/android/banner.xml`) is the tile's. Every package takes its icon from
+these files when it is made, so the next release has them.
