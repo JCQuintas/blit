@@ -1,5 +1,22 @@
 # blit
 
+## 0.3.2
+
+### Patch Changes
+
+- 58afb01: On a phone held upright Blitfin's bar is along the bottom.
+- 081b761: A browser's back goes back inside Blitfin instead of leaving the page.
+- d4e858a: On a phone the player steps back and forward, and signs and the seek line are bigger to touch.
+- d4e858a: On a phone going back selects nothing, the sign-in form is not faded, and subtitles stand clear of the seek line.
+- d4e858a: On a phone an item's page shows its first row and Settings says what each row does.
+- d4e858a: On a phone a touch on the picture brings the player's controls and no longer pauses.
+- 081b761: On a phone a season's episodes and a playlist are lists downward that say what each is about.
+- d4e858a: On a phone a library has Filter and Sort at its top.
+- 58afb01: Nothing is selected while a finger scrolls or touches.
+- b86216d: On a phone held upright Settings has its sections along the bottom.
+- 081b761: "Size of everything" works on a phone held upright.
+- 081b761: Signing in shows that it waits for the server, and asking for a code can be given up.
+
 ## 0.3.1
 
 ### Patch Changes
